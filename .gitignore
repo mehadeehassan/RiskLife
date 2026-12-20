@@ -23,7 +23,7 @@ next-env.d.ts
 *.log
 
 # Next.js generates this file on client startup.
-/apps/client/AGENTS.md
+/client/AGENTS.md
 
 # Local editor and OS files
 .DS_Store
