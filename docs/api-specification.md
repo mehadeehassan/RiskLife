@@ -1,6 +1,6 @@
 # API specification
 
-Planning contract. The liveness and readiness probes are implemented. All paths below are relative to `/api`. Better Auth owns its wire formats and error responses. Confirm against the installed release in P04. Business routes use JSON unless specified. JWT means an active member with a verified bearer, a live session and current role. D = donor, A = admin, V = volunteer. Member means D/A/V. Staff means A/V. Public endpoints never expand their projection based on client parameters.
+Planning contract. P03 implements the probes. P04 implements the auth rows except signup, which stays closed (404). The other business routes remain planned. All paths below are relative to `/api`. Better Auth owns its wire formats and error responses. The same-origin Next.js handler forwards auth GET and POST requests to Express. Responses are not shared-cacheable. Business routes use JSON unless specified. JWT means an active member with a verified bearer, a live session and current role. D = donor, A = admin, V = volunteer. Member means D/A/V. Staff means A/V. Public endpoints never expand their projection based on client parameters.
 
 Business routes use 200 unless specified, 201 for creates, 204 for deletion and preflight. List responses contain `items, page, pageSize, total`. Default page 1 and size 10, maximum 50. Allow only documented filters and deterministic sorting, newest first except donor names by ID. Mutation bodies reject unknown fields. Use `If-Match` with the returned version for edits, deletion, confirmation and resolution of existing requests. Creation has no prior version. Return 428 if missing, 409 on stale state. Return `{error: string, code?: string, fields?: object}`. Use 400 malformed, 401 invalid identity, 403 forbidden, 404 missing/concealed, 409 conflict, 413 too large, 422 invalid fields, 429 throttled and 502/503 unavailable upstream. Never return internal traces.
 
@@ -11,6 +11,7 @@ Business routes use 200 unless specified, 201 for creates, 204 for deletion and 
 | GET | `/health` | Liveness | Public | All | None | `{"status":"ok"}` | No configuration data |
 | GET | `/ready` | Database readiness | Public | All | None | 200 ready or 503 unavailable in the status field | Fresh ping, no internal details |
 | OPTIONS | Browser routes | CORS preflight | Public | All | Origin, requested method/headers | 204 for allowed request | Exact allowlist before auth |
+| GET | `/auth/me` | Verify current identity | JWT | Member | Bearer only | id, name, email, image, role, status | 401 invalid, revoked or missing user. 403 blocked or invalid account state |
 | POST | `/auth/sign-up/email` | Register | Public | Guest | name, email, password, image, bloodGroup, districtId, upazilaId | Auth user/session | Required fields, upload proof, normalized unique email, server role/status. Compare password confirmation in UI only. |
 | POST | `/auth/sign-in/email` | Login | Public | Guest | email, password | User and session cookie | Throttle, generic errors, reject blocked |
 | GET | `/auth/get-session` | Restore | Cookie | Session holder | None | Session and user or null | No shared caching |

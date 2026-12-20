@@ -21,7 +21,7 @@ Run these commands from the repository root.
 ```sh
 npm ci
 cp -n server/.env.example server/.env
-# Set MONGODB_URI using the Atlas steps below before starting the API.
+# Set MONGODB_URI and BETTER_AUTH_SECRET as described below.
 npm run dev
 ```
 
@@ -61,7 +61,13 @@ npm run start --workspace ./server
 1. Create a development project and cluster in Atlas. Keep production separate.
 2. Create a database user with access scoped to `risklife`. Allow the development machine's current public IP in Network Access. For hosting, allow the server's egress addresses. See [Atlas connection prerequisites](https://www.mongodb.com/docs/atlas/connect-to-database-deployment/).
 3. Choose Connect → Drivers → Node.js and copy the [driver connection string](https://www.mongodb.com/docs/atlas/driver-connection/) privately. Substitute the database user and percent-encoded password. Keep TLS and the supplied connection options.
-4. Set `MONGODB_URI` in the ignored `server/.env`. Insert `/risklife` after the host list and before the query string. No separate database variable is needed. Start with `npm run dev` from the root.
+4. Set `MONGODB_URI` in the ignored `server/.env`. Insert `/risklife` after the host list and before the query string. No separate database variable is needed. Complete the authentication settings below before starting both apps.
+
+### Authentication setup
+
+Set `BETTER_AUTH_URL=http://localhost:4000` in the server environment. Use a password manager to generate at least 32 random bytes encoded as hex for `BETTER_AUTH_SECRET`. Keep this secret stable across restarts and replicas. It protects session cookies and encrypted signing keys. Leave JWT_SECRET unset.
+
+Grant the Atlas user permission to create the [auth indexes](docs/database-design.md). Run `npm run dev` and check [the same-origin session handler](http://localhost:3000/api/auth/get-session). An anonymous session returns null. Signup is closed. The private [identity endpoint](http://localhost:4000/api/auth/me) returns 401 without a valid bearer. See the [auth flow](docs/system-architecture.md) for integration details.
 
 Node loads the server file through the workspace scripts. The default port is 4000 and the allowed client origin is `http://localhost:3000`. The optional `client/.env.local` can be copied from [the client example](client/.env.example). Only the public API base `http://localhost:4000/api` belongs there. Never expose credentials through `NEXT_PUBLIC_`.
 

@@ -1,12 +1,15 @@
 import { createServer } from "node:http";
 import { createApp } from "./app.ts";
-import { ConfigurationError, readEnv } from "./config/env.ts";
+import { ConfigurationError, readAuthEnv, readEnv } from "./config/env.ts";
+import { ensureAuthIndexes } from "./auth/auth.ts";
+import { authRouter } from "./auth/routes.ts";
 import { createDatabase } from "./db/database.ts";
 
 async function start() {
   const env = readEnv();
+  const settings = readAuthEnv();
   const database = createDatabase(env);
-  const server = createServer(createApp(env.clientOrigin, () => database.ping()));
+  const server = createServer();
   let stopping = false;
 
   async function shutdown() {
@@ -37,10 +40,17 @@ async function start() {
   });
 
   try {
-    await database.connect();
+    const db = await database.connect();
+    if (stopping) return;
+    await ensureAuthIndexes(db);
+    const auth = await authRouter(db, settings, env.clientOrigin);
+    server.on(
+      "request",
+      createApp(env.clientOrigin, () => database.ping(), auth),
+    );
   } catch {
     if (!stopping) {
-      console.error("MongoDB startup failed. Check credentials, network access and database availability.");
+      console.error("API startup failed. Check database access, auth indexes and configuration.");
       process.exitCode = 1;
       await shutdown();
     }

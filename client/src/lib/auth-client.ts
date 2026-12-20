@@ -1,0 +1,36 @@
+"use client";
+
+import { createAuthClient } from "better-auth/react";
+import { inferAdditionalFields, jwtClient } from "better-auth/client/plugins";
+
+export const authClient = createAuthClient({
+  basePath: "/api/auth",
+  plugins: [
+    jwtClient(),
+    inferAdditionalFields({
+      user: {
+        role: {
+          type: ["donor", "volunteer", "admin"] as ("donor" | "volunteer" | "admin")[],
+          input: false,
+          required: true,
+        },
+        status: {
+          type: ["active", "blocked"] as ("active" | "blocked")[],
+          input: false,
+          required: true,
+        },
+      },
+    }),
+  ],
+});
+
+export type Session = typeof authClient.$Infer.Session;
+
+export function useAuth() {
+  const { data, error, isPending, refetch } = authClient.useSession();
+  if (isPending) return { state: "loading" } as const;
+  if (error) return { state: "error", refetch } as const;
+  if (!data) return { state: "anonymous" } as const;
+  if (data.user.status !== "active") return { state: "restricted" } as const;
+  return { state: "authenticated", user: data.user } as const;
+}

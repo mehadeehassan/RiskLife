@@ -11,8 +11,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "better-auth": "^1.7.31",
     "cors": "^2.8.6",
     "express": "^5.3.0",
+    "jose": "^6.3.1",
     "mongodb": "^7.10.1"
   },
   "devDependencies": {

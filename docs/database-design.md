@@ -1,20 +1,22 @@
 # MongoDB design
 
-Proposed for P03 onward. No database connection or schema changes in this phase. Use the native `mongodb` driver directly and through the [Better Auth adapter](https://better-auth.com/docs/adapters/mongo). One Atlas database named by the path of `MONGODB_URI`. No ODM.
+P03 implements connectivity and P04 adds authentication storage. Business collections remain planned. Use the native `mongodb` driver directly and through the [Better Auth adapter](https://better-auth.com/docs/adapters/mongo). One Atlas database named by the path of `MONGODB_URI`. No ODM.
 
 ## Ownership and lifecycle
 
 Create one pooled MongoClient per server process. Validate config, connect with a bounded timeout, ping, verify required indexes and only then listen. Fail startup cleanly on bad credentials, unavailable storage or uniqueness conflicts. Share the Db and client with the adapter on Atlas. On SIGTERM/SIGINT stop accepting requests, drain with a deadline and close the pool. Keep liveness separate from readiness. Use an isolated test database, never production fixtures.
 
-Use BSON ObjectId for application identities and references. Expose canonical 24-hex strings, validate before conversion and reject malformed IDs. Confirm adapter storage of user, session and foreign IDs against the installed version before building joins. If its representation differs, centralize mapping at the boundary and test round trips. Never mix string and ObjectId filters. Store timestamps as UTC BSON dates. Use Asia/Dhaka for input, display and reporting periods. Return ISO timestamps.
+Use BSON ObjectId for application identities and references. Expose canonical 24-hex strings, validate before conversion and reject malformed IDs. The P04 Atlas round trip verified ObjectId user and session keys and the session userId reference. If its representation differs, centralize mapping at the boundary and test round trips. Never mix string and ObjectId filters. Store timestamps as UTC BSON dates. Use Asia/Dhaka for input, display and reporting periods. Return ISO timestamps.
 
 ## Adapter-owned collections
 
-Follow the [installed schema](https://better-auth.com/docs/concepts/database) rather than manually recreating password or key fields. Check generated or required indexes before accepting signups. Names below are expected logical models.
+Follow the [installed schema](https://better-auth.com/docs/concepts/database) rather than manually recreating password or key fields. Check generated or required indexes before accepting signups. Better Auth 1.7.31 uses its official MongoDB adapter with the shared Db and db.client. No SQL migration or duplicate profile store is required. Startup ensures unique user email and session token, session and account userId indexes, session expiry TTL and unique providerId/accountId. Resolve conflicting indexes or duplicates before restarting. The adapter may also maintain indexes. Signing keys are generated on demand.
+
+The additionalFields schema makes role (donor, volunteer, admin) and status (active, blocked) required with input disabled. For a pre-existing store, review and backfill missing values before rollout. Missing or unknown permissions fail closed. Email changes and generic user updates are inaccessible.
 
 | Model | Important data and relationships | Constraints and access |
 |---|---|---|
-| `user` | _id, name, normalized email, emailVerified, image, createdAt, updatedAt. Extend with bloodGroup, districtId, upazilaId, role, status | Unique normalized email. Server defaults donor and active. Only allowlisted profile edits or dedicated admin actions. |
+| `user` | _id, name, normalized email, emailVerified, image, createdAt, updatedAt. P04 adds role and status. P05 plans bloodGroup, districtId and upazilaId | Unique normalized email. Server defaults donor and active. Only allowlisted profile edits or dedicated admin actions. |
 | `session` | _id, token, userId → user, expiresAt, createdAt, updatedAt, optional adapter metadata | Unique token, userId lookup, expiry cleanup per adapter. Check expiry even before cleanup. |
 | `account` | providerId, accountId, userId → user, credential hash, adapter dates | User lookup, unique provider/account identity per verified adapter schema. Never expose. |
 | `verification` | identifier, value, expiresAt and adapter dates | Adapter-managed transient records when used. No required email verification or recovery during grading. |

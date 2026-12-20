@@ -2,7 +2,7 @@
 
 ## Baseline and boundaries
 
-Node 24 runs npm workspaces `client` and `server` with one lockfile. The Next.js development preview runs independently on 3000. Express defaults to 4000. P03 implements configuration, MongoDB connectivity and probes. Authentication and business modules below remain planned.
+Node 24 runs npm workspaces `client` and `server` with one lockfile. The Next.js development preview runs independently on 3000. Express defaults to 4000. P03 implements configuration, MongoDB connectivity and probes. P04 adds identity, token issuance and guards. Business modules remain planned.
 
 `server/src/server.ts` validates settings, creates one native MongoClient and awaits a shared connection promise and initial ping before listening. The database module in `server/src/db/database.ts` exposes `getDb()` after initialization. Selection and connection timeouts are five seconds each. Pings use a three-second timeout. Startup failure closes the client and exits unsuccessfully. During service, `GET /api/health` tests Express and `GET /api/ready` pings the pool on each request. SIGINT and SIGTERM stop admission, allow five seconds for HTTP requests to drain and close the pool once. Collection and index creation and conflict tests belong with the modules that introduce them.
 
@@ -44,22 +44,31 @@ Use labelled native constraints plus TypeScript field checks, repeat all checks 
 
 ```mermaid
 sequenceDiagram
-  participant C as Next browser client
+  participant C as Browser
+  participant N as Next.js auth handler
   participant B as Better Auth on Express
   participant A as Express private API
   participant M as Atlas
-  C->>B: Sign in with credentials included
+  C->>N: Sign in
+  N->>B: Forward request and origin
   B->>M: Verify account and create session
-  B-->>C: HttpOnly session cookie
-  C->>B: On load get-session then token using cookie
-  B-->>C: Short signed JWT
-  C->>A: Authorization Bearer JWT
-  A->>B: Resolve cached public keys via fixed JWKS URL
-  A->>M: Check session and current user
-  A-->>C: Authorized data or safe error
+  B-->>N: HttpOnly session cookie
+  N-->>C: Set cookie
+  C->>N: Get session and request token
+  N->>B: Forward cookie
+  B-->>N: Signed JWT
+  N-->>C: Short-lived bearer
+  C->>A: GET /api/auth/me with bearer
+  A->>B: Resolve public signing key via fixed JWKS
+  A->>M: Validate session and read current user
+  A-->>C: Safe identity or rejection
 ```
 
-Express hosts Better Auth. Derive the auth base from the public API URL plus `/auth`. Use its React client and JWT client plugin. Start in resolving state, wait for session, token and `/me` before showing protected content. Confirmed anonymous visitors go to login with a checked local return path. Show retry on outages, forbidden on wrong role and restricted access with sign-out on block. Refresh once on expiry using a shared in-flight promise, retry safe reads only. Clear memory and cached data on logout, notify other tabs. The cookie is for Better Auth. Business routes require a separately verified bearer. See [security](security-plan.md).
+P04 keeps the only Better Auth instance on Express to reuse the existing MongoClient. The [Next.js handler](https://www.better-auth.com/docs/integrations/next) wraps a same-origin forwarding function at `client/src/app/api/auth/[...all]/route.ts`. It preserves cookies and the browser origin, disallows redirects and uses the configured API base. Both processes must reach the canonical API host. No auth secret or database configuration enters Next.js.
+
+Use `authClient.signIn.email`, `getSession`, `token` and `signOut` from `client/src/lib/auth-client.ts`. The useAuth hook distinguishes loading, anonymous, authenticated, restricted and error states. These guide presentation only. The getCurrentUser utility obtains a token for each read, shares concurrent acquisition and sends only the bearer to Express. No token is persisted. See [verification rules](security-plan.md).
+
+P06 will implement navigation and session UI, checked return paths, cross-tab behavior and safe retry after expiry. The profile resource remains separate from the authentication check.
 
 ## Express organization
 

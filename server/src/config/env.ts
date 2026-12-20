@@ -33,3 +33,26 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
 
   return { port, clientOrigin: client.origin, mongoUri, databaseName: match[1] } as const;
 }
+
+export function readAuthEnv(source: NodeJS.ProcessEnv = process.env) {
+  const issuer = URL.parse(source.BETTER_AUTH_URL ?? "");
+  if (
+    !issuer ||
+    source.BETTER_AUTH_URL !== issuer.origin ||
+    (issuer.protocol !== "https:" &&
+      !(issuer.protocol === "http:" && ["localhost", "127.0.0.1"].includes(issuer.hostname)))
+  ) {
+    throw new ConfigurationError(
+      "BETTER_AUTH_URL must be an HTTPS origin or local HTTP origin without a trailing slash.",
+    );
+  }
+  const secret = source.BETTER_AUTH_SECRET;
+  if (!secret || secret.trim().length < 32 || new Set(secret).size < 12) {
+    throw new ConfigurationError(
+      "BETTER_AUTH_SECRET requires a strong random value of at least 32 characters.",
+    );
+  }
+  return { issuer: issuer.origin, audience: issuer.origin + "/api", secret };
+}
+
+export type AuthSettings = ReturnType<typeof readAuthEnv>;

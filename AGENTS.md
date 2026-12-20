@@ -23,7 +23,7 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 
 ## Project progress
 
-**Latest completed prompt** P03 · MongoDB Atlas and environment configuration. **Overall** 3 of 20 prompts completed. Business features and P04–P20 remain pending. Setup P00 is outside the count.
+**Latest completed prompt** P04 · Better Auth and JWT authorization. **Overall** 4 of 20 prompts completed. Business features and P05–P20 remain pending. Setup P00 is outside the count.
 
 **Partially verified** The assignment transcription has been reviewed. Issuer equivalence and acceptance of monorepo submission links remain unconfirmed. These are submission risks, not evidence of implemented product functionality.
 
@@ -69,21 +69,32 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 - **Environment configuration** No new names. Restored server PORT to 4000 from 5000 to match P00 and both examples. Aligned ignored local PORT and public client NEXT_PUBLIC_API_URL and set the explicit risklife path in the existing secret server MONGODB_URI. CLIENT_ORIGIN defaults to the public localhost origin on 3000. No credentials tracked.
 - **Verification results** Passed npm run lint, npm run typecheck, npm run build, git diff --check and git diff --cached --check. Fixed initial test lint errors. `node --test client/tests/*.test.mjs server/tests/*.test.mjs` passed 11 tests including mocked reuse, failures, 503 and recovery plus missing config in a child process. Unreachable loopback database stopped startup with exit 1 and a sanitized error. Client returned 200 on 3000. Checked static browser output for MongoDB settings and Git for secrets.
 - **Live checks** Existing development process served 4000 with real Atlas readiness 200, health 200 and CORS preflight 204. A second listener hit the occupied port. Isolated source and compiled runs on temporary port 41337 passed repeated live Atlas pings, HTTP checks and clean SIGINT and SIGTERM shutdown respectively. No outstanding failures.
-- **Git history** Database milestone — `configure MongoDB Atlas connection and environment`. Retrieve and backfill its hash per step 5.
+- **Git history** `e06ce85c60bd66842184c0609c33013460765789` — `configure MongoDB Atlas connection and environment`
 - **Remaining work** Provision per-deployment credentials and network access. Defer roadmap index checks to the owning modules because P03 excludes creating collections. P04 covers identity and bearer enforcement. No database writes or Atlas outage simulation against the live service.
 
-## Environment inventory through P03
+### P04 — Better Auth and JWT authorization foundation (complete)
 
-P00 introduced the names below. P01–P03 added none. PORT, CLIENT_ORIGIN and MONGODB_URI are consumed. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
+- **Completed tasks** Added `server/src/auth/{auth,routes}.ts`, `server/src/middleware/auth.ts`, the Next.js catch-all auth route and `client/src/lib/{auth-client,api}.ts`. Updated Express startup, app and config, both examples and manifests, lockfile, README and the architecture, API, database, environment and security documents. Tests live in `client/tests/auth-client.test.mjs` and `server/tests/auth.test.mjs`.
+- **Technical decisions** Added better-auth 1.7.31 to both workspaces and jose 6.3.1 to Express. Nothing removed. Next forwards same-origin auth requests to the single Express provider sharing the P03 Db and client. Added auth indexes for user, account and session. Better Auth manages signing keys. Protected additional fields default to donor and active. Signup, generic updates and email changes remain closed.
+- **Endpoints** Under /api/auth, POST sign-in/email and sign-out, GET get-session, token and jwks, plus protected GET me. Five-minute EdDSA JWTs carry the plugin subject and explicit session ID. Verify fixed JWKS, issuer, audience, signature, time, session ownership and current account, then apply role guards. See [security plan](docs/security-plan.md).
+- **Environment** Activated existing server BETTER_AUTH_URL (public Express origin and issuer), BETTER_AUTH_SECRET (private cookie and key protection) and client NEXT_PUBLIC_API_URL (public API base). JWT_SECRET remains unused. Restored browser origin 3000 and API 4000 after concurrent settings changes. No new variables.
+- **Verification** npm run lint, npm run typecheck, npm run build, node --test client/tests/*.test.mjs server/tests/*.test.mjs (16 passed), git diff --check and git diff --cached --check passed. Offline tests used real signatures, two local keys, simulated DB actors and mocked client transport. Covered invalid/expired tokens, deleted or blocked accounts, revocation and role combinations. Scanned staged changes, browser assets and available Next logs for configured secrets and JWTs.
+- **Live verification** Next 3000 and Express 4000 returned 200 on the page, health and readiness. Preflight returned 204. Real Atlas temporary identity passed default fields, cookie session, token issuance, public JWKS and projected me checks. Cookie alone and revoked JWT returned 401. Blocking denied login, issuance and me with 403. Removed fixture records. Closed provider routes returned 404. No outstanding failures.
+- **Git history** Identity milestone — `implement Better Auth and JWT authorization foundation`. Retrieve and backfill its hash per step 5.
+- **Remaining work** P05 registration and uploads remain pending. P06 covers navigation and session UI. Future administrative blocking must revoke sessions. Scheduled rotation was not observed live. Check proxy trust and shared throttling before deployment.
+
+## Environment inventory through P04
+
+P00 introduced the names below. P01–P04 added none. P04 activates the authentication settings below. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
 
 | Name | Owner | Classification | Purpose and status |
 |---|---|---|---|
 | `PORT` | Server | Nonsecret | Listener port, default available |
 | `CLIENT_ORIGIN` | Server | Public | Allowed browser origin, default available |
-| `NEXT_PUBLIC_API_URL` | Client | Public | Future API base URL |
+| `NEXT_PUBLIC_API_URL` | Client | Public | API base URL for auth forwarding and bearer requests |
 | `MONGODB_URI` | Server | Secret | Required Atlas connection and database name |
-| `BETTER_AUTH_URL` | Server | Public | Planned API origin and JWT issuer |
-| `BETTER_AUTH_SECRET` | Server | Secret | Future auth session and key protection |
+| `BETTER_AUTH_URL` | Server | Public | Required API origin and JWT issuer |
+| `BETTER_AUTH_SECRET` | Server | Secret | Required auth session and key protection |
 | `JWT_SECRET` | Server | Secret if used | Reserved only, leave unset |
 | `IMGBB_API_KEY` | Server | Secret | Future avatar upload authorization |
 | `SSLCOMMERZ_STORE_ID` | Server | Private | Future merchant account identifier |
