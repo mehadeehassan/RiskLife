@@ -22,9 +22,6 @@ coverage/
 next-env.d.ts
 *.log
 
-# Next.js generates this file on client startup.
-/client/AGENTS.md
-
 # Local editor and OS files
 .DS_Store
 Thumbs.db
