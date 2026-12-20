@@ -2,6 +2,10 @@
 
 RiskLife is a blood donation management platform. This initial workspace contains a static Next.js page and an Express health endpoint. Both run locally without a database, accounts or API keys.
 
+## Implementation plan
+
+Start with the [requirements matrix](docs/requirements-matrix.md) and [20-prompt roadmap](docs/development-roadmap.md). The proposed [architecture](docs/system-architecture.md), [data model](docs/database-design.md), [API](docs/api-specification.md), [security controls](docs/security-plan.md) and [environment settings](docs/environment-variables.md) describe future work.
+
 ## Quick start
 
 Use Node.js 24 and npm 11 or newer. If you use nvm, run `nvm use` in this directory to select the version in `.nvmrc`.

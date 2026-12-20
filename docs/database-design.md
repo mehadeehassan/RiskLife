@@ -1,0 +1,47 @@
+# MongoDB design
+
+Proposed for P03 onward. No database connection or schema changes in this phase. Use the native `mongodb` driver directly and through the [Better Auth adapter](https://better-auth.com/docs/adapters/mongo). One Atlas database named by the path of `MONGODB_URI`. No ODM.
+
+## Ownership and lifecycle
+
+Create one pooled MongoClient per server process. Validate config, connect with a bounded timeout, ping, verify required indexes and only then listen. Fail startup cleanly on bad credentials, unavailable storage or uniqueness conflicts. Share the Db and client with the adapter on Atlas. On SIGTERM/SIGINT stop accepting requests, drain with a deadline and close the pool. Keep liveness separate from readiness. Use an isolated test database, never production fixtures.
+
+Use BSON ObjectId for application identities and references. Expose canonical 24-hex strings, validate before conversion and reject malformed IDs. Confirm adapter storage of user, session and foreign IDs against the installed version before building joins. If its representation differs, centralize mapping at the boundary and test round trips. Never mix string and ObjectId filters. Store timestamps as UTC BSON dates. Use Asia/Dhaka for input, display and reporting periods. Return ISO timestamps.
+
+## Adapter-owned collections
+
+Follow the [installed schema](https://better-auth.com/docs/concepts/database) rather than manually recreating password or key fields. Check generated or required indexes before accepting signups. Names below are expected logical models.
+
+| Model | Important data and relationships | Constraints and access |
+|---|---|---|
+| `user` | _id, name, normalized email, emailVerified, image, createdAt, updatedAt. Extend with bloodGroup, districtId, upazilaId, role, status | Unique normalized email. Server defaults donor and active. Only allowlisted profile edits or dedicated admin actions. |
+| `session` | _id, token, userId → user, expiresAt, createdAt, updatedAt, optional adapter metadata | Unique token, userId lookup, expiry cleanup per adapter. Check expiry even before cleanup. |
+| `account` | providerId, accountId, userId → user, credential hash, adapter dates | User lookup, unique provider/account identity per verified adapter schema. Never expose. |
+| `verification` | identifier, value, expiresAt and adapter dates | Adapter-managed transient records when used. No required email verification or recovery during grading. |
+| `jwks` | Key identity, public material, encrypted private material, creation and rotation metadata | JWT plugin only. Publish public keys only. Keep old verification keys through token overlap. |
+
+Use `user` as the sole profile and authority source. Search index `(role,status,bloodGroup,districtId,upazilaId,_id)` and filtered admin index `(status,createdAt desc,_id desc)`. Test unfiltered sorting with explain before adding more. Avoid duplicating email in business documents. Resolve current names and authorized emails by ID via projection or one batched lookup. Do not delete identity records through the management UI.
+
+## Application collections
+
+| Collection | Fields and owner | Indexes and validation |
+|---|---|---|
+| `donationRequests` | _id, requesterId → user, recipientName, districtId, upazilaId, hospital, address, bloodGroup, neededAt, message, status, assignedDonorId → user or null, assignedAt, resolvedAt, resolvedBy, version, createdAt, updatedAt | Index `(requesterId,createdAt desc,_id desc)`, `(status,createdAt desc,_id desc)`, `(assignedDonorId,createdAt desc,_id desc)` and `(createdAt desc,_id desc)` for all-record queue. Validate future local date/time at creation or rescheduling. |
+| `funding` | _id, payerId → user, idempotencyKey, requestFingerprint, tranId, amountMinor (integer poisha), currency BDT, environment, state, optional checkoutUrl, valId, bankTranId, paidAt, lastCheckedAt, createdAt, updatedAt | Unique tranId and `(payerId,idempotencyKey)`. Partial unique indexes on present string valId and bankTranId per environment. Index `(environment,state,paidAt desc,_id desc)`. Never store cards, secrets or raw callbacks. |
+| `siteContent` | One document with fixed _id `home`, title, body, updatedBy → user, createdAt, updatedAt, version | Built-in unique _id. Admin-only plain text. Needed only to let admins edit published content. Use reviewed default copy until first save. |
+
+Fingerprint the canonical nonpersonal checkout terms (payer ID, amount, currency and environment). Use positive bounded integers for amountMinor, exact decimal parsing with at most two fractional digits, no floating-point equality. Funding states are `initiated`, `pending`, `review`, `failed`, `canceled`, `paid` and separate from request statuses. Keep immutable amount, payer, environment and transaction identity. Expire or clear transient checkout URLs after use. Avoid storing form address or phone after provider submission. Never count a sandbox record in live aggregates.
+
+Use request schemas plus MongoDB collection validators for business field types, enums, required fields, nonnegative versions and cross-field invariants. Check references and district membership in services. Do not impose custom validators that break adapter upgrades. Additional location, roles, donors, payment totals, chart aggregates, chatbot history and notification collections are unnecessary. District codes are static strings. Compute dashboard counts and sums on read. Keep audit events in restricted structured logs without medical or payment details.
+
+## Writes and race conditions
+
+| Action | Conditions checked in the write | Effect |
+|---|---|---|
+| Create | Active donor or admin, valid body | Insert pending, requester from actor, unassigned, version 1 |
+| Edit or delete | _id, pending, expected version, requesterId = actor unless admin | Change allowed details and increment version, or remove this pending document after UI confirmation |
+| Confirm | _id, pending, assignedDonorId null, requesterId differs from actor, expected version, future neededAt | Set inprogress, assignedDonorId from actor, assignedAt, updatedAt, increment version together |
+| Resolve | _id, inprogress, expected version, assigned donor or requester unless staff | Set done or canceled, resolvedAt and resolvedBy, keep assignment, increment version |
+| Settle | Stored transaction and expected amount, currency and environment, verified provider evidence, state eligible for settlement | Set paid, validation references and paidAt once. Duplicate evidence for same payment returns prior result. |
+
+Authorize first. Use one conditional findOneAndUpdate or deleteOne per operation. A read followed by an unconditional update can double-assign. [MongoDB single-document atomicity](https://www.mongodb.com/docs/manual/core/write-operations-atomicity/) guarantees one matching winner. Return 409 on a visible stale version and 404 for missing or concealed records. Test simultaneous confirmations and confirm versus edit/delete. Paginate with a deterministic _id tie-breaker. Group optional charts by createdAt using local day, Monday week and month. Report request volume, never inferred successful donations.

@@ -1,0 +1,58 @@
+# API specification
+
+Planning contract. Only `GET /api/health` exists. All paths below are relative to `/api`. Better Auth owns its wire formats and error responses. Confirm against the installed release in P04. Business routes use JSON unless specified. JWT means an active member with a verified bearer, a live session and current role. D = donor, A = admin, V = volunteer. Member means D/A/V. Staff means A/V. Public endpoints never expand their projection based on client parameters.
+
+Business routes use 200 unless specified, 201 for creates, 204 for deletion and preflight. List responses contain `items, page, pageSize, total`. Default page 1 and size 10, maximum 50. Allow only documented filters and deterministic sorting, newest first except donor names by ID. Mutation bodies reject unknown fields. Use `If-Match` with the returned version for request mutations, 428 if missing, 409 on stale state. Return `{error: string, code?: string, fields?: object}`. Use 400 malformed, 401 invalid identity, 403 forbidden, 404 missing/concealed, 409 conflict, 413 too large, 422 invalid fields, 429 throttled and 502/503 unavailable upstream. Never return internal traces.
+
+## Identity, content and directory
+
+| Method | Endpoint | Purpose | Authentication | Allowed roles | Request data | Expected response | Validation and ownership |
+|---|---|---|---|---|---|---|---|
+| GET | `/health` | Liveness | Public | All | None | `{"status":"ok"}` | No configuration data |
+| OPTIONS | Browser routes | CORS preflight | Public | All | Origin, requested method/headers | 204 for allowed request | Exact allowlist before auth |
+| POST | `/auth/sign-up/email` | Register | Public | Guest | name, email, password, image, bloodGroup, districtId, upazilaId | Auth user/session | Required fields, upload proof, normalized unique email, server role/status. Compare password confirmation in UI only. |
+| POST | `/auth/sign-in/email` | Login | Public | Guest | email, password | User and session cookie | Throttle, generic errors, reject blocked |
+| GET | `/auth/get-session` | Restore | Cookie | Session holder | None | Session and user or null | No shared caching |
+| GET | `/auth/token` | Issue JWT | Cookie | Member | None | `{token}` | Live active identity, no arbitrary subject |
+| GET | `/auth/jwks` | Verify keys | Public | All | None | Public key set | No private keys |
+| POST | `/auth/sign-out` | Logout | Cookie | Session holder | None | Success, clear cookie | Revoke current session, allow restricted logout |
+| POST | `/uploads/avatar` | ImgBB proxy | Guest upload or JWT | Guest, member | Multipart single image | 201 image URL and short-lived proof cookie | Strict limits, bind returned URL to upload and caller, no arbitrary URL |
+| GET | `/me` | Current profile | JWT | Member | None | Self profile, role, status | Subject only |
+| PATCH | `/me` | Update profile | JWT | Member | name, image, bloodGroup, districtId, upazilaId subset | Saved profile | No email, role or status. Changed image requires proof. |
+| GET | `/users` | Manage users | JWT | A | page, pageSize, optional status | Paged name, ID, email, image, role, status | active or blocked only |
+| PATCH | `/users/:id/role` | Promote | JWT | A | role | Updated row | Other user, permitted upward steps only |
+| PATCH | `/users/:id/status` | Block/unblock | JWT | A | status | Updated row | Other user, active ↔ blocked, revoke sessions on block |
+| GET | `/donors` | Search | Public | All | bloodGroup, districtId, upazilaId, paging | Paged display name, group and area | All filters required, active donors only, no private contact |
+| GET | `/content/home` | Featured copy | Public | All | None | Title, body, version | Public fields only |
+| PUT | `/content/home` | Publish feature | JWT | A | title, body, version | Saved feature | Bounded plain text, compare version, 0 for initial |
+
+## Donation requests
+
+`RequestFields` = recipientName, districtId, upazilaId, hospital, address, bloodGroup, donationDate (YYYY-MM-DD), donationTime (HH:mm), message. API combines local date/time into neededAt and returns a displayable ISO instant. Summary includes ID, recipient name, group, district, upazila, neededAt, status and version. Private rows add assigned name and email only while inprogress. Detail adds remaining creation fields and requester name/email. Keep contact data out of public responses.
+
+| Method | Endpoint | Purpose | Authentication | Allowed roles | Request data | Expected response | Validation and ownership |
+|---|---|---|---|---|---|---|---|
+| GET | `/requests` | Public listing | Public | All | Paging | Paged summaries | Force pending |
+| GET | `/me/requests` | History or assignments | JWT | D | scope=created or assigned, status, paging | Private rows | Default created. Actor-scoped. Use pageSize 3 for home. |
+| GET | `/management/requests` | Staff queue | JWT | A,V | status, paging | Private rows | Exact four-state filter or all |
+| GET | `/requests/:id` | View | JWT | Member | ID | Detail | Pending or participant or staff |
+| POST | `/requests` | Create | JWT | D,A | RequestFields | 201 detail | Actor is requester, force pending, no donor input |
+| PATCH | `/requests/:id` | Edit | JWT | D,A | RequestFields subset, version header | Saved detail | Pending owner or admin. Validate merged record. |
+| DELETE | `/requests/:id` | Remove | JWT | D,A | Version header | 204 | Pending owner or admin, confirmation in UI |
+| POST | `/requests/:id/confirm` | Accept donation | JWT | D,A | Version header, empty body | Assigned detail | Other person's future pending request, atomic claim |
+| PATCH | `/requests/:id/status` | Resolve | JWT | Member | status, version header | Final detail | Inprogress only, assigned donor, requester or staff, target done or canceled |
+
+## Funding, statistics and education
+
+| Method | Endpoint | Purpose | Authentication | Allowed roles | Request data | Expected response | Validation and ownership |
+|---|---|---|---|---|---|---|---|
+| POST | `/funding` | Begin checkout | JWT | Member | Idempotency-Key, decimal amount, required phone/address fields | 201 tranId, checkoutUrl or existing attempt | Derive payer, BDT only, same key with different input conflicts |
+| POST | `/funding/ipn` | Server notification | Provider validation | Gateway | Form fields incl. tran_id, val_id, status, signature | 200 acknowledged or retryable 503 | Verify before credit, reject forged events, idempotent |
+| POST | `/funding/return/:outcome` | Browser return | Untrusted form | Gateway via browser | success, fail or cancel path, form identifiers | 303 to fixed result page | Never credit from outcome. Same verification path as IPN. |
+| GET | `/funding` | Member ledger | JWT | Member | Paging | Paid name, amount, paidAt | Current environment, no receipt IDs or raw gateway data |
+| GET | `/funding/:tranId` | Receipt state | JWT | Member | Transaction ID | Own state, amount, currency, paidAt | Query by payer and transaction, otherwise 404 |
+| GET | `/dashboard/stats` | Staff home | JWT | A,V | None | donorCount, requestCount, byStatus, totalPaidMinor, currency | Server aggregates only, current environment |
+| GET | `/dashboard/request-trends` | Optional graph | JWT | A | period=day/week/month, from, to | Ordered bucket/count pairs | Bounded range, local calendar, fill gaps |
+| POST | `/chat` | Donation education | Public | All | message | Answer and clinician notice | Rate and size limits, no records or model selection |
+
+Server-to-server only: SSLCommerz session initiation and validation are outbound calls. A client cannot directly mark a payment verified. See [payment controls](security-plan.md) and [write predicates](database-design.md). No contact API is needed for the proposed email handoff.
