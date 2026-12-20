@@ -1,0 +1,29 @@
+{
+  "name": "risklife",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/client",
+    "apps/server"
+  ],
+  "engines": {
+    "node": ">=24",
+    "npm": ">=11"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others --names client,server \"npm run dev:client\" \"npm run dev:server\"",
+    "dev:client": "npm run dev --workspace @risklife/client",
+    "dev:server": "npm run dev --workspace @risklife/server",
+    "build": "npm run build --workspaces",
+    "lint": "npm run lint --workspaces",
+    "typecheck": "npm run typecheck --workspaces"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.17.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

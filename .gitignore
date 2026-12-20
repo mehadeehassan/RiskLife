@@ -1,0 +1,32 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies and npm cache
+node_modules/
+.npm/
+
+# Application output and tool caches
+.next/
+dist/
+build/
+out/
+coverage/
+.turbo/
+.vercel/
+.eslintcache
+*.tsbuildinfo
+next-env.d.ts
+*.log
+
+# Next.js generates this file on client startup.
+/apps/client/AGENTS.md
+
+# Local editor and OS files
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
