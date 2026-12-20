@@ -20,6 +20,6 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, nex
     return;
   }
 
-  console.error(error);
+  console.error("Unhandled API request error.");
   res.status(500).json({ error: "Internal Server Error" });
 };

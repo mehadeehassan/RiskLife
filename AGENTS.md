@@ -23,7 +23,7 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 
 ## Project progress
 
-**Latest completed prompt** P02 · Frontend visual foundation and reference data. **Overall** 2 of 20 prompts completed. Business features and P03–P20 remain pending. Setup P00 is outside the count.
+**Latest completed prompt** P03 · MongoDB Atlas and environment configuration. **Overall** 3 of 20 prompts completed. Business features and P04–P20 remain pending. Setup P00 is outside the count.
 
 **Partially verified** The assignment transcription has been reviewed. Issuer equivalence and acceptance of monorepo submission links remain unconfirmed. These are submission risks, not evidence of implemented product functionality.
 
@@ -59,19 +59,29 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 - **Technical decisions** Used existing shadcn styling, cn, CVA, Lucide and native controls. Declared ESM in `client/package.json` so Node 24 tests can import TypeScript without module detection warnings. No dependencies added or removed. P02's explicit frontend-only scope defers the roadmap's server-side location validation. Reuse the same snapshot when backend forms are authorized.
 - **Verification results** Passed `npm run lint`, `npm run typecheck`, `npm run build`, `git diff --check` and `git diff --cached --check`. Fixed the initial palette effect lint error and tablet selector clipping. `node --test client/tests/locations.test.mjs` passed four tests covering every district, all 31,680 possible ID pairs, invalid IDs and blood groups. Compared all projected records against upstream. Checked contrast, keyboard focus, clipboard, reset, selector changes and overflow in Chromium at 320, 360, 768, 1024 and 1440 px without console errors. Verified `npm run dev:client` in isolation on 3101 and the production starter on 3100. The existing health and CORS preflight checks returned 200 and 204. No outstanding failures.
 - **Environment configuration** No environment variables or secrets added. Separate commit `7f9dfc50e10d69e02a5eb067ac7b1db3ad756fda` — `update default port to 5000 and simplify log message in server startup` changed the API fallback. Existing examples still use 4000. Match the configured port before API integration.
-- **Git history** Frontend milestone — `establish RiskLife frontend design foundation`. Retrieve and backfill its hash per step 5.
+- **Git history** `5277fef3805b463b44a616e9d33f8c6b043c5434` — `establish RiskLife frontend design foundation`
 - **Remaining work** P03 covers Atlas and configuration. Recheck reference data and attribution on refresh, verify server parity before accepting location input and revisit the submission questions from P01. No P02 blocker.
 
-## Environment inventory at P00–P01
+### P03 — MongoDB Atlas and environment configuration (complete)
 
-P00 introduced the names below. P01 added none. Only the first two server settings are consumed. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
+- **Completed tasks** Updated `server/src/config/env.ts`, `server.ts`, `app.ts`, health routes and error middleware. Added `server/src/db/database.ts` and `server/tests/database.test.mjs`. Preserved GET /api/health and added GET /api/ready. Updated README, API specification, architecture, environment plan and server example. No authentication, business features, indexes, collections or seed data created.
+- **Technical decisions** Added only the native `mongodb` driver (^7.10.1) to server/package.json and refreshed the root lockfile. No removals. One pool and shared initialization promise per process. Connect and ping before listening. Use getDb() after startup. Ping each readiness request, drain HTTP on shutdown and close the pool once. Suppress internal errors in logs and responses.
+- **Environment configuration** No new names. Restored server PORT to 4000 from 5000 to match P00 and both examples. Aligned ignored local PORT and public client NEXT_PUBLIC_API_URL and set the explicit risklife path in the existing secret server MONGODB_URI. CLIENT_ORIGIN defaults to the public localhost origin on 3000. No credentials tracked.
+- **Verification results** Passed npm run lint, npm run typecheck, npm run build, git diff --check and git diff --cached --check. Fixed initial test lint errors. `node --test client/tests/*.test.mjs server/tests/*.test.mjs` passed 11 tests including mocked reuse, failures, 503 and recovery plus missing config in a child process. Unreachable loopback database stopped startup with exit 1 and a sanitized error. Client returned 200 on 3000. Checked static browser output for MongoDB settings and Git for secrets.
+- **Live checks** Existing development process served 4000 with real Atlas readiness 200, health 200 and CORS preflight 204. A second listener hit the occupied port. Isolated source and compiled runs on temporary port 41337 passed repeated live Atlas pings, HTTP checks and clean SIGINT and SIGTERM shutdown respectively. No outstanding failures.
+- **Git history** Database milestone — `configure MongoDB Atlas connection and environment`. Retrieve and backfill its hash per step 5.
+- **Remaining work** Provision per-deployment credentials and network access. Defer roadmap index checks to the owning modules because P03 excludes creating collections. P04 covers identity and bearer enforcement. No database writes or Atlas outage simulation against the live service.
+
+## Environment inventory through P03
+
+P00 introduced the names below. P01–P03 added none. PORT, CLIENT_ORIGIN and MONGODB_URI are consumed. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
 
 | Name | Owner | Classification | Purpose and status |
 |---|---|---|---|
 | `PORT` | Server | Nonsecret | Listener port, default available |
 | `CLIENT_ORIGIN` | Server | Public | Allowed browser origin, default available |
 | `NEXT_PUBLIC_API_URL` | Client | Public | Future API base URL |
-| `MONGODB_URI` | Server | Secret | Planned Atlas connection and database name |
+| `MONGODB_URI` | Server | Secret | Required Atlas connection and database name |
 | `BETTER_AUTH_URL` | Server | Public | Planned API origin and JWT issuer |
 | `BETTER_AUTH_SECRET` | Server | Secret | Future auth session and key protection |
 | `JWT_SECRET` | Server | Secret if used | Reserved only, leave unset |

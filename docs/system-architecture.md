@@ -2,7 +2,10 @@
 
 ## Baseline and boundaries
 
-Inspected `main` at `fe487f8` after `38b3f3a`, initially clean and tracking `origin/main`. Node 24, npm workspaces `client` and `server`, one lockfile, root dev (both or individual), build, lint and typecheck already work. Next 16.5.3, React 19, TypeScript 6, Tailwind 4, shadcn base-nova and Lucide render a static page. Express 5 already has a separate listener, CORS, JSON parsing, error middleware and `GET /api/health`. Everything else below is planned. Keep the root and scripts intact.
+Node 24 runs npm workspaces `client` and `server` with one lockfile. The Next.js development preview runs independently on 3000. Express defaults to 4000. P03 implements configuration, MongoDB connectivity and probes. Authentication and business modules below remain planned.
+
+`server/src/server.ts` validates settings, creates one native MongoClient and awaits a shared connection promise and initial ping before listening. The database module in `server/src/db/database.ts` exposes `getDb()` after initialization. Selection and connection timeouts are five seconds each. Pings use a three-second timeout. Startup failure closes the client and exits unsuccessfully. During service, `GET /api/health` tests Express and `GET /api/ready` pings the pool on each request. SIGINT and SIGTERM stop admission, allow five seconds for HTTP requests to drain and close the pool once. Collection and index creation and conflict tests belong with the modules that introduce them.
+
 
 ```mermaid
 flowchart LR

@@ -1,6 +1,6 @@
 # RiskLife
 
-RiskLife is a blood donation management platform. The frontend preview and Express health endpoint run locally without a database, accounts or API keys.
+RiskLife is a blood donation management platform. The frontend preview runs independently. The Express API requires a named MongoDB database and checks connectivity before listening.
 
 ## Frontend preview
 
@@ -20,16 +20,21 @@ Run these commands from the repository root.
 
 ```sh
 npm ci
+cp -n server/.env.example server/.env
+# Set MONGODB_URI using the Atlas steps below before starting the API.
 npm run dev
 ```
 
-Open [the client](http://localhost:3000). Check [the API](http://localhost:5000/api/health) in a browser or a second terminal. The server defaults to 5000 when no port is configured. The existing example files select 4000 if copied.
+Open [the client](http://localhost:3000). Start only the API with `npm run dev:server`. Check both endpoints from another terminal.
 
 ```sh
-curl -i http://localhost:5000/api/health
+curl -i http://localhost:4000/api/health
+curl -i http://localhost:4000/api/ready
 ```
 
-Expect HTTP 200 and `{"status":"ok"}`. This verifies that Express can answer requests. Press Ctrl+C in the development terminal to stop both apps.
+Liveness returns HTTP 200 and `{"status":"ok"}`. Readiness pings MongoDB and returns HTTP 200 with `{"status":"ready"}` or HTTP 503 with `{"status":"unavailable"}`. If the initial connection or ping fails, the API exits before listening. Check the server settings and Atlas access, then restart. Ctrl+C drains requests and closes the pool.
+
+Run `node --test server/tests/*.test.mjs` for offline configuration, lifecycle and endpoint tests. These use simulated database behavior and require no credentials.
 
 ## Root commands
 
@@ -51,22 +56,16 @@ npm run start --workspace ./server
 
 ## Environment
 
-The defaults work without local files. To customize them, copy the examples once and restart the apps after editing.
+### MongoDB Atlas for local development
 
-```sh
-cp -n client/.env.example client/.env.local
-cp -n server/.env.example server/.env
-```
+1. Create a development project and cluster in Atlas. Keep production separate.
+2. Create a database user with access scoped to `risklife`. Allow the development machine's current public IP in Network Access. For hosting, allow the server's egress addresses. See [Atlas connection prerequisites](https://www.mongodb.com/docs/atlas/connect-to-database-deployment/).
+3. Choose Connect → Drivers → Node.js and copy the [driver connection string](https://www.mongodb.com/docs/atlas/driver-connection/) privately. Substitute the database user and percent-encoded password. Keep TLS and the supplied connection options.
+4. Set `MONGODB_URI` in the ignored `server/.env`. Insert `/risklife` after the host list and before the query string. No separate database variable is needed. Start with `npm run dev` from the root.
 
-| Variable | Default or example | Use |
-| --- | --- | --- |
-| `PORT` | `5000` | Express listening port, overridden by the server example |
-| `CLIENT_ORIGIN` | `http://localhost:3000` | Browser origin allowed by CORS. Match the scheme, host and port of the client. |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:4000/api` | Public base URL reserved for future browser requests. Update it if the API port changes. |
+Node loads the server file through the workspace scripts. The default port is 4000 and the allowed client origin is `http://localhost:3000`. The optional `client/.env.local` can be copied from [the client example](client/.env.example). Only the public API base `http://localhost:4000/api` belongs there. Never expose credentials through `NEXT_PUBLIC_`.
 
-Next.js loads `client/.env.local`. Values prefixed with `NEXT_PUBLIC_` are visible to browsers and must never contain secrets. Node loads `server/.env` when you run the API through npm. Keep credentials in the server environment and commit only the examples.
-
-The [server example](server/.env.example) reserves commented settings for the native MongoDB driver, Better Auth, JWT, ImgBB, SSLCommerz and OpenAI. These services are inactive and require no setup.
+See the [environment plan](docs/environment-variables.md) for deployment overrides and later integrations. Keep real environment files out of Git.
 
 ## Project layout
 

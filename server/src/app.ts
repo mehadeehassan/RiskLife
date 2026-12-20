@@ -1,18 +1,20 @@
 import cors from "cors";
 import express from "express";
-import { env } from "./config/env.ts";
 import { errorHandler } from "./middleware/error-handler.ts";
 import { healthRouter } from "./modules/health/health.routes.ts";
 
-export const app = express();
+export function createApp(clientOrigin: string, ping: () => Promise<void>) {
+  const app = express();
 
-app.disable("x-powered-by");
-app.use(cors({ origin: [env.clientOrigin] }));
-app.use(express.json());
+  app.disable("x-powered-by");
+  app.use(cors({ origin: [clientOrigin] }));
+  app.use(express.json());
 
-app.use("/api/health", healthRouter);
+  app.use("/api", healthRouter(ping));
 
-app.use((_req, res) => {
-  res.status(404).json({ error: "Route not found" });
-});
-app.use(errorHandler);
+  app.use((_req, res) => {
+    res.status(404).json({ error: "Route not found" });
+  });
+  app.use(errorHandler);
+  return app;
+}
