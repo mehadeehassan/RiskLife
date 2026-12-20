@@ -25,11 +25,48 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 
 **Latest completed prompt** P01 · Requirements analysis and architecture. **Overall** Planning complete against the reviewed brief, 1 of 20 prompts completed. Product development pending. P02–P20 remain pending. Setup P00 is outside the count.
 
+**Partially verified** The assignment transcription has been reviewed. Issuer equivalence and acceptance of monorepo submission links remain unconfirmed. These are submission risks, not evidence of implemented product functionality.
+
+### P00 — Initial setup and workspace correction (complete, outside the roadmap)
+
+- **Completed tasks** Initialized RiskLife and moved both npm workspaces to the root without changing their source or dependency versions. Updated `package.json`, `package-lock.json`, `README.md` and `.gitignore`. Retained `.nvmrc`, workspace manifests, TypeScript and ESLint configs, and both environment examples.
+- **Technical decisions and dependencies** Added TypeScript, ESLint and concurrently at the root. The client uses Next.js, React, Tailwind/PostCSS, shadcn/ui and Lucide. The server uses Express and cors with Node's native TypeScript development and environment loading. No packages removed by the move. See the manifests for supporting plugins and types.
+- **Implemented scope** Static `client/src/app/page.tsx` and layout/theme. Separate Express app and listener, environment validation, CORS, JSON errors and `server/src/modules/health/health.routes.ts`. Only `GET /api/health` is implemented. No database collections or external integrations were created.
+- **Verification at setup** `npm install`, clean `npm ci` from cache, `npm run dev`, `npm run build`, `npm run lint` and `npm run typecheck` passed. Browser and production checks returned HTTP 200 on the page and health endpoint, allowed preflight returned 204 and an unlisted origin received no allow-origin header. Git ignore checks passed. Initial installation and sandbox issues were resolved before the setup commits.
+- **Environment and handoff** Added the examples summarized below. No real credentials required. The workspace correction closed the layout issue. P01 subsequently completed planning.
+- **Git history** `38b3f3a8fc1d0d3189f2386dce9ac2a402c6a91c` — `initialize RiskLife monorepo and application foundations`
+  - `fe487f8d0b5bf61c018b58b6fc8f3b82e7f307a8` — `correct RiskLife monorepo workspace structure`
+
 ### P01 — Requirements and system architecture
 
 - **Completed tasks** Created the seven linked specifications under `docs/` and linked them in `README.md`. Verified 45 requirement assignments, 20 prompt milestones, 34 API entries, 12 environment names and four diagrams. Added this root guide. No business features, endpoints or database changes. The static page and `GET /api/health` predate P01.
 - **Technical decisions** Preserved the approved stack and workspace layout. Documented separate session and JWT checks, conditional request updates and verified payment settlement. No dependencies changed. For the single-guide correction, disabled Next.js agent file generation and automatic agent upgrade reminders in `client/next.config.ts` and removed the obsolete client guide exception in `.gitignore`.
 - **Verification results** P01 passed `npm run lint`, `npm run typecheck`, `git diff --check`, staged checks, documentation audits and Mermaid rendering. The guide correction also passed `npm run build`, lint and typecheck. A duplicate `npm run dev` conflicted with existing listeners on 3000/4000. Both existing endpoints responded. An isolated `npm run dev` on 3001/4100 served the RiskLife page and healthy JSON without generating a client guide. No outstanding failures. External integrations remain unimplemented and untested.
 - **Environment configuration** No variables added or changed. Server PORT and CLIENT_ORIGIN use nonsecret defaults. Client NEXT_PUBLIC_API_URL is a public reservation. Server integration credentials remain unconfigured. See the environment plan for classifications.
-- **Git history** Architecture milestone `4087fa0c6c9676c869a45900fe3c679f79fd8ef6` — `document RiskLife requirements and system architecture`. Guide correction — `maintain a single RiskLife project guide and prompt history`. Resolve its hash using step 5.
+- **Planning status** Of 34 API table rows, the health endpoint is the existing baseline. CORS preflight is middleware. The remaining contracts are planned. Better Auth will own `user`, `session`, `account`, `verification` and `jwks` through its MongoDB adapter. Planned native collections are `donationRequests`, `funding` and `siteContent`. No authentication, Atlas connection, payments, uploads, chat or business features have been implemented.
+- **Audit decisions** Reviewed the pinned transcription and all seven documents. Clarified R18, R22 and R33 in `docs/requirements-matrix.md`, the role checks in `docs/system-architecture.md` and `docs/database-design.md`, and version preconditions in `docs/api-specification.md` to prevent broader writes than intended. Only another active donor or admin can claim a pending request. Only an assigned donor, requester, admin or volunteer can resolve `inprogress` to `done` or `canceled`. Volunteers can otherwise only view and filter requests. SSLCommerz remains the sole funding provider.
+- **JWT clarification** Aligned `docs/security-plan.md` and comments in `server/.env.example` with the approved asymmetric key plan. A session permits short-lived token issuance. Express must verify the bearer via the fixed JWKS endpoint, issuer, audience and time claims, then check the live session, current role and active status. The old shared-secret instruction conflicted with this plan. No runtime settings or dependencies changed.
+- **Final audit verification** Passed `npm run lint`, `npm run typecheck`, `git diff --check` and `git diff --cached --check`. Verified 45 unique mappings across P01–P20, P00 separate, 34 API entries, 12 environment names, 38 local links and all four prior Git hashes and subjects. No other payment provider dependency. No outstanding check failures. Build and live tests were not repeated for this documentation and comments-only audit.
+- **Git history** `4087fa0c6c9676c869a45900fe3c679f79fd8ef6` — `document RiskLife requirements and system architecture`
+  - `6fe531277882fec916c329b0ad327e04c583acc2` — `maintain a single RiskLife project guide and prompt history`
+  - Final documentation audit — `add RiskLife project progress and agent instructions`. Retrieve and backfill the resulting hash per step 5.
 - **Remaining work** P02 starts visual foundations and Bangladesh location data after P01. Check source licensing and data parity. Confirm the public assignment transcription matches the issuer edition and whether separate workspace links satisfy submission rules. No known P02 blocker or unresolved setup bug.
+
+## Environment inventory at P00–P01
+
+P00 introduced the names below. P01 added none. Only the first two server settings are consumed. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
+
+| Name | Owner | Classification | Purpose and status |
+|---|---|---|---|
+| `PORT` | Server | Nonsecret | Listener port, default available |
+| `CLIENT_ORIGIN` | Server | Public | Allowed browser origin, default available |
+| `NEXT_PUBLIC_API_URL` | Client | Public | Future API base URL |
+| `MONGODB_URI` | Server | Secret | Planned Atlas connection and database name |
+| `BETTER_AUTH_URL` | Server | Public | Planned API origin and JWT issuer |
+| `BETTER_AUTH_SECRET` | Server | Secret | Future auth session and key protection |
+| `JWT_SECRET` | Server | Secret if used | Reserved only, leave unset |
+| `IMGBB_API_KEY` | Server | Secret | Future avatar upload authorization |
+| `SSLCOMMERZ_STORE_ID` | Server | Private | Future merchant account identifier |
+| `SSLCOMMERZ_STORE_PASSWORD` | Server | Secret | Future checkout and payment validation |
+| `SSLCOMMERZ_IS_LIVE` | Server | Nonsecret | Future sandbox or live gateway selection |
+| `OPENAI_API_KEY` | Server | Secret | Future educational chat requests |

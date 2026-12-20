@@ -67,7 +67,7 @@ Order exact-origin CORS and preflight, request IDs and limits, Better Auth handl
 ## Decisions where specifications overlap
 
 - Use active donor as the sole registration default. Bootstrap the first admin through a controlled database operation. Detailed volunteer restrictions override the broad role overview. Volunteers retain ordinary profile, funding, education and read access.
-- An active donor or admin can volunteer personally on another person's pending request. An admin cannot invent an assignment. A volunteer manager cannot claim on behalf of anyone.
+- An active donor or admin can volunteer personally on another person's pending request. An admin cannot invent an assignment. Volunteers can view and filter requests and resolve an in-progress assignment. They cannot claim, create, edit or delete requests, even after promotion from donor.
 - The donor home requires requester controls and the approved flow grants the assigned donor completion rights. Allow either participant plus authorized staff to resolve an assigned request. Preserve participant resolution rights after promotion via details. Restrict volunteer actions to status changes. Show controls only for valid actions.
 - Permit owner and admin edits/deletion on pending records only to preserve confirmed arrangements. If an arrangement falls through, cancel it and create a new request if still needed. Final records remain history. No new status for deletion.
 - Use a single admin-editable home feature for the general content obligation. No blog workflow is specified. Contact prepares an email through the visitor's email app with a visible fallback address and phone. Never claim delivery. Confirm real public contacts and whether a hosted inbox is expected.

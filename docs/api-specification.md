@@ -2,7 +2,7 @@
 
 Planning contract. Only `GET /api/health` exists. All paths below are relative to `/api`. Better Auth owns its wire formats and error responses. Confirm against the installed release in P04. Business routes use JSON unless specified. JWT means an active member with a verified bearer, a live session and current role. D = donor, A = admin, V = volunteer. Member means D/A/V. Staff means A/V. Public endpoints never expand their projection based on client parameters.
 
-Business routes use 200 unless specified, 201 for creates, 204 for deletion and preflight. List responses contain `items, page, pageSize, total`. Default page 1 and size 10, maximum 50. Allow only documented filters and deterministic sorting, newest first except donor names by ID. Mutation bodies reject unknown fields. Use `If-Match` with the returned version for request mutations, 428 if missing, 409 on stale state. Return `{error: string, code?: string, fields?: object}`. Use 400 malformed, 401 invalid identity, 403 forbidden, 404 missing/concealed, 409 conflict, 413 too large, 422 invalid fields, 429 throttled and 502/503 unavailable upstream. Never return internal traces.
+Business routes use 200 unless specified, 201 for creates, 204 for deletion and preflight. List responses contain `items, page, pageSize, total`. Default page 1 and size 10, maximum 50. Allow only documented filters and deterministic sorting, newest first except donor names by ID. Mutation bodies reject unknown fields. Use `If-Match` with the returned version for edits, deletion, confirmation and resolution of existing requests. Creation has no prior version. Return 428 if missing, 409 on stale state. Return `{error: string, code?: string, fields?: object}`. Use 400 malformed, 401 invalid identity, 403 forbidden, 404 missing/concealed, 409 conflict, 413 too large, 422 invalid fields, 429 throttled and 502/503 unavailable upstream. Never return internal traces.
 
 ## Identity, content and directory
 
@@ -37,10 +37,10 @@ Business routes use 200 unless specified, 201 for creates, 204 for deletion and 
 | GET | `/management/requests` | Staff queue | JWT | A,V | status, paging | Private rows | Exact four-state filter or all |
 | GET | `/requests/:id` | View | JWT | Member | ID | Detail | Pending or participant or staff |
 | POST | `/requests` | Create | JWT | D,A | RequestFields | 201 detail | Actor is requester, force pending, no donor input |
-| PATCH | `/requests/:id` | Edit | JWT | D,A | RequestFields subset, version header | Saved detail | Pending owner or admin. Validate merged record. |
-| DELETE | `/requests/:id` | Remove | JWT | D,A | Version header | 204 | Pending owner or admin, confirmation in UI |
+| PATCH | `/requests/:id` | Edit | JWT | D,A | RequestFields subset, version header | Saved detail | Pending only, requester or admin. Validate merged record. |
+| DELETE | `/requests/:id` | Remove | JWT | D,A | Version header | 204 | Pending only, requester or admin, confirmation in UI |
 | POST | `/requests/:id/confirm` | Accept donation | JWT | D,A | Version header, empty body | Assigned detail | Other person's future pending request, atomic claim |
-| PATCH | `/requests/:id/status` | Resolve | JWT | Member | status, version header | Final detail | Inprogress only, assigned donor, requester or staff, target done or canceled |
+| PATCH | `/requests/:id/status` | Resolve | JWT | Member | status, version header | Final detail | Only `inprogress` → `done` or `canceled` by assigned donor, requester or staff |
 
 ## Funding, statistics and education
 

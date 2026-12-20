@@ -23,11 +23,11 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R15 | §5 contact form and phone, useful themed footer, current X mark for social link | All | Validated email handoff, phone and real links | No simulated delivery | Core | P08 |
 | R16 | §1–2 admin content management, scope unspecified | Admin | Edit featured title and copy | Persist a single public feature | Decision | P08 |
 | R17 | §4.1 `/dashboard/create-donation-request` | Active donor, admin | Read-only requester name/email, recipient name, district, upazila, hospital, full address, group, date, time, reason, submit. No status input | Derive requester and pending, reject blocked users | Core | P09 |
-| R18 | §4.1 edit on separate page with update action, delete via confirmation | Owner, admin | Shared edit and confirmation UI | Scoped versioned writes | Core | P09 |
+| R18 | §4.1 edit on separate page with update action, delete via confirmation | Active donor owner or admin, pending only | Shared edit and confirmation UI | Scoped versioned writes | Core | P09 |
 | R19 | §6 public pending requests only | All | Recipient, location, group, date, time, View | Limited pending projection | Core | P10 |
 | R20 | §7 private details with all creation fields, guest to login then return | Members | Full detail page | Enforce visibility by state | Core | P10 |
 | R21 | §7 Donate opens modal with locked donor name/email and Confirm | Donor, admin | Show result or stale claim | Atomic pending → inprogress, bind authenticated donor | Core | P10 |
-| R22 | §4.1 valid completion and cancellation including assigned donor | Assigned donor, requester, staff | Done and Cancel only during inprogress, hide after either | Authorize transition, prevent replay | Core | P10 |
+| R22 | §4.1 resolve inprogress to done or canceled only | Assigned donor, requester, staff | Done and Cancel only during inprogress, hide after either | Authorize transition, prevent replay | Core | P10 |
 | R23 | §4.1 donor home `/dashboard` | Donor | Named welcome, up to three newest own requests, hide section if empty, View all link | Requester scope and limit | Core | P11 |
 | R24 | §4.1 recent and full tables share columns and controls | Donor | Recipient, district/upazila only, date/time, group, status, assigned name/email only in progress, view/edit/delete and eligible transitions | Authorized row data | Core | P11 |
 | R25 | §4.1 `/dashboard/my-donation-requests` | Donor | All owned rows, four status filters, separate assigned view | Scope by actor, never arbitrary user | Core | P11 |
@@ -38,7 +38,7 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R30 | §4.2 block active and unblock blocked accounts | Admin | State-specific actions | Invalidate sessions, enforce immediately | Core | P13 |
 | R31 | §4.2 promote donor to volunteer, donor or volunteer to admin | Admin | Show eligible targets only | No self-promotion or arbitrary role writes | Core | P13 |
 | R32 | §4.2 `/dashboard/all-blood-donation-request` | Admin | Same table, pagination and filters across owners, all authorized controls | All-record management | Core | P14 |
-| R33 | §4.3 same queue with status-only management | Volunteer | View, filter and valid status actions only | Deny creation, claim, edits, deletion and user management | Core | P14 |
+| R33 | §4.3 same queue with view, filter and resolution only | Volunteer | View, filter and valid status actions only | Deny creation, claim, edits, deletion and user management | Core | P14 |
 | R34 | §8 private funding, Give Fund at top | Members | Amount and checkout form | SSLCommerz hosted initiation in BDT | Core | P15 |
 | R35 | §8 verify payments | Gateway, payer | Pending, confirmed and unsuccessful return states | Validate IPN and callbacks server-side, reconcile once | Core | P16 |
 | R36 | §8 show all confirmed funds | Members | Table of contributor name, amount and date | Redacted shared ledger, private receipt | Core | P16 |

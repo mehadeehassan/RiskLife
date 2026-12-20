@@ -39,9 +39,9 @@ Use request schemas plus MongoDB collection validators for business field types,
 | Action | Conditions checked in the write | Effect |
 |---|---|---|
 | Create | Active donor or admin, valid body | Insert pending, requester from actor, unassigned, version 1 |
-| Edit or delete | _id, pending, expected version, requesterId = actor unless admin | Change allowed details and increment version, or remove this pending document after UI confirmation |
-| Confirm | _id, pending, assignedDonorId null, requesterId differs from actor, expected version, future neededAt | Set inprogress, assignedDonorId from actor, assignedAt, updatedAt, increment version together |
-| Resolve | _id, inprogress, expected version, assigned donor or requester unless staff | Set done or canceled, resolvedAt and resolvedBy, keep assignment, increment version |
+| Edit or delete | Active donor or admin, _id, pending, expected version, requesterId = actor unless admin | Change allowed details and increment version, or remove this pending document after UI confirmation |
+| Confirm | Active donor or admin, _id, pending, assignedDonorId null, requesterId differs from actor, expected version, future neededAt | Set inprogress, assignedDonorId from actor, assignedAt, updatedAt, increment version together |
+| Resolve | Active member, _id, inprogress, expected version, actor is assigned donor, requester, admin or volunteer | Set done or canceled, resolvedAt and resolvedBy, keep assignment, increment version |
 | Settle | Stored transaction and expected amount, currency and environment, verified provider evidence, state eligible for settlement | Set paid, validation references and paidAt once. Duplicate evidence for same payment returns prior result. |
 
 Authorize first. Use one conditional findOneAndUpdate or deleteOne per operation. A read followed by an unconditional update can double-assign. [MongoDB single-document atomicity](https://www.mongodb.com/docs/manual/core/write-operations-atomicity/) guarantees one matching winner. Return 409 on a visible stale version and 404 for missing or concealed records. Test simultaneous confirmations and confirm versus edit/delete. Paginate with a deterministic _id tie-breaker. Group optional charts by createdAt using local day, Monday week and month. Report request volume, never inferred successful donations.
