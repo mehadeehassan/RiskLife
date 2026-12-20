@@ -23,7 +23,7 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 
 ## Project progress
 
-**Latest completed prompt** P01 · Requirements analysis and architecture. **Overall** Planning complete against the reviewed brief, 1 of 20 prompts completed. Product development pending. P02–P20 remain pending. Setup P00 is outside the count.
+**Latest completed prompt** P02 · Frontend visual foundation and reference data. **Overall** 2 of 20 prompts completed. Business features and P03–P20 remain pending. Setup P00 is outside the count.
 
 **Partially verified** The assignment transcription has been reviewed. Issuer equivalence and acceptance of monorepo submission links remain unconfirmed. These are submission risks, not evidence of implemented product functionality.
 
@@ -49,8 +49,18 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 - **Final audit verification** Passed `npm run lint`, `npm run typecheck`, `git diff --check` and `git diff --cached --check`. Verified 45 unique mappings across P01–P20, P00 separate, 34 API entries, 12 environment names, 38 local links and all four prior Git hashes and subjects. No other payment provider dependency. No outstanding check failures. Build and live tests were not repeated for this documentation and comments-only audit.
 - **Git history** `4087fa0c6c9676c869a45900fe3c679f79fd8ef6` — `document RiskLife requirements and system architecture`
   - `6fe531277882fec916c329b0ad327e04c583acc2` — `maintain a single RiskLife project guide and prompt history`
-  - Final documentation audit — `add RiskLife project progress and agent instructions`. Retrieve and backfill the resulting hash per step 5.
+  - Final documentation audit `0e9cc69b70684a96829b7f8e8734e2015799b3e8` — `add RiskLife project progress and agent instructions`
 - **Remaining work** P02 starts visual foundations and Bangladesh location data after P01. Check source licensing and data parity. Confirm the public assignment transcription matches the issuer edition and whether separate workspace links satisfy submission rules. No known P02 blocker or unresolved setup bug.
+
+### P02 — Visual foundation and reference data (complete for client scope)
+
+- **Completed tasks** Added semantic Tailwind tokens, system and Bangla font fallbacks, metadata and icon under `client/src/app/`. The development root renders `design-preview.tsx` with interactive swatches, button and badge variants, keyboard blood-group choices and linked selectors. Production retains the static root. Reuse Container, Button, Card, Badge, Input, Textarea and NativeSelect from `client/src/components/`. No business workflow, backend, API or database changes.
+- **Reference data** [Source and transformation](client/src/data/README.md) and MIT notice accompany two local JSON files. The pinned source supplies 64 districts and 495 upazilas. `client/src/lib/locations.ts` exposes typed read-only lookups and pair validation. `blood-groups.ts` defines eight choices. The root README links usage and clarifies the independent server port change.
+- **Technical decisions** Used existing shadcn styling, cn, CVA, Lucide and native controls. Declared ESM in `client/package.json` so Node 24 tests can import TypeScript without module detection warnings. No dependencies added or removed. P02's explicit frontend-only scope defers the roadmap's server-side location validation. Reuse the same snapshot when backend forms are authorized.
+- **Verification results** Passed `npm run lint`, `npm run typecheck`, `npm run build`, `git diff --check` and `git diff --cached --check`. Fixed the initial palette effect lint error and tablet selector clipping. `node --test client/tests/locations.test.mjs` passed four tests covering every district, all 31,680 possible ID pairs, invalid IDs and blood groups. Compared all projected records against upstream. Checked contrast, keyboard focus, clipboard, reset, selector changes and overflow in Chromium at 320, 360, 768, 1024 and 1440 px without console errors. Verified `npm run dev:client` in isolation on 3101 and the production starter on 3100. The existing health and CORS preflight checks returned 200 and 204. No outstanding failures.
+- **Environment configuration** No environment variables or secrets added. Separate commit `7f9dfc50e10d69e02a5eb067ac7b1db3ad756fda` — `update default port to 5000 and simplify log message in server startup` changed the API fallback. Existing examples still use 4000. Match the configured port before API integration.
+- **Git history** Frontend milestone — `establish RiskLife frontend design foundation`. Retrieve and backfill its hash per step 5.
+- **Remaining work** P03 covers Atlas and configuration. Recheck reference data and attribution on refresh, verify server parity before accepting location input and revisit the submission questions from P01. No P02 blocker.
 
 ## Environment inventory at P00–P01
 

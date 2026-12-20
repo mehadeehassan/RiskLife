@@ -1,6 +1,12 @@
 # RiskLife
 
-RiskLife is a blood donation management platform. This initial workspace contains a static Next.js page and an Express health endpoint. Both run locally without a database, accounts or API keys.
+RiskLife is a blood donation management platform. The frontend preview and Express health endpoint run locally without a database, accounts or API keys.
+
+## Frontend preview
+
+Run `npm run dev:client` and open [the development root](http://localhost:3000). Try the copyable color tokens, button variants, status badges, blood groups and linked Bangladesh selectors. Reset clears the local examples. The production root retains the static RiskLife page.
+
+Use [semantic Tailwind tokens](client/src/app/globals.css) and the [shared controls](client/src/components/ui) for new screens. See the [Bangladesh data notes](client/src/data/README.md) for provenance and lookups. Run `node --test client/tests/locations.test.mjs` from the root for the offline reference checks.
 
 ## Implementation plan
 
@@ -17,10 +23,10 @@ npm ci
 npm run dev
 ```
 
-Open [the client](http://localhost:3000) to see the RiskLife page. Check [the API](http://localhost:4000/api/health) in a browser or a second terminal.
+Open [the client](http://localhost:3000). Check [the API](http://localhost:5000/api/health) in a browser or a second terminal. The server defaults to 5000 when no port is configured. The existing example files select 4000 if copied.
 
 ```sh
-curl -i http://localhost:4000/api/health
+curl -i http://localhost:5000/api/health
 ```
 
 Expect HTTP 200 and `{"status":"ok"}`. This verifies that Express can answer requests. Press Ctrl+C in the development terminal to stop both apps.
@@ -31,7 +37,7 @@ Expect HTTP 200 and `{"status":"ok"}`. This verifies that Express can answer req
 | --- | --- |
 | `npm run dev` | Run the client and API together with automatic reloads |
 | `npm run dev:client` | Start Next.js on port 3000 |
-| `npm run dev:server` | Start Express on port 4000 |
+| `npm run dev:server` | Start Express on the configured port |
 | `npm run lint` | Run ESLint in both workspaces |
 | `npm run typecheck` | Generate Next.js route types and type-check both workspaces |
 | `npm run build` | Build the client into `client/.next/` and compile the API into `server/dist/` |
@@ -54,7 +60,7 @@ cp -n server/.env.example server/.env
 
 | Variable | Default or example | Use |
 | --- | --- | --- |
-| `PORT` | `4000` | Express listening port in the server environment |
+| `PORT` | `5000` | Express listening port, overridden by the server example |
 | `CLIENT_ORIGIN` | `http://localhost:3000` | Browser origin allowed by CORS. Match the scheme, host and port of the client. |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:4000/api` | Public base URL reserved for future browser requests. Update it if the API port changes. |
 

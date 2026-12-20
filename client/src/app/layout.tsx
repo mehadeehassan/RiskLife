@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "RiskLife",
+  title: { default: "RiskLife", template: "%s | RiskLife" },
+  applicationName: "RiskLife",
   description: "Blood Donation Management Platform",
 };
 

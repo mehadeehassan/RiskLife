@@ -1,0 +1,12 @@
+# Bangladesh reference data
+
+Source snapshot [nuhil/bangladesh-geocode at c4b950b5cd2a65d42d75b12f7fad459e12777df6](https://github.com/nuhil/bangladesh-geocode/tree/c4b950b5cd2a65d42d75b12f7fad459e12777df6). Use the pinned [districts](https://github.com/nuhil/bangladesh-geocode/blob/c4b950b5cd2a65d42d75b12f7fad459e12777df6/districts/districts.json) and [upazilas](https://github.com/nuhil/bangladesh-geocode/blob/c4b950b5cd2a65d42d75b12f7fad459e12777df6/upazilas/upazilas.json) JSON tables. The browser makes no network requests for this data.
+
+- Read each array's entry where `type` is `table` and `name` matches the table. Project its `data` rows in source order. Preserve `id` as a string, rename `district_id` to `districtId` on upazilas and `bn_name` to `bnName`. Keep English `name`. Trim outer whitespace, including a trailing tab on the Bangla label of upazila 54. Omit unrelated columns and metadata.
+- The resulting 64 districts and 495 upazilas have unique IDs within each table. Join by ID and keep identically named places in different districts distinct. The source models city corporations separately, so these lists exclude them. These IDs are repository identifiers, not BBS codes.
+- Import `getDistricts()`, `getUpazilasByDistrict(districtId)` and `isValidLocation(districtId, upazilaId)` from [locations.ts](../lib/locations.ts). Options are ordered by English name. Unknown IDs give no matches. Clear the child value whenever the parent changes. Client checks aid input only. Server validation is deferred until backend work is authorized.
+- To refresh, review the upstream changes and license, regenerate the two projections together, compare every ID, parent and label with that revision, and review any ID migration before changing fixtures. Run `node --test client/tests/locations.test.mjs` at the root. Update this revision and expected counts deliberately.
+
+## Attribution
+
+Bangladesh GeoCode © 2014 Nuhil Mehdy, [MIT license](LICENSE.txt). The upstream [source notes](https://github.com/nuhil/bangladesh-geocode/blob/c4b950b5cd2a65d42d75b12f7fad459e12777df6/README.md#data-sources) credit Bangladesh Bureau of Statistics, [Bangladesh Subnational Administrative Boundaries (COD-AB), published by UN OCHA on HDX](https://data.humdata.org/dataset/cod-ab-bgd), [CC BY 3.0 IGO](https://creativecommons.org/licenses/by/3.0/igo/) for official names. This is a field selection and transformation by RiskLife. Retain the notice and attribution with redistributed data.
