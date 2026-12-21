@@ -13,6 +13,8 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
   const emails = [
     "p09-owner-" + randomUUID() + "@example.invalid",
     "p09-donor-" + randomUUID() + "@example.invalid",
+    "p09-admin-" + randomUUID() + "@example.invalid",
+    "p09-volunteer-" + randomUUID() + "@example.invalid",
   ];
   const password = randomUUID();
   let requestId;
@@ -58,6 +60,13 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
 
   const ownerToken = await signup(emails[0]);
   const donorToken = await signup(emails[1]);
+  const adminToken = await signup(emails[2]);
+  const volunteerToken = await signup(emails[3]);
+  for (const [email, role] of [[emails[2], "admin"], [emails[3], "volunteer"]]) {
+    const fixture = await users.findOne({ email });
+    assert(fixture);
+    await users.updateOne({ _id: fixture._id, email }, { $set: { role } });
+  }
   const base = "http://localhost:4000/api/donation-requests";
   const body = {
     recipientName: "Live Test Recipient",
@@ -70,6 +79,14 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
     donationTime: "12:00",
     message: "Private live test message",
   };
+  for (const token of [adminToken, volunteerToken]) {
+    const denied = await fetch(base, {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.equal(denied.status, 403);
+  }
   const created = await fetch(base, {
     method: "POST",
     headers: { authorization: "Bearer " + ownerToken, "content-type": "application/json" },
@@ -86,6 +103,14 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
   assert(publicList.items.some((item) => item.id === requestId.toHexString()));
   assert(!Object.hasOwn(publicList.items.find((item) => item.id === requestId.toHexString()), "address"));
   assert(!Object.hasOwn(publicList.items.find((item) => item.id === requestId.toHexString()), "message"));
+  for (const status of ["done", "canceled"]) {
+    const pendingResolve = await fetch(base + "/" + requestId.toHexString() + "/status", {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + adminToken, "content-type": "application/json", "if-match": "1" },
+      body: JSON.stringify({ status }),
+    });
+    assert.equal(pendingResolve.status, 409);
+  }
 
   const edited = await fetch(base + "/" + requestId.toHexString(), {
     method: "PATCH",
@@ -119,8 +144,8 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
 
   const resolved = await fetch(base + "/" + requestId.toHexString() + "/status", {
     method: "PATCH",
-    headers: { authorization: "Bearer " + donorToken, "content-type": "application/json", "if-match": "3" },
-    body: JSON.stringify({ status: "done" }),
+    headers: { authorization: "Bearer " + volunteerToken, "content-type": "application/json", "if-match": "3" },
+    body: JSON.stringify({ status: "canceled" }),
   });
   assert.equal(resolved.status, 200);
 });

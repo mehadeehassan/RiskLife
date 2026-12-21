@@ -29,7 +29,7 @@ const navigation = [
     title: "Create request",
     href: "/dashboard/create-donation-request",
     icon: Plus,
-    roles: ["donor", "admin"],
+    roles: ["donor"],
   },
   {
     title: "My requests",

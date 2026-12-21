@@ -91,14 +91,14 @@ export function CreateDonationRequest() {
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-1.5 text-sm font-semibold">
                 District
-                <NativeSelect required value={districtId} onChange={(event) => { setDistrictId(event.target.value); setUpazilaId(""); }}>
+                <NativeSelect name="districtId" required value={districtId} onChange={(event) => { setDistrictId(event.target.value); setUpazilaId(""); }}>
                   <option value="">Select district</option>
                   {data.districts.map((district) => <option key={district.code} value={district.code}>{district.name}</option>)}
                 </NativeSelect>
               </label>
               <label className="grid gap-1.5 text-sm font-semibold">
                 Upazila
-                <NativeSelect required disabled={!districtId} value={upazilaId} onChange={(event) => setUpazilaId(event.target.value)}>
+                <NativeSelect name="upazilaId" required disabled={!districtId} value={upazilaId} onChange={(event) => setUpazilaId(event.target.value)}>
                   <option value="">Select upazila</option>
                   {data.upazilas.filter((area) => area.districtId === districtId).map((area) => <option key={area.code} value={area.code}>{area.name}</option>)}
                 </NativeSelect>

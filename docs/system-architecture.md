@@ -32,7 +32,7 @@ Under `client/src/app`, route groups do not change URLs. Keep the root layout fo
 | `(private)` | `/donation-requests/[id]` | Sign-in required. Pending detail for members, subsequent access scoped to participants or staff. |
 | `(private)` | `/funding`, `/funding/result` | Members, receipt fetched by owner after the provider return. |
 | `(private)/dashboard` | `/dashboard`, `/dashboard/profile` | Sidebar layout, role-specific home, shared profile. |
-| Same dashboard | `/dashboard/my-donation-requests`, `/dashboard/create-donation-request`, `/dashboard/requests/[id]/edit` | Donor history with assigned tab, donor or admin create, authorized owner or admin edit. |
+| Same dashboard | `/dashboard/my-donation-requests`, `/dashboard/create-donation-request`, `/dashboard/requests/[id]/edit` | Donor history and create/edit/delete pending records owned by the donor. Authorized admin edit/delete remains separate. |
 | Same dashboard | `/dashboard/all-blood-donation-request` | Admin and volunteer queue with different controls. |
 | Same dashboard | `/dashboard/all-users`, `/dashboard/content` | Admin only. |
 

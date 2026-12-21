@@ -148,10 +148,16 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 
 - **Completed tasks** Added native MongoDB `donationRequests` support with pending/inprogress/done/canceled lifecycle, versioned owner/admin edits, pending deletion, conditional claim, role-aware status resolution and public/private projections. Added requester owner data derived only from the live actor. Added MongoDB indexes for requester history, status, assigned donor and public filters.
 - **API** Added P09 routes under `/api/donation-requests`: public list, featured feed, own history, staff management, detail, create, patch, delete, claim and status. Invalid ObjectIds and unknown fields return safe 400/422 responses; stale/claimed requests return 409.
-- **Frontend** Added public `/donation-requests` and detail routes, donor/admin create form, donor my-request list, pending edit/delete page, dashboard recent requests and staff queue. Master data is reused, district/upazila choices depend on each other and mutations use bearer plus `If-Match` version.
+- **Frontend** Added public `/donation-requests` and detail routes, donor-only create form, donor my-request list, pending edit/delete page, dashboard recent requests and staff queue. Master data is reused, district/upazila choices depend on each other and mutations use bearer plus `If-Match` version.
 - **Security** Public responses exclude address, message and requester identity. Express revalidates roles, active state, ownership, master data, future schedule and conditional MongoDB predicates. Volunteer create/edit/delete/claim access is denied.
 - **Verification** Passed P09 mocked backend tests (3), full server suite (29), lint/typecheck/build and one P09 Chromium mock with 320–1440 px no-overflow checks. Passed `server/tests/requests.live.mjs` against real Atlas with two disposable identities, create/edit/claim/status/replay and exact cleanup. Public live feed returned real HTTP 200 with the current empty state.
 - **Limitations** No real browser test for authenticated create/edit/my-request forms was run in P09. Full P10 lifecycle/public participant details beyond P09 scope remain pending. No dependencies or environment variables were added.
+
+### P09 Final Verification — lifecycle and authenticated browser audit
+
+- **Verification correction** Confirmed approved P09 create permission is donor-only. Changed Express POST `/api/donation-requests` from donor-or-admin to active-donor-only and changed the dashboard create route and sidebar to donor-only. Added admin and volunteer create-denial regressions.
+- **Lifecycle verification** Confirmed pending has no direct status resolution endpoint transition: pending→done/canceled returns 409. Existing pending edit/delete remains owner/admin and pending delete is a confirmed delete, not a status transition. `pending→inprogress` is atomic donor/admin claim, excluding the requester and volunteers. `inprogress→done/canceled` is permitted for the assigned donor, requester, admin or volunteer. Unit and live tests cover these boundaries.
+- **Authenticated browser verification** Passed a real Chromium/Next/Express/Atlas test using exact disposable owner, assigned-donor, admin and volunteer identities. Verified donor create, own-list-only navigation, edit, delete/cancel confirmation, assigned claim, volunteer status resolution, prohibited volunteer create/edit/delete controls and admin prohibited create access. Exact request, session, account and user cleanup returned 0 disposable records.
 
 ## Environment inventory through P08.5
 

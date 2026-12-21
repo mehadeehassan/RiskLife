@@ -22,7 +22,7 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R14 | §5 hero heading, Join as a donor and Search Donors, original feature section | All | Link to registration and search, explain matching | Published feature | Core | P08 |
 | R15 | §5 contact form and phone, useful themed footer, current X mark for social link | All | Validated email handoff, phone and real links | No simulated delivery | Core | P08 |
 | R16 | §1–2 admin content management, scope unspecified | Admin | Edit featured title and copy | Persist a single public feature | Decision | P08 |
-| R17 | §4.1 `/dashboard/create-donation-request` | Active donor, admin | Read-only requester name/email, recipient name, district, upazila, hospital, full address, group, date, time, reason, submit. No status input | Derive requester and pending, reject blocked users | Core | P09 |
+| R17 | §4.1 `/dashboard/create-donation-request` | Active donor | Read-only requester name/email, recipient name, district, upazila, hospital, full address, group, date, time, reason, submit. No status input | Derive requester and pending, reject blocked users and admins unless a later approved exception applies | Core | P09 |
 | R18 | §4.1 edit on separate page with update action, delete via confirmation | Active donor owner or admin, pending only | Shared edit and confirmation UI | Scoped versioned writes | Core | P09 |
 | R19 | §6 public pending requests only | All | Recipient, location, group, date, time, View | Limited pending projection | Core | P10 |
 | R20 | §7 private details with all creation fields, guest to login then return | Members | Full detail page | Enforce visibility by state | Core | P10 |

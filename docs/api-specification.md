@@ -42,11 +42,11 @@ The P08 feed has a narrower contract than planned listings. Require explicit `vi
 | GET | `/donation-requests/my` | Own history | JWT | D | page, pageSize, optional status | Paged own summaries | Requester ID comes only from the live actor. |
 | GET | `/donation-requests/management` | Staff queue | JWT | A,V | page, pageSize, optional status | Paged private summaries | Admin or volunteer read only; volunteer cannot mutate details or delete. |
 | GET | `/donation-requests/:id` | View | Public or JWT | All / members | ID | Public pending summary or authorized private detail | Invalid ID returns 400. Pending public data stays public; participant, owner or staff detail requires live authorization. |
-| POST | `/donation-requests` | Create | JWT | D,A | recipientName, districtId, upazilaId, hospital, address, bloodGroup, donationDate, donationTime, message | 201 detail | Active actor becomes requester. Unknown fields and requester/status fields are rejected. |
+| POST | `/donation-requests` | Create | JWT | D | recipientName, districtId, upazilaId, hospital, address, bloodGroup, donationDate, donationTime, message | 201 detail | Active donor becomes requester. Admin and volunteer creation is denied. Unknown fields and requester/status fields are rejected. |
 | PATCH | `/donation-requests/:id` | Edit | JWT | D,A | allowlisted request fields, If-Match version | Saved summary | Pending only. Owner or admin. Merged record revalidated. |
 | DELETE | `/donation-requests/:id` | Remove | JWT | D,A | If-Match version | 204 | Pending only. Owner or admin. |
 | POST | `/donation-requests/:id/confirm` | Accept donation | JWT | D,A | If-Match version, empty body | In-progress detail | Conditional pending/public/future/other-owner/expected-version atomic claim. Other owner returns 403; stale or already claimed returns 409. |
-| PATCH | `/donation-requests/:id/status` | Resolve | JWT | D,A,V | `{status}`, If-Match version | Final detail | Only inprogress to done/canceled by assigned donor, requester, admin or volunteer. |
+| PATCH | `/donation-requests/:id/status` | Resolve | JWT | D,A,V | `{status}`, If-Match version | Final detail | Only inprogress to done/canceled by assigned donor, requester, admin or volunteer. Pending cannot be resolved directly. |
 
 ## Funding, statistics and education
 

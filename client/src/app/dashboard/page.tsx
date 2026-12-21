@@ -1,23 +1,23 @@
-import Image from "next/image";
-import { CircleCheck, Droplet, ClipboardList, UsersRound } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import { requireDashboardUser } from "@/lib/server-session";
-import { RecentDonationRequests } from "./recent-requests";
+import { Badge } from '@/components/ui/badge';
+import { Card } from '@/components/ui/card';
+import { requireDashboardUser } from '@/lib/server-session';
+import { CircleCheck, ClipboardList, Droplet, UsersRound } from 'lucide-react';
+import Image from 'next/image';
+import { RecentDonationRequests } from './recent-requests';
 
 export default async function DashboardPage() {
   const user = await requireDashboardUser();
   const sections = [
     {
       icon: ClipboardList,
-      title: "Donation requests",
+      title: 'Donation requests',
       copy:
-        user.role === "donor"
-          ? "Follow the requests you make."
-          : "Review requests from the community.",
+        user.role === 'donor'
+          ? 'Follow the requests you make.'
+          : 'Review requests from the community.',
     },
-    { icon: Droplet, title: "Donation activity", copy: "See updates as requests progress." },
-    { icon: UsersRound, title: "Community support", copy: "Learn how members support RiskLife." },
+    { icon: Droplet, title: 'Donation activity', copy: 'See updates as requests progress.' },
+    { icon: UsersRound, title: 'Community support', copy: 'Learn how members support RiskLife.' },
   ];
   return (
     <>
@@ -27,10 +27,12 @@ export default async function DashboardPage() {
             <CircleCheck />
             {user.status}
           </Badge>
-          <h2 className="display text-4xl break-words lg:text-5xl">Welcome, {user.name}!</h2>
+          <h2 className="display text-4xl break-words lg:text-5xl">
+            Welcome, <span className="text-primary">{user.name}!</span>
+          </h2>
           <p className="max-w-md leading-relaxed text-muted-foreground">
-            You’re signed in as <strong className="text-foreground capitalize">{user.role}</strong>.
-            This is your space for blood donation updates and community support.
+            You’re signed in as <strong className="capitalize text-primary text-xl">{user.role}</strong>
+            . This is your space for blood donation updates and community support.
           </p>
         </div>
         <Image
@@ -42,7 +44,7 @@ export default async function DashboardPage() {
           className="hidden w-1/3 shrink-0 rounded-[48%_48%_1rem_1rem] md:block"
         />
       </Card>
-      {user.role === "donor" && <RecentDonationRequests />}
+      {user.role === 'donor' && <RecentDonationRequests />}
       <h2 className="display mt-10 mb-5 text-3xl">Workspace</h2>
       <div className="grid gap-4 md:grid-cols-3">
         {sections.map(({ icon: Icon, title, copy }) => (

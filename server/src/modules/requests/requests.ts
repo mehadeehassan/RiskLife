@@ -270,7 +270,7 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
     }
   });
 
-  router.post("/", guard, authorize("donor", "admin"), parse, async (req, res) => {
+  router.post("/", guard, authorize("donor"), parse, async (req, res) => {
     try {
       if (!req.actor) return res.sendStatus(401);
       if (!req.body || Array.isArray(req.body)) throw { status: 400 };

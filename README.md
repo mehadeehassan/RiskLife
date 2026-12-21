@@ -102,7 +102,7 @@ Run `node --env-file=server/.env --test client/tests/profile.live.mjs` with the 
 
 ### Donation requests (P09)
 
-Active donors can create and manage pending requests at `/dashboard/create-donation-request` and `/dashboard/my-donation-requests`. Public pending records are listed at `/donation-requests`, with details at `/donation-requests/:id`. Donors and admins can edit or delete pending records only; assigned participants and staff can resolve in-progress records. Volunteer users can view/filter and resolve status but cannot create, edit or delete requests.
+Active donors can create and manage pending requests at `/dashboard/create-donation-request` and `/dashboard/my-donation-requests`. Public pending records are listed at `/donation-requests`, with details at `/donation-requests/:id`. Donor owners and admins can edit or delete pending records only; assigned participants and staff can resolve in-progress records. Admins and volunteers cannot create requests in P09. Volunteer users can view/filter and resolve status but cannot edit or delete requests.
 
 ## Project layout
 

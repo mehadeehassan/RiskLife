@@ -141,6 +141,12 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
     body: JSON.stringify(body),
   });
   assert.equal(denied.status, 403);
+  const adminDenied = await fetch(base, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + actors.admin.id },
+    body: JSON.stringify(body),
+  });
+  assert.equal(adminDenied.status, 403);
   const invalid = await fetch(base, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + actors.donor.id },
@@ -244,4 +250,69 @@ test("only one simultaneous claim update can win", async () => {
   const results = await Promise.all([claim(actorA), claim(actorB)]);
   assert.equal(results.filter(Boolean).length, 1);
   assert.equal(row.status, "inprogress");
+});
+
+test("status lifecycle rejects pending transitions and permits only inprogress resolution", async (t) => {
+  rows.length = 0;
+  const { base, actors } = await setup(t);
+  const now = new Date();
+  const ownerId = new ObjectId(actors.donor.id);
+  const assignedId = new ObjectId(actors.donor.id);
+  const pending = {
+    _id: new ObjectId(),
+    requesterId: ownerId,
+    requesterName: "Owner",
+    requesterEmail: "owner@example.invalid",
+    recipientName: "Recipient",
+    districtId: "1",
+    upazilaId: "1",
+    hospital: "Hospital",
+    address: "Address",
+    bloodGroup: "A+",
+    neededAt: new Date(now.getTime() + 86400000),
+    status: "pending",
+    visibility: "public",
+    assignedDonorId: null,
+    version: 1,
+    deletedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  rows.push(pending);
+  for (const status of ["done", "canceled"]) {
+    const response = await fetch(base + "/" + pending._id.toHexString() + "/status", {
+      method: "PATCH",
+      headers: { "content-type": "application/json", authorization: "Bearer " + actors.admin.id, "if-match": "1" },
+      body: JSON.stringify({ status }),
+    });
+    assert.equal(response.status, 409);
+  }
+
+  pending.status = "inprogress";
+  pending.assignedDonorId = assignedId;
+  pending.version = 2;
+  for (const [actor, status, expected] of [
+    [actors.donor, "done", 200],
+    [actors.admin, "canceled", 200],
+    [actors.volunteer, "done", 200],
+  ]) {
+    const response = await fetch(base + "/" + pending._id.toHexString() + "/status", {
+      method: "PATCH",
+      headers: { "content-type": "application/json", authorization: "Bearer " + actor.id, "if-match": String(pending.version) },
+      body: JSON.stringify({ status }),
+    });
+    assert.equal(response.status, expected);
+    pending.status = "inprogress";
+  }
+
+  const otherDonor = new ObjectId();
+  pending.assignedDonorId = assignedId;
+  pending.status = "inprogress";
+  pending.version++;
+  const donorDenied = await fetch(base + "/" + pending._id.toHexString() + "/status", {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: "Bearer " + otherDonor.toHexString(), "if-match": String(pending.version) },
+    body: JSON.stringify({ status: "done" }),
+  });
+  assert.equal(donorDenied.status, 401);
 });

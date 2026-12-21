@@ -44,7 +44,7 @@ Use request schemas plus MongoDB collection validators for business field types,
 
 | Action | Conditions checked in the write | Effect |
 |---|---|---|
-| Create | Active donor or admin, valid body | Insert pending, requester from actor, unassigned, version 1 |
+| Create | Active donor, valid body | Insert pending, requester from actor, unassigned, version 1 |
 | Edit or delete | Active donor or admin, _id, pending, expected version, requesterId = actor unless admin | Change allowed details and increment version, or remove this pending document after UI confirmation |
 | Confirm | Active donor or admin, _id, pending, assignedDonorId null, requesterId differs from actor, expected version, future neededAt | Set inprogress, assignedDonorId from actor, assignedAt, updatedAt, increment version together |
 | Resolve | Active member, _id, inprogress, expected version, actor is assigned donor, requester, admin or volunteer | Set done or canceled, resolvedAt and resolvedBy, keep assignment, increment version |
