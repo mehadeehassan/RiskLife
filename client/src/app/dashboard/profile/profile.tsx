@@ -1,5 +1,7 @@
 "use client";
 
+import { useMasterData, isValidLocation, type Choices } from "@/lib/master-data";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { Camera, Check, CircleCheck, Droplet, MapPin, MapPinned, Pencil } from "lucide-react";
@@ -10,30 +12,32 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/fields";
 import { authClient } from "@/lib/auth-client";
-import { bloodGroups } from "@/lib/blood-groups";
 import type { Actor } from "@/lib/identity";
-import { getDistricts, getUpazilasByDistrict, isValidLocation } from "@/lib/locations";
 import { useAvatar } from "@/lib/use-avatar";
 
-function Details({ user }: { user: Actor }) {
-  const district = getDistricts().find((area) => area.id === user.districtId);
-  const upazila = getUpazilasByDistrict(district?.id ?? "").find(
-    (area) => area.id === user.upazilaId,
+function Details({ user, data }: { user: Actor; data: Choices }) {
+  const district = data.districts.find((area) => area.code === user.districtId);
+  const upazila = data.upazilas.find(
+    (area) => area.districtId === district?.code && area.code === user.upazilaId,
   );
   const details = [
-    { icon: Droplet, label: "Blood group", value: user.bloodGroup },
+    {
+      icon: Droplet,
+      label: "Blood group",
+      value: data.bloodGroups.find((g) => g.label === user.bloodGroup)?.label,
+    },
     { icon: MapPinned, label: "District", value: district?.name },
     { icon: MapPin, label: "Upazila", value: upazila?.name },
   ];
   return (
     <dl className="grid gap-4 sm:grid-cols-3">
       {details.map(({ icon: Icon, label, value }) => (
-        <div key={label} className="rounded-xl border bg-background p-4 sm:p-5">
+        <div key={label} className="rounded-2xl border bg-background p-4 sm:p-5">
           <dt className="flex items-center gap-2 text-sm text-muted-foreground">
             <Icon size={18} className="text-primary" />
             {label}
           </dt>
-          <dd className="mt-2 text-lg font-semibold break-words">{value || "Not provided"}</dd>
+          <dd className="mt-3 font-display text-2xl break-words">{value || "Not provided"}</dd>
         </div>
       ))}
     </dl>
@@ -41,6 +45,7 @@ function Details({ user }: { user: Actor }) {
 }
 
 export function Profile({ user }: { user: Actor }) {
+  const { data: choices, notice } = useMasterData();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -65,7 +70,7 @@ export function Profile({ user }: { user: Actor }) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (working || refreshing) return;
+    if (!choices || working || refreshing) return;
     const data = new FormData(event.currentTarget);
     const name = String(data.get("name") ?? "");
     const bloodGroup = data.get("bloodGroup");
@@ -73,9 +78,9 @@ export function Profile({ user }: { user: Actor }) {
     const upazilaId = String(data.get("upazilaId") ?? "");
     if (!name.trim() || name.length > 100 || /\p{Cc}/u.test(name))
       return setError("Enter a valid full name of up to 100 characters.");
-    if (!bloodGroups.some((group) => group === bloodGroup))
+    if (!choices.bloodGroups.some((group) => group.label === bloodGroup))
       return setError("Choose a blood group.");
-    if (!isValidLocation(districtId, upazilaId))
+    if (!isValidLocation(choices, districtId, upazilaId))
       return setError("Select an upazila in your district.");
 
     setError("");
@@ -122,12 +127,9 @@ export function Profile({ user }: { user: Actor }) {
   }
 
   return (
-    <Card className="mx-auto max-w-4xl overflow-hidden rounded-2xl p-0 sm:p-0">
-      <div
-        aria-hidden="true"
-        className="flex h-24 justify-end overflow-hidden bg-primary/8 sm:h-32"
-      >
-        <svg viewBox="0 0 460 128" className="h-full shrink-0 text-primary/30" fill="none">
+    <Card className="mx-auto max-w-4xl overflow-hidden rounded-3xl p-0 sm:p-0">
+      <div aria-hidden="true" className="flex h-24 justify-end overflow-hidden bg-wine sm:h-36">
+        <svg viewBox="0 0 460 128" className="h-full shrink-0 text-blush/70" fill="none">
           <circle cx="316" cy="65" r="105" fill="currentColor" opacity=".18" />
           <circle cx="316" cy="65" r="80" fill="currentColor" opacity=".25" />
           <path
@@ -149,6 +151,7 @@ export function Profile({ user }: { user: Actor }) {
             <Button
               size="sm"
               variant="outline"
+              disabled={!choices}
               onClick={() => {
                 setSaved(false);
                 setEditing(true);
@@ -161,7 +164,7 @@ export function Profile({ user }: { user: Actor }) {
         </div>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-b pb-6">
           <div className="min-w-0 [overflow-wrap:anywhere]">
-            <h2 className="text-section font-bold tracking-tight">{user.name}</h2>
+            <h2 className="display text-4xl sm:text-5xl">{user.name}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{user.email}</p>
           </div>
           <div className="flex flex-wrap gap-2 capitalize">
@@ -181,11 +184,15 @@ export function Profile({ user }: { user: Actor }) {
             Profile saved.
           </p>
         )}
-        <h3 className="mt-6 mb-4 text-lg font-semibold">
+        <h3 className="display mt-7 mb-5 text-3xl">
           {editing ? "Edit profile" : "Blood group and location"}
         </h3>
         {!editing ? (
-          <Details user={user} />
+          choices ? (
+            <Details user={user} data={choices} />
+          ) : (
+            notice
+          )
         ) : (
           <form method="post" onSubmit={save} aria-busy={!!working || refreshing}>
             <fieldset className="min-w-0 space-y-5" disabled={!!working || refreshing}>
@@ -224,7 +231,7 @@ export function Profile({ user }: { user: Actor }) {
                   className="font-normal"
                 />
               </label>
-              <DonorFields user={user} />
+              {choices && <DonorFields user={user} data={choices} />}
               {error && (
                 <p role="alert" className="text-sm font-medium break-words text-destructive">
                   {error}

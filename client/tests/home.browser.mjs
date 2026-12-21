@@ -42,7 +42,13 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
   await page.getByText(/Loading donation requests/).waitFor();
   release();
   await page.getByText(/No pending requests/).waitFor();
-  assert.equal(await page.locator("main li").count(), 8);
+  await page.locator("#groups button").first().waitFor();
+  assert.equal(await page.locator("#groups button").count(), 8);
+  const group = page.getByRole("button", { name: "AB+", exact: true });
+  await group.focus();
+  await page.keyboard.press("Enter");
+  await page.getByText("No featured AB+ requests").waitFor();
+  await page.getByRole("button", { name: "Clear AB+ filter" }).click();
   for (const width of [320, 360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const fits = async () =>

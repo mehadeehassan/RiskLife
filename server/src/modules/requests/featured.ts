@@ -1,6 +1,6 @@
 import { Router } from "express";
 import type { Db } from "mongodb";
-import { validArea, validGroup } from "../users/validation.ts";
+import { activeChoices } from "../master-data/master-data.ts";
 
 // Never use private message, address or identity fields as public copy.
 function publicText(value: unknown, max: number) {
@@ -39,11 +39,16 @@ export function featuredRouter(db: Db) {
       .sort({ createdAt: -1, _id: -1 })
       .limit(6)
       .toArray();
+    if (!rows.length) return res.json({ items: [] });
+    const codes = rows
+      .map((r) => r.districtId)
+      .filter((code): code is string => typeof code === "string");
+    const choices = await activeChoices(db, codes);
     const items = rows.flatMap(
       ({ bloodGroup, districtId, upazilaId, neededAt, hospital, publicDescription }) => {
         if (
-          !validGroup(bloodGroup) ||
-          !validArea(districtId, upazilaId) ||
+          !choices.bloodGroups.some((g) => g.label === bloodGroup) ||
+          !choices.upazilas.some((a) => a.districtId === districtId && a.code === upazilaId) ||
           !(neededAt instanceof Date) ||
           !Number.isFinite(neededAt.getTime())
         )

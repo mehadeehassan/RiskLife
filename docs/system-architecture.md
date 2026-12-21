@@ -78,7 +78,7 @@ P07 extends the verified /auth/me projection for profile reads. The editor gets 
 
 ## Public homepage (P08)
 
-Next renders the navigation from getIdentity. Active members see dashboard and logout. The illustrated hero links to the requests section and registration or the member profile. Blood groups are informational. The browser requests the public feed without credentials, renders Bangladesh local time and distinguishes loading, empty, error with retry and populated cards. There is no request writer yet. The MongoDB read uses the planned donationRequests collection without creating or seeding it.
+Next renders the navigation from getIdentity. Active members see dashboard and logout. The illustrated hero links to the requests section and registration or the member profile. P08.5 blood group buttons filter only the current public feed. The browser requests the public feed without credentials, renders Bangladesh local time and distinguishes loading, empty, error with retry and populated cards. There is no request writer yet. The MongoDB read uses the planned donationRequests collection without creating or seeding it.
 
 Search, details and funding links await their routes. Real contacts are unavailable. The original roadmap’s admin content controls remain planned separately from this prompt’s public homepage and upload repair.
 
@@ -109,13 +109,14 @@ stateDiagram-v2
 
 Only the three arrows between named states are updates. No direct pending cancellation, reopening, reassignment or arbitrary status patch. Reject stale actions with 409. See [write conditions](database-design.md).
 
-## Visual and interaction plan
+## Master data and visual direction (P08.5)
 
-Use the existing droplet beside a compact RiskLife wordmark. Compose the homepage around a bold invitation and a simple illustrated district-to-hospital journey. Request cards pair a strong blood-group label with a calendar-like time block. Carry those same cues into compact dashboard rows. Review visual references such as [UIverse](https://uiverse.io/) for interaction ideas, document independent sketches and check originality against course work.
+MongoDB supplies reference data through the read-only master router. The seed uses the existing database manager separately from startup. Server validation goes directly to indexed records. The client shares one in-flight GET /master-data across consumers, uses the HTTP cache for five minutes and reloads on retry. A district selection filters the loaded children locally. Disable submission when options are unavailable. Profile reads, registration, design preview and featured requests share the same codes. The homepage uses server-verified navigation and client-side filtering of public results only.
 
-- Warm paper `#FFFAF8`, white surfaces, ink `#182433`, muted slate `#475569`, primary cranberry `#BE123C`, teal `#0F766E` for completed and dark amber `#92400E` for waiting. Pair labels and icons with color. Maintain consistent logo dimensions and an X icon for the current social link.
-- Use system sans with Bengali fallback, 16/24 body, 14/20 metadata, consistent 32–48 page and 24–32 section headings, tabular numbers. Use a 4 px spacing unit, 16/24 gutters, 24 card padding and 48–80 section gaps.
-- Shared solid primary, outlined secondary, quiet link and labelled destructive buttons. Clear hover, focus, disabled and saving states. Uniform 12 px card corners, thin borders, consistent grid heights and widths, fixed image ratios with object-fit cover.
+The previous repeated tiles and generic drop illustration gave equal prominence to unrelated actions. Lead with an original AI-generated illustrative donor portrait, an asymmetric arch, a circular heart seal and a single membership action. The portrait is illustrative and does not represent a real member or testimonial. Reuse the optimized WebP with explicit dimensions on auth pages and the dashboard.
+
+- Ivory #FCF8F1, ink #281C22, muted #63575B, primary #B3183E, wine #401426 and blush #FFDBD8. Use white surfaces, fine borders, 24 px card corners, 12 px inputs and soft shadows. Preserve semantic status labels.
+- Georgia display and italic emphasis, system sans with Bengali fallback for forms and body. Use a 4 px spacing scale, 16/24 px gutters, pill actions and at least 44 px primary touch targets. Provide visible focus, keyboard selection and reduced motion. Reserve strong wine surfaces for the filter band, CTA, sidebar and profile header.
 - Persistent labels, inline hints, explicit read-only fields and keyboard-friendly selectors. Confirm destructive actions in a focus-trapped dialog with focus restoration. Captioned tables with scoped headers, status text, row menus and labelled paging. Stack rows as labelled cards on narrow screens.
 - Mobile first. At 640 px introduce two-column forms, 768 px tablet grids, 1024 px persistent sidebar and three-column summaries, 1280 px wider gutters. Full-width dashboard with collapsible drawer on small screens, no marketing navbar. Check 360, 768 and 1440 px plus zoom and keyboard.
 - Match skeletons to final card/table dimensions. Distinguish initial search, no results, unavailable service and no permission. Provide reset, retry or relevant next action. Use nonblocking live-region toasts for confirmations, persistent errors for recovery, text alternatives for charts, landmarks, skip link, 44 px targets, visible focus, reduced motion and WCAG AA contrast checks.

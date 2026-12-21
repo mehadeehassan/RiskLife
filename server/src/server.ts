@@ -1,3 +1,4 @@
+import { masterRouter } from "./modules/master-data/master-data.ts";
 import { featuredRouter } from "./modules/requests/featured.ts";
 import { authenticate } from "./middleware/auth.ts";
 import { usersRouter } from "./modules/users/profile.ts";
@@ -58,6 +59,7 @@ async function start() {
         avatarRouter(env.clientOrigin, settings.secret, env.imgbbKey, fetch, guard),
         usersRouter(db, guard, settings.secret),
         featuredRouter(db),
+        masterRouter(db),
       ),
     );
   } catch {

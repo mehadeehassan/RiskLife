@@ -1,3 +1,4 @@
+import { fixtureDb } from "./master-fixture.mjs";
 /* global fetch, FormData, Blob, Response */
 import { Buffer } from "node:buffer";
 import assert from "node:assert/strict";
@@ -24,7 +25,7 @@ async function setup(t) {
   };
   const db = {
     collection(name) {
-      assert.equal(name, "user");
+      if (name !== "user") return fixtureDb.collection(name);
       return {
         findOneAndUpdate(filter, update, options) {
           assert.deepEqual(filter, { _id: id, status: "active", role: "donor" });
@@ -120,6 +121,9 @@ test("profile denies anonymous, restricted, unknown and inconsistent changes bef
     { name: "x".repeat(101) },
     { name: 3 },
     { bloodGroup: "X+" },
+    { bloodGroup: "A-" },
+    { districtId: "1", upazilaId: "2" },
+    { districtId: "2", upazilaId: "3" },
     { districtId: "1" },
     { upazilaId: "1" },
     { districtId: "99", upazilaId: "1" },
@@ -136,7 +140,7 @@ test("profile writes only self and returns safe fields", async (t) => {
   const { user, patch } = await setup(t);
   const response = await patch({
     name: " Test ",
-    bloodGroup: "AB+",
+    bloodGroup: "test0",
     districtId: "1",
     upazilaId: "1",
   });
@@ -148,7 +152,7 @@ test("profile writes only self and returns safe fields", async (t) => {
   assert.equal(user.privateField, true);
   assert(user.updatedAt instanceof Date);
   assert.equal((await patch({ name: "Another" })).status, 200);
-  assert.equal(user.bloodGroup, "AB+");
+  assert.equal(user.bloodGroup, "A+");
 });
 
 test("profile photo proof requires matching purpose, user and URL with mocked ImgBB", async (t) => {

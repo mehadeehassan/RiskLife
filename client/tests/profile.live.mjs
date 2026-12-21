@@ -42,7 +42,7 @@ test("profile access, preview, validation, persistence, responsive shell and log
   const button = (name) => page.getByRole("button", { name, exact: true });
   const field = (name) => page.locator('[name="' + name + '"]');
   async function responsive() {
-    for (const width of [320, 767, 768, 1024, 1440]) {
+    for (const width of [320, 360, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 850 });
       assert(
         await page.evaluate(
@@ -75,6 +75,13 @@ test("profile access, preview, validation, persistence, responsive shell and log
     await page.locator("header a[href='/register'], header a[href='/login']").count(),
     0,
   );
+  await page.goto(origin + "/dashboard", { waitUntil: "networkidle" });
+  await responsive();
+  await page.setViewportSize({ width: 320, height: 820 });
+  await button("Open navigation").click();
+  await page.getByRole("link", { name: "Profile", exact: true }).click();
+  await page.waitForURL(url);
+  await page.setViewportSize({ width: 1440, height: 850 });
   const settings = readAuthEnv();
   const token = (await (await api.get(origin + "/api/auth/token")).json()).token;
   const patch = (data, authorized = true) =>

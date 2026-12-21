@@ -12,7 +12,7 @@ export function Navigation({ member }: { member: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <header
-      className="border-b bg-card"
+      className="border-b bg-background"
       onKeyDown={(event) => {
         if (event.key === "Escape" && open) {
           setOpen(false);
@@ -43,14 +43,21 @@ export function Navigation({ member }: { member: boolean }) {
             className="flex flex-col gap-1 lg:mx-auto lg:flex-row lg:gap-6 xl:gap-9"
             onClick={() => setOpen(false)}
           >
-            <Link href="/" aria-current="page" className="py-3 text-primary">
+            <Link
+              href="/"
+              aria-current="page"
+              className="py-3 text-primary underline decoration-2 underline-offset-8"
+            >
               Home
             </Link>
             <a href="#requests" className="py-3 hover:text-primary">
-              Blood Donation Requests
+              Requests
+            </a>
+            <a href="#groups" className="py-3 hover:text-primary">
+              Blood groups
             </a>
             <a href="#about" className="py-3 hover:text-primary">
-              About
+              How it works
             </a>
           </div>
           <div className="flex flex-wrap items-center gap-2">

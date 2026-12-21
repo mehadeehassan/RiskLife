@@ -1,3 +1,4 @@
+import { fixtureDb } from "./master-fixture.mjs";
 /* global fetch, Response, FormData, Blob */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -29,9 +30,9 @@ async function fixture(t, send, apiKey = key) {
   app.post(
     "/api/auth/sign-up/email",
     express.json(),
-    registration({ secret }, origin, async ({ body }) => {
+    registration(fixtureDb, { secret }, origin, async ({ body }) => {
       received.push(body);
-      if (received.length > 1)
+      if (body.email === "duplicate@example.org")
         return Response.json({ code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" }, { status: 422 });
       return Response.json(
         { user: body, token: secret },
@@ -69,6 +70,9 @@ test("invalid fields, permissions and forged avatar URLs never reach signup", as
     { password: undefined },
     { password: "weak" },
     { bloodGroup: "Z+" },
+    { bloodGroup: "A-" },
+    { districtId: "1", upazilaId: "2" },
+    { districtId: "2", upazilaId: "3" },
     { districtId: "999" },
     { upazilaId: "999" },
     { districtId: "2" },
@@ -95,7 +99,11 @@ test("signup normalizes email, preserves session cookie, hides password and repo
   assert.equal(received[0].email, "donor@example.org");
   assert.equal(Object.hasOwn(received[0], "role"), false);
   assert.equal(Object.hasOwn(received[0], "status"), false);
-  const duplicate = await register(valid);
+  assert.equal(received[0].bloodGroup, "AB+");
+  const codeSignup = await register({ ...valid, email: "code@example.org", bloodGroup: "test0" });
+  assert.equal(codeSignup.status, 201);
+  assert.equal(received[1].bloodGroup, "A+");
+  const duplicate = await register({ ...valid, email: "duplicate@example.org" });
   assert.equal(duplicate.status, 422);
   assert.match((await duplicate.json()).message, /already/);
 });

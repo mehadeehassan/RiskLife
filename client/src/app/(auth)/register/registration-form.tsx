@@ -1,5 +1,7 @@
 "use client";
 
+import { useMasterData, isValidLocation } from "@/lib/master-data";
+
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -11,13 +13,12 @@ import { DonorFields } from "@/components/donor-fields";
 import { useAvatar } from "@/lib/use-avatar";
 import { Input } from "@/components/ui/fields";
 import { authClient } from "@/lib/auth-client";
-import { bloodGroups } from "@/lib/blood-groups";
-import { isValidLocation } from "@/lib/locations";
 
 const label =
   "grid min-w-0 gap-1.5 text-sm font-semibold [&_input]:font-normal [&_select]:font-normal";
 
 export function RegistrationForm() {
+  const { data: choices, notice } = useMasterData();
   const router = useRouter();
   const { photo, preview, fileInput, upload, changePhoto, invalidate } = useAvatar();
   const [error, setError] = useState("");
@@ -32,7 +33,7 @@ export function RegistrationForm() {
   }, [state, router]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy.current || state !== "idle") return;
+    if (!choices || busy.current || state !== "idle") return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const value = (key: string) => String(data.get(key) ?? "");
@@ -50,9 +51,9 @@ export function RegistrationForm() {
     if (!name) return fail("Enter your full name.", "name");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
       return fail("Enter a valid email address.", "email");
-    if (!bloodGroups.some((g) => g === bloodGroup))
+    if (!choices.bloodGroups.some((g) => g.label === bloodGroup))
       return fail("Choose a blood group.", "bloodGroup");
-    if (!isValidLocation(districtId, upazilaId))
+    if (!isValidLocation(choices, districtId, upazilaId))
       return fail("Select an upazila in your district.", "upazilaId");
     if (!password.trim() || password.length < 8 || password.length > 128)
       return fail("Use 8 to 128 characters.", "password");
@@ -103,8 +104,8 @@ export function RegistrationForm() {
     );
 
   return (
-    <Card className="rounded-2xl sm:p-8">
-      <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Create your donor account</h2>
+    <Card className="rounded-3xl sm:p-9">
+      <h2 className="display text-3xl sm:text-4xl">Create your donor account</h2>
       <p className="mt-1.5 text-sm text-muted-foreground">
         Enter your details to register as a blood donor.
       </p>
@@ -138,7 +139,7 @@ export function RegistrationForm() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="min-h-9"
+                  className="min-h-11"
                   onClick={() => fileInput.current?.click()}
                 >
                   <Camera />
@@ -148,7 +149,7 @@ export function RegistrationForm() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="min-h-9 px-0 text-primary"
+                    className="min-h-11 px-0 text-primary"
                     onClick={() => setError(changePhoto())}
                   >
                     Remove
@@ -185,7 +186,7 @@ export function RegistrationForm() {
               />
             </label>
           </div>
-          <DonorFields />
+          {choices ? <DonorFields data={choices} /> : notice}
           <div className="grid gap-4 sm:grid-cols-2">
             <PasswordField />
             <PasswordField confirm />
@@ -199,7 +200,12 @@ export function RegistrationForm() {
         >
           {error}
         </p>
-        <Button type="submit" size="lg" className="mt-6 w-full" disabled={state !== "idle"}>
+        <Button
+          type="submit"
+          size="lg"
+          className="mt-6 w-full"
+          disabled={!choices || state !== "idle"}
+        >
           {state === "idle" ? (
             <>
               Create account <ArrowRight />

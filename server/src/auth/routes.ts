@@ -28,7 +28,7 @@ export async function authRouter(
     "/sign-up/email",
     rateLimit({ windowMs: 60000, limit: 5, message: { message: "Try again in a minute." } }),
     json({ limit: "32kb", inflate: false }),
-    registration(settings, clientOrigin, auth.api.signUpEmail),
+    registration(db, settings, clientOrigin, auth.api.signUpEmail),
   );
   router.get(["/token", "/jwks", "/get-session"], handle);
   router.post("/sign-in/email", handle);

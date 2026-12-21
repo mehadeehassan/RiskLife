@@ -74,3 +74,9 @@ sequenceDiagram
 ## Educational chat
 
 Use the server-side [OpenAI Responses API](https://platform.openai.com/docs/api-reference/responses/create) with a reviewed model, fixed instructions, no tools, no database access and storage disabled where supported. One message up to 1000 characters, cap output at 300 tokens, 12 second timeout and daily project budget alerts plus an application usage ceiling. Minimize personal data before sending. Treat prompts and model output as untrusted plain text. Restrict to basic donation education, avoid personalized eligibility decisions, diagnosis, emergency triage or prescriptions. Always append a clinician referral outside the model. Refuse unrelated or unsafe requests. For urgent concerns direct users to local emergency care. On timeout, quota or unsuitable output show a safe fallback and retry option without inventing advice. Test prompt injection, data requests, long input and outages.
+
+## Master data controls (P08.5)
+
+Expose only active, sorted reference fields via GET. Reject extra query keys, duplicate values and invalid district codes. Upazilas require an active parent. No donor, volunteer or admin mutation endpoint exists. Restrict provisioning to authorized database operators. Any future editor needs explicit administrative authorization.
+
+Check scalar input types before building native MongoDB filters. On signup and profile edits, query the active blood label, district code and matching child code with districtId. Do not trust the five-minute browser cache for writes. Reject invalid selections before any user mutation. Database failures must not enable fallback to seed files. Do not log profile values during compatibility checks.

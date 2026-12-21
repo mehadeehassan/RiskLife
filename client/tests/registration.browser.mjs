@@ -36,7 +36,7 @@ test("registration validation, location reset, upload retry, duplicate preventio
     return route.fulfill({ status: 201, json: { success: true } });
   });
   await page.goto("http://localhost:3000/register", { waitUntil: "networkidle" });
-  for (const width of [320, 360, 768, 1024, 1440]) {
+  for (const width of [320, 360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     assert(
       await page.evaluate(
@@ -97,4 +97,39 @@ test("registration validation, location reset, upload retry, duplicate preventio
   assert.equal(uploads, 2);
   assert.equal(attempts, 2);
   assert.deepEqual(errors, []);
+});
+
+test("registration waits for master data, surfaces an error and retries with the real API", async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  let release;
+  const wait = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/api/master-data",
+    async (route) => {
+      await wait;
+      await route.fulfill({
+        status: 503,
+        headers: { "access-control-allow-origin": "http://localhost:3000" },
+        json: {},
+      });
+    },
+    { times: 1 },
+  );
+  await page.goto("http://localhost:3000/register");
+  const submit = page.locator("button[type=submit]");
+  await page.getByText(/Loading blood groups/).waitFor();
+  assert(await submit.isDisabled());
+  release();
+  await page.getByText(/Couldn’t load blood groups/).waitFor();
+  assert(await submit.isDisabled());
+  await page.getByRole("button", { name: "Retry" }).click();
+  await page.locator("select[name=districtId]").waitFor();
+  assert.equal(await page.locator("select[name=districtId] option").count(), 65);
+  assert.equal(await page.locator("input[name=bloodGroup]").count(), 8);
+  assert(await submit.isEnabled());
 });

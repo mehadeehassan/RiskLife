@@ -20,31 +20,32 @@ export default async function DashboardPage() {
   ];
   return (
     <>
-      <Card className="flex items-center justify-between gap-6 overflow-hidden rounded-2xl sm:p-8">
+      <Card className="flex items-center justify-between gap-6 overflow-hidden rounded-3xl sm:p-10">
         <div className="min-w-0 space-y-4">
           <Badge variant="success" className="capitalize">
             <CircleCheck />
             {user.status}
           </Badge>
-          <h2 className="text-page font-bold tracking-tight break-words">Welcome, {user.name}!</h2>
+          <h2 className="display text-4xl break-words lg:text-5xl">Welcome, {user.name}!</h2>
           <p className="max-w-md leading-relaxed text-muted-foreground">
             You’re signed in as <strong className="text-foreground capitalize">{user.role}</strong>.
             This is your space for blood donation updates and community support.
           </p>
         </div>
         <Image
-          src="/donor.svg"
+          src="/community.webp"
           alt=""
-          width={260}
-          height={206}
-          className="hidden w-1/3 shrink-0 md:block"
+          width={1200}
+          height={1200}
+          sizes="300px"
+          className="hidden w-1/3 shrink-0 rounded-[48%_48%_1rem_1rem] md:block"
         />
       </Card>
-      <h2 className="mt-10 mb-4 text-xl font-semibold tracking-tight">Coming soon</h2>
+      <h2 className="display mt-10 mb-5 text-3xl">Coming soon</h2>
       <div className="grid gap-4 md:grid-cols-3">
         {sections.map(({ icon: Icon, title, copy }) => (
           <Card key={title}>
-            <span className="mb-5 grid size-11 place-items-center rounded-lg bg-primary/7 text-primary">
+            <span className="mb-5 grid size-11 place-items-center rounded-full bg-blush/60 text-primary">
               <Icon size={21} />
             </span>
             <h3 className="font-semibold">{title}</h3>

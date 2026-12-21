@@ -1,3 +1,4 @@
+import { fixtureDb } from "./master-fixture.mjs";
 /* global fetch */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ test("public feed fixes visibility, sort, limit and projection and cannot be ove
   const rows = [];
   const db = {
     collection(name) {
-      assert.equal(name, "donationRequests");
+      if (name !== "donationRequests") return fixtureDb.collection(name);
       return {
         find(filter, { projection }) {
           assert.deepEqual(filter, { visibility: "public", status: "pending", deletedAt: null });

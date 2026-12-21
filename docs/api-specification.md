@@ -62,3 +62,19 @@ The P08 feed has a narrower contract than planned listings. Require explicit `vi
 | POST | `/chat` | Donation education | Public | All | message | Answer and clinician notice | Rate and size limits, no records or model selection |
 
 Server-to-server only: SSLCommerz session initiation and validation are outbound calls. A client cannot directly mark a payment verified. See [payment controls](security-plan.md) and [write predicates](database-design.md). No contact API is needed for the proposed email handoff.
+
+## Public master data (P08.5)
+
+| GET path relative to /api | JSON response keys |
+|---|---|
+| /master-data | bloodGroups, districts, upazilas |
+| /master-data/blood-groups | bloodGroups |
+| /master-data/districts | districts |
+| /master-data/upazilas | upazilas |
+| /master-data/upazilas?districtId=47 | upazilas belonging to the active district with code 47 |
+
+Each key contains an array sorted by sortOrder then code. Blood groups return code and label. Places return code, name and nameBn. Upazilas also return districtId. Only active rows and active parents qualify. No authentication or mutation endpoints. Successful responses allow five minutes of public caching. Unknown, repeated, malformed or inactive district filters and unrelated query keys yield 400. Database failures use the existing sanitized error handler.
+
+Registration and profile updates retain the label in bloodGroup and string location codes in districtId and upazilaId. Submitted values must match active database records. Supply both location fields together on a change. Filter the existing public featured list in the browser without expanding its private projection or six-row limit.
+
+Blood group fields remain label-valued for backward compatibility: existing `A+`-style records remain valid. Registration and profile mutations also accept an active master-data `code` such as `A_POSITIVE`, resolve it through MongoDB and persist its canonical label. Arbitrary labels and codes are rejected.

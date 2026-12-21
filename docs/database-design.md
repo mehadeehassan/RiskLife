@@ -49,3 +49,17 @@ Use request schemas plus MongoDB collection validators for business field types,
 | Settle | Stored transaction and expected amount, currency and environment, verified provider evidence, state eligible for settlement | Set paid, validation references and paidAt once. Duplicate evidence for same payment returns prior result. |
 
 Authorize first. Use one conditional findOneAndUpdate or deleteOne per operation. A read followed by an unconditional update can double-assign. [MongoDB single-document atomicity](https://www.mongodb.com/docs/manual/core/write-operations-atomicity/) guarantees one matching winner. Return 409 on a visible stale version and 404 for missing or concealed records. Test simultaneous confirmations and confirm versus edit/delete. Paginate with a deterministic _id tie-breaker. Group optional charts by createdAt using local day, Monday week and month. Report request volume, never inferred successful donations.
+
+## Master collections (P08.5)
+
+Use `npm run seed:master-data --workspace=server` with the existing MongoDB pool and [versioned source](../server/data/README.md). Each document has a native _id, unique string code, integer sortOrder, isActive, createdAt and updatedAt. Collection-local codes are the public identifiers.
+
+| Collection | Other fields | Additional indexes |
+|---|---|---|
+| bloodGroups | label such as A+ for code A_POSITIVE | Unique label |
+| districts | name, nameBn | None |
+| upazilas | name, nameBn, districtId referencing districts.code | (districtId, isActive, sortOrder) |
+
+Before any writes validate counts, blood label format, unique IDs, bilingual labels, per-district name uniqueness and coverage of every parent. Create indexes and compare seed fields by code. Bulk upsert only new or changed rows. Set createdAt and active state only on insertion. Preserve unrelated fields and inactive flags. Nothing is deleted. Treat code changes and label renames as explicit migrations.
+
+The compatibility audit found every existing user stored a known blood label and matching string district and upazila codes. No user migration was needed. Blood-group validation accepts either an active label or an active code, resolves a code to the canonical label and stores the label. This preserves existing records and future code support without changing the public API shape or adding a migration. Do not substitute MongoDB IDs, infer division codes or automatically remap names. Audit each new environment before changing identifiers.

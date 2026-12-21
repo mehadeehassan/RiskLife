@@ -13,7 +13,7 @@ test("guest redirect, login validation, service errors and safe return", async (
   const url = new globalThis.URL(page.url());
   assert.equal(url.pathname, "/login");
   assert.equal(url.searchParams.get("next"), "/dashboard?view=mine");
-  for (const width of [320, 768, 1280]) {
+  for (const width of [320, 360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     assert(
       await page.evaluate(

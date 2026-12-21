@@ -71,7 +71,7 @@ export function LoginForm({
 
   return (
     <>
-      <h2 className="text-3xl font-bold tracking-tight">Welcome back</h2>
+      <h2 className="display text-4xl sm:text-5xl">Welcome back</h2>
       <p className="mt-2 text-muted-foreground">Log in to your RiskLife dashboard.</p>
       {notice && !pending && !error && (
         <p role="status" className="mt-5 rounded-md bg-muted p-3 text-sm">

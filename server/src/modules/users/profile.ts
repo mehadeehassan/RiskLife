@@ -2,7 +2,8 @@ import { Router, json, type RequestHandler } from "express";
 import { ObjectId, type Db } from "mongodb";
 import { activeActor, actorProjection } from "../../middleware/auth.ts";
 import { profileProofPath, proofCookie, verifiedAvatar } from "../uploads/avatar.ts";
-import { validArea, validGroup, validName } from "./validation.ts";
+import { validGroup, validArea } from "../master-data/master-data.ts";
+import { validName } from "./validation.ts";
 
 const editable = ["name", "bloodGroup", "districtId", "upazilaId", "image"];
 
@@ -30,15 +31,18 @@ export function usersRouter(db: Db, guard: RequestHandler, secret: string) {
       changes.name = name.trim();
     }
     if (bloodGroup !== undefined) {
-      if (!validGroup(bloodGroup)) return invalid("Choose a valid blood group.");
-      changes.bloodGroup = bloodGroup;
+      const canonicalBloodGroup =
+        typeof bloodGroup === "string" ? await validGroup(db, bloodGroup) : null;
+      if (!canonicalBloodGroup)
+        return invalid("Choose a valid blood group.");
+      changes.bloodGroup = canonicalBloodGroup;
     }
     // Write the pair together so concurrent edits cannot split a valid location.
     if (districtId !== undefined || upazilaId !== undefined) {
       if (
         typeof districtId !== "string" ||
         typeof upazilaId !== "string" ||
-        !validArea(districtId, upazilaId)
+        !(await validArea(db, districtId, upazilaId))
       )
         return invalid("Select an upazila in your district.");
       changes.districtId = districtId;

@@ -5,6 +5,9 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --font-display: Georgia, "Times New Roman", serif;
+  --color-wine: #401426;
+  --color-blush: #ffdbd8;
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
@@ -14,11 +17,11 @@
   --text-page--line-height: 1.15;
   --text-section: 1.5rem;
   --text-section--line-height: 1.3;
-  --shadow-card: 0 2px 4px rgb(24 36 51 / 0.035);
+  --shadow-card: 0 12px 36px rgb(64 20 38 / 0.055);
   --shadow-floating: 0 6px 24px rgb(24 36 51 / 0.14);
   --spacing-gutter: 1rem;
   --spacing-panel: 1.5rem;
-  --container-content: 70rem;
+  --container-content: 76rem;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -71,7 +74,7 @@
   --secondary-foreground: var(--foreground);
   --accent: var(--muted);
   --accent-foreground: var(--foreground);
-  --input: #818b9a;
+  --input: #978482;
   --ring: var(--primary);
   --chart-1: var(--color-rose-500);
   --chart-2: var(--color-teal-500);
@@ -90,13 +93,13 @@
 
 :root {
   color-scheme: light;
-  --background: #fffaf8;
-  --foreground: #182433;
-  --primary: #be123c;
+  --background: #fcf8f1;
+  --foreground: #281c22;
+  --primary: #b3183e;
   --primary-foreground: #ffffff;
-  --muted: #f2f4f7;
-  --muted-foreground: #475569;
-  --border: #e1e4e9;
+  --muted: #f5eeea;
+  --muted-foreground: #63575b;
+  --border: #e5dcd7;
   --success: #0f766e;
   --warning: #92400e;
   --info: #1d5bbf;
@@ -106,13 +109,13 @@
 .dark {
   color-scheme: dark;
   --background: #111827;
-  --card: #182433;
+  --card: #281c22;
   --foreground: #f8fafc;
   --primary: #fda4af;
-  --primary-foreground: #182433;
+  --primary-foreground: #281c22;
   --muted: #28354a;
   --muted-foreground: #cbd5e1;
-  --border: #475569;
+  --border: #63575b;
   --success: #5eead4;
   --warning: #fcd34d;
   --info: #93c5fd;
@@ -139,5 +142,34 @@
 
   ::selection {
     @apply bg-primary text-primary-foreground;
+  }
+}
+
+@layer components {
+  .display {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: -0.052em;
+    text-wrap: balance;
+  }
+  .eyebrow {
+    color: var(--primary);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  footer a:hover {
+    color: var(--primary);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { useMasterData, type Choices } from "@/lib/master-data";
+
 import {
   ArrowRight,
   Check,
@@ -22,8 +24,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, NativeSelect, Textarea } from "@/components/ui/fields";
-import { bloodGroups } from "@/lib/blood-groups";
-import { getDistricts, getUpazilasByDistrict } from "@/lib/locations";
 
 const swatches = [
   ["Cranberry", "primary", "bg-primary text-white"],
@@ -101,7 +101,7 @@ function ColorPalette() {
   );
 }
 
-function Controls() {
+function Controls({ data }: { data: Choices }) {
   const [action, setAction] = useState("");
 
   return (
@@ -153,13 +153,13 @@ function Controls() {
       <fieldset className="min-w-0 border-t">
         <legend className="float-left mb-3 w-full pt-5 text-sm font-medium">Blood group</legend>
         <div className="clear-both grid grid-cols-4 gap-2 sm:grid-cols-8 md:grid-cols-4 lg:grid-cols-8">
-          {bloodGroups.map((group) => (
+          {data.bloodGroups.map(({ label: group }, index) => (
             <label key={group} className="cursor-pointer">
               <input
                 type="radio"
                 name="blood-group"
                 value={group}
-                defaultChecked={group === "A+"}
+                defaultChecked={index === 0}
                 className="peer sr-only"
               />
               <span className="grid min-h-11 place-items-center rounded-md border border-input text-sm font-semibold hover:border-primary peer-checked:border-primary peer-checked:bg-primary/5 peer-checked:text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring">
@@ -173,10 +173,10 @@ function Controls() {
   );
 }
 
-function Fields() {
+function Fields({ data }: { data: Choices }) {
   const [district, setDistrict] = useState("");
   const [upazila, setUpazila] = useState("");
-  const areas = getUpazilasByDistrict(district);
+  const areas = data.upazilas.filter((a) => a.districtId === district);
   const label =
     "grid min-w-0 gap-2 text-sm font-medium [&_input]:font-normal [&_select]:font-normal [&_textarea]:font-normal";
 
@@ -198,8 +198,8 @@ function Fields() {
             }}
           >
             <option value="">Select district</option>
-            {getDistricts().map((item) => (
-              <option key={item.id} value={item.id}>
+            {data.districts.map((item) => (
+              <option key={item.code} value={item.code}>
                 {item.name}
               </option>
             ))}
@@ -214,7 +214,7 @@ function Fields() {
           >
             <option value="">Select upazila</option>
             {areas.map((item) => (
-              <option key={item.id} value={item.id}>
+              <option key={item.code} value={item.code}>
                 {item.name}
               </option>
             ))}
@@ -230,6 +230,7 @@ function Fields() {
 }
 
 export function DesignPreview() {
+  const { data, notice } = useMasterData();
   const [version, setVersion] = useState(0);
 
   return (
@@ -272,8 +273,8 @@ export function DesignPreview() {
           <div key={version} className="space-y-6">
             <ColorPalette />
             <div className="grid gap-6 md:grid-cols-2">
-              <Controls />
-              <Fields />
+              {data ? <Controls data={data} /> : notice}
+              {data && <Fields data={data} />}
             </div>
           </div>
         </Container>

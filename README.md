@@ -6,7 +6,15 @@ RiskLife is a blood donation management platform. The homepage reads public requ
 
 Run `npm run dev` and visit [RiskLife](http://localhost:3000). The page checks the current session and loads [featured requests](http://localhost:4000/api/donation-requests/featured) independently. An empty list is expected until public requests are published. A connection error offers a retry. The component [design preview](http://localhost:3000/?preview=design) remains development-only.
 
-Use [semantic Tailwind tokens](client/src/app/globals.css) and the [shared controls](client/src/components/ui) for new screens. See the [Bangladesh data notes](client/src/data/README.md) for provenance and lookups. Run `node --test client/tests/locations.test.mjs` from the root for the offline reference checks.
+Use [semantic Tailwind tokens](client/src/app/globals.css) and the [shared controls](client/src/components/ui) for new screens. See the [Bangladesh data notes](server/data/README.md) for provenance and lookups. Run `node --test server/tests/master-data.test.mjs` from the root for the offline reference checks.
+
+## Master data
+
+After configuring Atlas, run `npm run seed:master-data --workspace=server` once per environment. The seed validates 8 blood groups, 64 districts and 495 upazilas before writing. Repeat after reviewing a snapshot update. It skips unchanged data, preserves disabled records and never deletes records or changes profiles. Do not run it on every server start. See [seed provenance](server/data/README.md) and [indexes](docs/database-design.md).
+
+The public [master data API](http://localhost:4000/api/master-data) supplies the homepage, registration, profile and design preview. The homepage blood group control filters the six featured results. Existing users retain blood labels and string location codes. Registration and profile updates accept either the canonical label or active blood-group code, then store the canonical label, so no account migration is needed.
+
+With Express running against the same seeded development database, run `node --env-file=server/.env --test server/tests/master-data.live.mjs`. It compares all API rows and district filters with the snapshot and attempts duplicate inserts inside transactions that always abort. Use a development database supporting transactions.
 
 ## Implementation plan
 
@@ -22,6 +30,7 @@ Run these commands from the repository root.
 npm ci
 cp -n server/.env.example server/.env
 # Set MONGODB_URI and BETTER_AUTH_SECRET as described below.
+npm run seed:master-data --workspace=server
 npm run dev
 ```
 
@@ -79,15 +88,15 @@ After configuring Atlas and Better Auth, run `npm run dev` and visit `/register`
 
 For a failed upload, match the browser’s X-Request-ID with the server log. P08 traced the old generic 502 to a connection timeout before an HTTP response from ImgBB. A 504 with `AVATAR_CONNECT_TIMEOUT` means the API runtime could not connect. Check DNS and outbound TCP 443 to api.imgbb.com from the Express host, then verify TLS and retry with a disposable image. A 503 with `AVATAR_NOT_CONFIGURED` means the server key is missing. Do not put credentials in troubleshooting commands.
 
-Registration signs the donor in and redirects to `/`. Visit [Log in](http://localhost:3000/login) or [Dashboard](http://localhost:3000/dashboard). Signed-in users visiting login or registration go to their dashboard. Package the monorepo's `client/src/data/blood-groups.json` and `client/src/data/upazilas.json` alongside the server at their existing paths for runtime validation.
+Registration signs the donor in and redirects to `/`. Visit [Log in](http://localhost:3000/login) or [Dashboard](http://localhost:3000/dashboard). Signed-in users visiting login or registration go to their dashboard.
 
-Run `node --test client/tests/*.test.mjs server/tests/*.test.mjs` for offline checks. For the browser test, install Chromium once with `npx playwright install chromium`, start the frontend on port 3000, then run `node --test client/tests/registration.browser.mjs`. The browser test intercepts signup and upload requests. For live checks use a dedicated test identity and nonpersonal image in an isolated environment.
+Run `node --test client/tests/*.test.mjs server/tests/*.test.mjs` for offline checks. For the browser test, install Chromium once with `npx playwright install chromium`, start both apps with seeded master data, then run `node --test client/tests/registration.browser.mjs`. The browser test intercepts signup and upload requests. For live checks use a dedicated test identity and nonpersonal image in an isolated environment.
 
 ### Dashboard access and tests
 
 The login form supports a browser-session cookie or persistent sign-in via Remember me. Active donors, volunteers and admins share the dashboard shell. Open [Profile](http://localhost:3000/dashboard/profile) to edit your name, photo, blood group and location. Email, role and status are read-only. Replacing a photo does not delete the old public image. The password reset label is disabled and overview sections are upcoming. Use Log out in the sidebar to end the session across dashboard tabs.
 
-Run `node --test client/tests/*.browser.mjs` with Next running on port 3000 and Playwright Chromium installed. Requests for form submission are intercepted. For a live check, run both apps against the same development Atlas database, then run `node --env-file=server/.env --test server/tests/session.live.mjs` from the root. This creates a unique temporary donor, tests login, reload, logout, expiry and revocation and removes its records. Never target production. Space repeated runs to respect the authentication rate limits.
+Run `node --test client/tests/*.browser.mjs` with both apps running on ports 3000 and 4000, master data seeded and Playwright Chromium installed. Requests for form submission are intercepted. For a live check, run both apps against the same development Atlas database, then run `node --env-file=server/.env --test server/tests/session.live.mjs` from the root. This creates a unique temporary donor, tests login, reload, logout, expiry and revocation and removes its records. Never target production. Space repeated runs to respect the authentication rate limits.
 
 Run `node --env-file=server/.env --test client/tests/profile.live.mjs` with the same development setup to exercise profile editing in Chromium. It changes only a temporary account across all three roles and cleans up its records. It uses the real upload router with a simulated ImgBB response and intercepts one failed save to check retry behavior.
 

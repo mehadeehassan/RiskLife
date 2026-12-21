@@ -1,39 +1,48 @@
 import Image from "next/image";
 import Link from "next/link";
-import {
-  ArrowRight,
-  ClipboardCheck,
-  Droplet,
-  HeartHandshake,
-  MapPin,
-  Search,
-  UserRoundPlus,
-} from "lucide-react";
+import { ArrowDown, ArrowUpRight, Heart, MapPin } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Container } from "@/components/container";
 import { Navigation } from "@/components/home/navigation";
 import { Featured } from "@/components/home/featured";
 import { buttonVariants } from "@/components/ui/button";
-import { bloodGroups } from "@/lib/blood-groups";
 import { getIdentity } from "@/lib/server-session";
 
 const steps = [
-  {
-    icon: UserRoundPlus,
-    title: "Create a donor profile",
-    text: "Add your blood group, district and upazila so your details are ready when someone needs help.",
-  },
-  {
-    icon: Search,
-    title: "Check local requests",
-    text: "Compare the requested blood group, hospital and date with your location and availability.",
-  },
-  {
-    icon: ClipboardCheck,
-    title: "Confirm with the hospital",
-    text: "Contact the hospital before travelling. Ask the blood bank about screening and what to bring.",
-  },
+  ["Join the community", "Create your donor profile with your blood group, district and upazila."],
+  [
+    "Find a local request",
+    "Look for a matching blood group, then check the hospital and the time you’re needed.",
+  ],
+  [
+    "Talk to the blood bank",
+    "Call the hospital before you travel. Ask about screening, eligibility and what to bring.",
+  ],
 ];
+
+function Seal() {
+  return (
+    <div
+      aria-hidden
+      className="absolute bottom-[8%] -left-[7%] grid aspect-square w-[25%] -rotate-12 place-items-center rounded-full border-4 border-background bg-primary text-white"
+    >
+      <svg
+        viewBox="0 0 120 120"
+        className="absolute inset-0 size-full fill-current text-[11px] font-bold tracking-[2.1px]"
+      >
+        <defs>
+          <path id="seal" d="M60 60m-44 0a44 44 0 1 1 88 0a44 44 0 1 1 -88 0" />
+        </defs>
+        <text>
+          <textPath href="#seal" textLength="274">
+            GIVE BLOOD • GIVE HOPE • RISKLIFE •{" "}
+          </textPath>
+        </text>
+      </svg>
+      <Heart className="size-2/5 fill-current" strokeWidth={1} />
+    </div>
+  );
+}
 
 export default async function Home({ searchParams }: PageProps<"/">) {
   if (process.env.NODE_ENV === "development" && (await searchParams).preview === "design") {
@@ -41,108 +50,117 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     return <DesignPreview />;
   }
   const member = (await getIdentity()).state === "active";
+  const destination = member ? "/dashboard" : "/register";
   return (
     <>
       <Navigation member={member} />
       <main>
-        <Container className="grid items-center gap-7 py-12 md:grid-cols-[1.15fr_1fr] md:py-16 lg:py-20">
+        <Container className="grid items-center gap-10 py-10 md:grid-cols-[1.05fr_1fr] md:py-14 lg:gap-16 lg:py-16">
           <div>
-            <p className="flex items-center gap-2 text-sm font-semibold text-primary">
-              <MapPin size={17} />
-              Blood donation in Bangladesh
+            <p className="eyebrow flex items-center gap-2">
+              <MapPin size={16} />
+              Bangladesh donor network
             </p>
-            <h1 className="mt-5 text-6xl leading-[1.02] font-bold tracking-[-0.035em] lg:text-8xl">
+            <h1 className="display mt-6 text-[clamp(3.1rem,7vw,6.6rem)] leading-[.98]">
               Give blood.
               <br />
-              <span className="text-primary">Give life.</span>
+              <em className="text-primary">Give hope.</em>
             </h1>
-            <p className="mt-6 max-w-md text-lg leading-relaxed text-muted-foreground">
-              Someone nearby may need your blood group. Find a request in your community or join
-              RiskLife as a donor.
+            <p className="mt-6 max-w-md text-base leading-relaxed text-muted-foreground lg:text-lg">
+              Behind every blood request is a family waiting for good news. Find someone near you
+              who needs a donor.
             </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row md:flex-col lg:flex-row">
-              <a className={buttonVariants({ size: "lg" })} href="#requests">
-                Find Donation Requests <ArrowRight />
-              </a>
-              <Link
-                className={buttonVariants({ variant: "outline", size: "lg" })}
-                href={member ? "/dashboard/profile" : "/register"}
-              >
-                {member ? "My profile" : "Become a Donor"}
+            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+              <Link className={buttonVariants({ size: "lg" })} href={destination}>
+                {member ? "My dashboard" : "Become a donor"}
+                <ArrowUpRight />
               </Link>
+              <a
+                href="#requests"
+                className="flex min-h-11 items-center gap-2 text-sm font-semibold underline decoration-primary/40 underline-offset-8 hover:text-primary"
+              >
+                Find donation requests
+                <ArrowDown size={16} />
+              </a>
             </div>
           </div>
-          <Image
-            src="/donor.svg"
-            width={460}
-            height={365}
-            alt="A hand holding a blood drop with a heart inside"
-            preload
-            className="mx-auto w-full max-w-xs md:max-w-lg"
-          />
+          <div className="relative mx-auto w-[90%] max-w-[31rem] md:w-full">
+            <Image
+              src="/community.webp"
+              width={1200}
+              height={1200}
+              sizes="(min-width: 1100px) 496px, (min-width: 768px) 44vw, 90vw"
+              alt="Illustration of a smiling donor after giving blood"
+              preload
+              className="aspect-square w-full rounded-[48%_48%_2rem_2rem] object-cover"
+            />
+            <Seal />
+          </div>
         </Container>
-
-        <section className="border-y bg-card" aria-labelledby="groups">
-          <Container className="grid items-center gap-6 py-9 lg:grid-cols-[auto_1fr] lg:gap-12">
+        <Featured />
+        <section id="about" className="border-t bg-card py-16 lg:py-24">
+          <Container className="grid items-start gap-8 md:grid-cols-[.85fr_1fr]">
             <div>
-              <h2 id="groups" className="text-2xl font-bold tracking-tight">
-                Blood groups
+              <p className="eyebrow">How RiskLife works</p>
+              <h2 className="display mt-5 max-w-md text-5xl lg:text-6xl">
+                From a request
+                <br />
+                to a <em className="text-primary">helping hand.</em>
               </h2>
-              <p className="mt-1 text-sm text-muted-foreground">Every group matters.</p>
             </div>
-            <ul className="grid grid-cols-4 gap-3 sm:grid-cols-8">
-              {bloodGroups.map((group) => (
-                <li
-                  key={group}
-                  className="flex flex-col items-center gap-2 rounded-xl border border-primary/15 bg-background py-4 text-xl font-bold"
+            <div>
+              {steps.map(([title, copy], i) => (
+                <article
+                  key={title}
+                  className="flex gap-5 border-b py-6 first:pt-0 last:border-0 last:pb-0"
                 >
-                  <Droplet className="size-5 fill-primary text-primary" aria-hidden />
-                  {group}
-                </li>
-              ))}
-            </ul>
-          </Container>
-        </section>
-
-        <Container>
-          <section id="requests" className="py-16 lg:py-20">
-            <h2 className="mb-7 text-3xl font-bold tracking-tight sm:text-4xl">
-              Featured donation requests
-            </h2>
-            <Featured />
-          </section>
-          <section id="about" className="border-t py-16">
-            <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">How RiskLife works</h2>
-            <div className="mt-9 grid gap-8 md:grid-cols-3">
-              {steps.map(({ icon: Icon, title, text }) => (
-                <article key={title}>
-                  <Icon className="mb-5 size-8 text-primary" />
-                  <h3 className="text-xl font-semibold">{title}</h3>
-                  <p className="mt-2 leading-relaxed text-muted-foreground">{text}</p>
+                  <span className="font-display text-3xl italic text-primary">0{i + 1}</span>
+                  <div>
+                    <h3 className="text-xl font-semibold">{title}</h3>
+                    <p className="mt-2 leading-relaxed text-muted-foreground">{copy}</p>
+                  </div>
                 </article>
               ))}
             </div>
-          </section>
-          <section className="mb-16 flex flex-wrap items-center justify-between gap-7 rounded-2xl bg-primary p-6 text-primary-foreground sm:p-12">
-            <div className="max-w-xl">
-              <HeartHandshake className="mb-4 size-9" />
-              <h2 className="text-3xl font-bold tracking-tight">Why donate blood?</h2>
-              <p className="mt-3 leading-relaxed">
-                For a family arranging a transfusion, finding a willing donor nearby can make a
-                difficult day easier. Keep your details current and let the blood bank decide if you
-                can donate safely.
-              </p>
-            </div>
-            <Link
-              className={buttonVariants({ variant: "outline", size: "lg" })}
-              href={member ? "/dashboard" : "/register"}
+          </Container>
+        </section>
+        <Container className="py-14 lg:py-20">
+          <section className="relative isolate overflow-hidden rounded-3xl bg-wine px-6 py-12 text-white sm:p-14">
+            <svg
+              aria-hidden
+              viewBox="0 0 400 360"
+              className="absolute inset-y-0 right-0 -z-10 h-full text-blush/20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
             >
-              {member ? "Go to dashboard" : "Register as a donor"} <ArrowRight />
+              {Array.from({ length: 15 }, (_, i) => (
+                <path
+                  key={i}
+                  transform={`translate(${i * 9} ${i * 3})`}
+                  d="M30 390C-80 230 354 194 211 74C130 22 92 136 185 195S425 123 420 -10"
+                />
+              ))}
+            </svg>
+            <p className="eyebrow text-blush">Why donate blood?</p>
+            <h2 className="display mt-4 text-4xl sm:text-6xl">
+              Be there for <em>someone.</em>
+            </h2>
+            <p className="mt-4 max-w-md leading-relaxed">
+              A willing donor can ease a family’s search when time matters. Make it easier for
+              people in your community to find you.
+            </p>
+            <Link
+              className={buttonVariants({ variant: "outline", size: "lg" }) + " mt-7"}
+              href={destination}
+            >
+              {member ? "Go to dashboard" : "Register as a donor"}
+              <ArrowUpRight />
             </Link>
           </section>
         </Container>
       </main>
-      <footer className="border-t bg-card">
+      <footer className="border-t">
         <Container className="flex flex-wrap items-center justify-between gap-6 py-9">
           <Brand />
           <nav aria-label="Footer" className="flex flex-wrap gap-5 text-sm font-semibold">

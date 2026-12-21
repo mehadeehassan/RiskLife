@@ -1,4 +1,6 @@
-import { validName, validGroup, validArea } from "../modules/users/validation.ts";
+import type { Db } from "mongodb";
+import { validGroup, validArea } from "../modules/master-data/master-data.ts";
+import { validName } from "../modules/users/validation.ts";
 import type { RequestHandler } from "express";
 import { proofCookie, proofPath, verifiedAvatar } from "../modules/uploads/avatar.ts";
 import type { AuthSettings } from "../config/env.ts";
@@ -7,6 +9,7 @@ import type { createAuth } from "./auth.ts";
 const fields = ["name", "email", "password", "bloodGroup", "districtId", "upazilaId", "image"];
 
 export function registration(
+  db: Db,
   settings: AuthSettings,
   origin: string,
   signUp: ReturnType<typeof createAuth>["api"]["signUpEmail"],
@@ -33,11 +36,14 @@ export function registration(
       !password.trim()
     )
       return invalid("Use a password of 8 to 128 characters.");
-    if (!validGroup(bloodGroup)) return invalid("Select a valid blood group.");
+    const canonicalBloodGroup =
+      typeof bloodGroup === "string" ? await validGroup(db, bloodGroup) : null;
+    if (!canonicalBloodGroup)
+      return invalid("Select a valid blood group.");
     if (
       typeof districtId !== "string" ||
       typeof upazilaId !== "string" ||
-      !validArea(districtId, upazilaId)
+      !(await validArea(db, districtId, upazilaId))
     )
       return invalid("Select an upazila in your district.");
     if (
@@ -50,7 +56,7 @@ export function registration(
         name: name.trim(),
         email: email.trim().toLowerCase(),
         password,
-        bloodGroup,
+        bloodGroup: canonicalBloodGroup,
         districtId,
         upazilaId,
         image,

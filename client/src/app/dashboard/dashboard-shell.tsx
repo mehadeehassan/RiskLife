@@ -69,20 +69,23 @@ export function DashboardShell({ user, children }: { user: Actor; children: Reac
   }, [user.id, user.role, user.name, user.image, router]);
 
   const sidebar = (
-    <div className="flex min-h-dvh flex-col gap-8 bg-card p-5">
+    <div className="flex min-h-dvh flex-col gap-8 bg-wine p-5 text-white [&_a:focus-visible]:outline-blush [&_button:focus-visible]:outline-blush">
       <div className="flex min-h-10 items-center justify-between">
-        <Brand />
+        <div className="[&_span]:text-white">
+          <Brand />
+        </div>
         <Button
           size="sm"
           variant="ghost"
           aria-label="Close navigation"
-          className="lg:hidden"
+          className="text-white hover:bg-white/15 lg:hidden"
           onClick={() => drawer.current?.close()}
         >
           <X />
         </Button>
       </div>
-      <nav aria-label="Dashboard">
+      <nav aria-label="Dashboard" className="space-y-2">
+        <p className="eyebrow mb-4 px-4 text-blush">My account</p>
         {navigation
           .filter((item) => item.roles.includes(user.role))
           .map((item) => (
@@ -91,19 +94,19 @@ export function DashboardShell({ user, children }: { user: Actor; children: Reac
               href={item.href}
               aria-current={item.href === path ? "page" : undefined}
               onClick={() => drawer.current?.close()}
-              className="flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-semibold hover:bg-muted aria-[current=page]:bg-primary/7 aria-[current=page]:text-primary"
+              className="flex items-center gap-3 rounded-full px-4 py-3 text-sm font-semibold transition-colors hover:bg-white/10 aria-[current=page]:bg-blush aria-[current=page]:text-wine"
             >
               <item.icon size={18} />
               {item.title}
             </Link>
           ))}
       </nav>
-      <div className="mt-auto space-y-5 border-t pt-5">
+      <div className="mt-auto space-y-5 border-t border-white/20 pt-5 [&_[role=alert]]:text-blush">
         <div className="flex items-center gap-3">
-          <Avatar user={user} />
+          <Avatar user={user} className="bg-blush text-wine" />
           <div className="min-w-0 break-words">
             <p className="font-semibold">{user.name}</p>
-            <p className="text-sm text-muted-foreground">{user.email}</p>
+            <p className="text-sm text-blush">{user.email}</p>
           </div>
         </div>
         <Logout />
@@ -113,7 +116,7 @@ export function DashboardShell({ user, children }: { user: Actor; children: Reac
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
-      <aside className="hidden border-r bg-card lg:block">
+      <aside className="hidden bg-wine lg:block">
         <div className="sticky top-0">{sidebar}</div>
       </aside>
       <dialog
@@ -124,7 +127,7 @@ export function DashboardShell({ user, children }: { user: Actor; children: Reac
         {sidebar}
       </dialog>
       <div className="min-w-0">
-        <header className="flex min-h-20 items-center gap-3 border-b bg-card px-4 sm:px-8">
+        <header className="flex min-h-20 items-center gap-3 border-b bg-background px-4 sm:px-8">
           <Button
             variant="outline"
             size="sm"
@@ -135,10 +138,10 @@ export function DashboardShell({ user, children }: { user: Actor; children: Reac
           >
             <Menu />
           </Button>
-          <h1 className="font-semibold sm:text-lg">
+          <h1 className="display text-2xl sm:text-4xl">
             {navigation.find((item) => item.href === path)?.title ?? "Dashboard"}
           </h1>
-          <Badge className="ml-auto capitalize">{user.role}</Badge>
+          <Badge className="ml-auto bg-blush/70 text-wine capitalize">{user.role}</Badge>
         </header>
         <main className="mx-auto max-w-6xl p-4 sm:p-8 xl:p-12">{children}</main>
       </div>

@@ -1,11 +1,13 @@
 "use client";
 
+import { Container } from "@/components/container";
+import { useMasterData, type Choices } from "@/lib/master-data";
+
 import { useEffect, useState } from "react";
 import { CalendarDays, HeartPulse, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { apiBase } from "@/lib/identity";
-import { getDistricts, getUpazilasByDistrict } from "@/lib/locations";
 
 type RequestSummary = {
   bloodGroup: string;
@@ -23,6 +25,58 @@ const schedule = new Intl.DateTimeFormat("en-GB", {
 });
 
 export function Featured() {
+  const { data, notice } = useMasterData();
+  const [filter, setFilter] = useState("");
+  return (
+    <>
+      <section id="groups" className="bg-wine py-8 text-white">
+        <Container className="grid items-center gap-6 lg:min-h-20 lg:grid-cols-[auto_1fr] lg:gap-12">
+          <div>
+            <h2 className="display text-3xl sm:text-4xl">Every type matters.</h2>
+            <p className="mt-2 text-sm text-blush">Select a blood group to filter requests.</p>
+          </div>
+          {data ? (
+            <ul className="grid grid-cols-4 gap-3 sm:grid-cols-8">
+              {data.bloodGroups.map(({ code, label }) => (
+                <li key={code} className="flex justify-center">
+                  <button
+                    type="button"
+                    aria-pressed={filter === label}
+                    aria-controls="requests"
+                    onClick={() => setFilter(filter === label ? "" : label)}
+                    className="grid aspect-square w-full max-w-20 cursor-pointer place-items-center rounded-full border border-blush/50 font-display text-2xl transition-colors hover:border-white hover:bg-white/10 focus-visible:outline-white aria-pressed:bg-blush aria-pressed:text-wine lg:text-3xl"
+                  >
+                    {label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            notice
+          )}
+        </Container>
+      </section>
+      <Container>
+        <section id="requests" className="py-14 lg:py-20">
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="eyebrow">Community board</p>
+              <h2 className="display mt-3 text-4xl sm:text-5xl">Featured donation requests</h2>
+            </div>
+            {filter && (
+              <Button variant="outline" onClick={() => setFilter("")}>
+                Clear {filter} filter
+              </Button>
+            )}
+          </div>
+          <Feed data={data} filter={filter} />
+        </section>
+      </Container>
+    </>
+  );
+}
+
+function Feed({ data, filter }: { data?: Choices | null; filter: string }) {
   const [items, setItems] = useState<RequestSummary[] | null>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -62,29 +116,43 @@ export function Featured() {
         </Button>
       </Card>
     );
-  if (!items.length)
+  const visible = items.filter((item) => !filter || item.bloodGroup === filter);
+  if (!visible.length)
     return (
       <Card
         role="status"
-        className="flex flex-col items-center gap-2 rounded-2xl py-10 text-center sm:py-12"
+        className="flex flex-col items-center gap-4 border-dashed bg-card py-10 text-center sm:flex-row sm:gap-6 sm:p-10 sm:text-left"
       >
-        <HeartPulse className="mb-2 size-9 text-primary" />
-        <h3 className="text-lg font-semibold">No pending requests right now</h3>
-        <p className="text-muted-foreground">
-          New public requests will appear here when they’re posted.
-        </p>
+        <span className="grid size-16 shrink-0 place-items-center rounded-full bg-blush/60 text-primary">
+          <HeartPulse size={30} />
+        </span>
+        <div>
+          <h3 className="text-lg font-semibold">
+            {filter ? `No featured ${filter} requests` : "No pending requests right now"}
+          </h3>
+          <p className="text-muted-foreground">
+            {filter
+              ? "Clear the filter to see other blood groups."
+              : "New public requests will appear here when they’re posted."}
+          </p>
+        </div>
       </Card>
     );
 
+  if (data === null)
+    return <p role="status">Retry loading locations above to see these requests.</p>;
+  if (!data) return <p role="status">Waiting for location data…</p>;
   return (
     <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-      {items.map(
+      {visible.map(
         ({ bloodGroup, districtId, upazilaId, neededAt, hospital, description }, index) => {
-          const district = getDistricts().find((d) => d.id === districtId);
-          const area = getUpazilasByDistrict(districtId).find((u) => u.id === upazilaId);
+          const district = data.districts.find((d) => d.code === districtId);
+          const area = data.upazilas.find(
+            (u) => u.districtId === districtId && u.code === upazilaId,
+          );
           return (
-            <Card key={index} className="space-y-4 break-words">
-              <h3 className="text-3xl font-bold text-primary">{bloodGroup}</h3>
+            <Card key={index} className="space-y-4 border-t-4 border-t-primary break-words">
+              <h3 className="font-display text-5xl text-primary">{bloodGroup}</h3>
               <p className="flex items-center gap-2 font-semibold">
                 <MapPin size={18} />
                 {area?.name}, {district?.name}
