@@ -92,6 +92,10 @@ Registration signs the donor in and redirects to `/`. Visit [Log in](http://loca
 
 Run `node --test client/tests/*.test.mjs server/tests/*.test.mjs` for offline checks. For the browser test, install Chromium once with `npx playwright install chromium`, start both apps with seeded master data, then run `node --test client/tests/registration.browser.mjs`. The browser test intercepts signup and upload requests. For live checks use a dedicated test identity and nonpersonal image in an isolated environment.
 
+### Notifications
+
+A single responsive, screen-reader-accessible toast region is mounted by the root layout. Client operations can use `toast.success`, `toast.error`, `toast.warning`, `toast.info` or `toast.loading` from `client/src/lib/toast-store.ts`; pass a stable `id` to update or deduplicate notices for one operation. Loading notices remain until updated or dismissed. Local field validation and background-fetch states stay inline, and payment notifications are not present until verified payment flows are implemented.
+
 ### Dashboard access and tests
 
 The login form supports a browser-session cookie or persistent sign-in via Remember me. Active donors, volunteers and admins share the dashboard shell. Open [Profile](http://localhost:3000/dashboard/profile) to edit your name, photo, blood group and location. Email, role and status are read-only. Replacing a photo does not delete the old public image. Password reset is unavailable. Use Log out in the sidebar to end the session across dashboard tabs.

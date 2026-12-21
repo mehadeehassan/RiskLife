@@ -4,7 +4,7 @@ import { useMasterData, isValidLocation, type Choices } from "@/lib/master-data"
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
-import { Camera, Check, CircleCheck, Droplet, MapPin, MapPinned, Pencil, Phone } from "lucide-react";
+import { Camera, CircleCheck, Droplet, MapPin, MapPinned, Pencil, Phone } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { DonorFields } from "@/components/donor-fields";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/fields";
 import { authClient } from "@/lib/auth-client";
+import { toast } from "@/lib/toast-store";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import type { Actor } from "@/lib/identity";
 import { useAvatar } from "@/lib/use-avatar";
@@ -56,7 +57,6 @@ export function Profile({ user }: { user: Actor }) {
   const { data: choices, notice } = useMasterData();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [working, setWorking] = useState("");
   const [refreshing, startTransition] = useTransition();
@@ -73,7 +73,8 @@ export function Profile({ user }: { user: Actor }) {
       window.location.replace("/login?next=%2Fdashboard%2Fprofile&reason=expired");
       return;
     }
-    setError(message || "Could not save your profile. Please try again.");
+    const text = message || "Could not save your profile. Please try again.";
+    toast.error(text, { id: "profile-save" });
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -103,9 +104,13 @@ export function Profile({ user }: { user: Actor }) {
       const session = await authClient.token();
       const token = session.data?.token;
       if (!token) return fail(session.error?.status);
-      if (photo) setWorking("Uploading photo…");
+      if (photo) {
+        setWorking("Uploading photo…");
+        toast.loading("Uploading your profile photo…", { id: "profile-save" });
+      }
       const result = await upload(token);
       if (result.error) return fail(result.status, result.error);
+      if (photo) toast.loading("Saving your profile…", { id: "profile-save" });
       setWorking("Saving…");
       const response = await fetch("/api/users/me", {
         method: "PATCH",
@@ -131,11 +136,12 @@ export function Profile({ user }: { user: Actor }) {
       if (!response.ok) return fail(response.status);
       startTransition(() => {
         closeEditor();
-        setSaved(true);
+        toast.success("Profile saved.", { id: "profile-save" });
         router.refresh();
       });
     } catch {
-      setError("Could not reach RiskLife. Check your connection and try again.");
+      const message = "Could not reach RiskLife. Check your connection and try again.";
+      toast.error(message, { id: "profile-save" });
     } finally {
       setWorking("");
     }
@@ -168,7 +174,6 @@ export function Profile({ user }: { user: Actor }) {
               variant="outline"
               disabled={!choices}
               onClick={() => {
-                setSaved(false);
                 setEditing(true);
               }}
             >
@@ -190,15 +195,6 @@ export function Profile({ user }: { user: Actor }) {
             </Badge>
           </div>
         </div>
-        {saved && (
-          <p
-            role="status"
-            className="mt-5 flex items-center gap-2 text-sm font-semibold text-success"
-          >
-            <Check size={18} />
-            Profile saved.
-          </p>
-        )}
         <h3 className="display mt-7 mb-5 text-3xl">
           {editing ? "Edit profile" : "Blood group and location"}
         </h3>

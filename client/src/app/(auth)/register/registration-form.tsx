@@ -13,6 +13,7 @@ import { DonorFields } from "@/components/donor-fields";
 import { useAvatar } from "@/lib/use-avatar";
 import { Input } from "@/components/ui/fields";
 import { authClient } from "@/lib/auth-client";
+import { toast } from "@/lib/toast-store";
 
 const label =
   "grid min-w-0 gap-1.5 text-sm font-semibold [&_input]:font-normal [&_select]:font-normal";
@@ -28,6 +29,7 @@ export function RegistrationForm() {
 
   useEffect(() => {
     if (state !== "success") return;
+    toast.success("Your donor account is ready.", { id: "registration-submit" });
     const timer = setTimeout(() => router.replace("/"), 2200);
     return () => clearTimeout(timer);
   }, [state, router]);
@@ -43,10 +45,15 @@ export function RegistrationForm() {
     const districtId = value("districtId"),
       upazilaId = value("upazilaId"),
       bloodGroup = value("bloodGroup");
-    const fail = (text: string, field?: string) => {
-      setError(text);
+    const fail = (text: string, field?: string, notify = false) => {
+      if (notify) {
+        setError("");
+        toast.error(text, { id: "registration-submit" });
+      } else {
+        setError(text);
+      }
       const target = field ? form.querySelector<HTMLElement>(`[name="${field}"]`) : message.current;
-      requestAnimationFrame(() => target?.focus());
+      if (!notify) requestAnimationFrame(() => target?.focus());
     };
     if (!name) return fail("Enter your full name.", "name");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
@@ -62,10 +69,14 @@ export function RegistrationForm() {
     setError("");
     busy.current = true;
     try {
-      if (photo) setState("uploading");
+      if (photo) {
+        setState("uploading");
+        toast.loading("Uploading your photo…", { id: "registration-submit" });
+      }
       const result = await upload();
-      if (result.error) return fail(result.error);
+      if (result.error) return fail(result.error, undefined, true);
       setState("creating");
+      if (photo) toast.loading("Creating your account…", { id: "registration-submit" });
       const { error } = await authClient.signUp.email({
         name,
         email,
@@ -77,17 +88,18 @@ export function RegistrationForm() {
       });
       if (error) {
         if (error.status === 422)
-          return fail("An account already uses this email. Try logging in.");
-        if (error.status === 429) return fail("Too many attempts. Please wait a minute.");
+          return fail("An account already uses this email. Try logging in.", undefined, true);
+        if (error.status === 429)
+          return fail("Too many attempts. Please wait a minute.", undefined, true);
         if (error.status === 400) {
           invalidate();
-          return fail("Check your details and try again.");
+          return fail("Check your details and try again.", undefined, true);
         }
-        return fail("We couldn't create your account. Please try again.");
+        return fail("We couldn't create your account. Please try again.", undefined, true);
       }
       setState("success");
     } catch {
-      fail("We couldn't reach RiskLife. Check your connection and try again.");
+      fail("We couldn't reach RiskLife. Check your connection and try again.", undefined, true);
     } finally {
       setState((current) => (current === "success" ? current : "idle"));
       busy.current = false;

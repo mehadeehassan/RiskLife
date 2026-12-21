@@ -13,6 +13,7 @@ import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import { bangladeshLocalDateTimeToIso } from "@/lib/bangladesh-time";
+import { toast } from "@/lib/toast-store";
 
 export function CreateDonationRequest() {
   const { data, notice } = useMasterData();
@@ -87,12 +88,14 @@ export function CreateDonationRequest() {
         const body = await response.json().catch(() => null);
         throw new Error(body?.fields?.contactNumber ?? body?.error ?? "Couldn’t create the request.");
       }
+      toast.success("Donation request created.", { id: "create-donation-request" });
       router.push("/dashboard/my-donation-requests");
       router.refresh();
     } catch (failure) {
-      setError(failure instanceof Error && failure.message !== "SIGN_IN_REQUIRED"
+      const message = failure instanceof Error && failure.message !== "SIGN_IN_REQUIRED"
         ? failure.message
-        : "Please log in again.");
+        : "Please log in again.";
+      toast.error(message, { id: "create-donation-request" });
     } finally {
       setWorking(false);
     }

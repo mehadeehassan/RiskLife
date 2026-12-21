@@ -38,6 +38,8 @@ Under `client/src/app`, route groups do not change URLs. Keep the root layout fo
 
 Put reusable primitives in `client/src/components/ui`, common forms, request rows and dialogs in `components`, domain-specific controls near their routes. Use `@/` imports. One typed fetch helper in `src/lib/api.ts` owns URL composition, bearer injection, aborts, no-store private reads and mapping safe error codes to fields. Prefer local form state, URL filters and page numbers, and one session provider. Invalidate affected lists and metrics after mutations. Never cache one account's results across logout.
 
+Mount one accessible `Toaster` in the root layout and use the shared `toast` API for event-driven success, error, warning, info and long-running loading feedback. Stable operation IDs replace duplicate notices and let loading notices resolve in place. Keep field validation inline, background reads in their existing loading/error states, and use a one-time session-scoped notice only when a successful authentication flow must perform a full-page navigation. Never announce payment success before server verification; funding flows remain unimplemented.
+
 Use labelled native constraints plus TypeScript field checks, repeat all checks in Express. Preserve valid values on failure, focus the first error and disable duplicate submission. Use MongoDB-backed master-data endpoints, not frontend location arrays. Filter area options by district and reset dependent selection on district/type change. Keep 64 districts and 495 upazilas distinct from the 12 city corporations; do not model metropolitan areas as fake upazilas. Accept only A+, A-, B+, B-, AB+, AB-, O+, O-. No third workspace.
 
 ## Authentication and reload

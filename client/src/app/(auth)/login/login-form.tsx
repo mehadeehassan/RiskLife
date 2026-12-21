@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import { PasswordField } from "@/components/password-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/fields";
 import { authClient } from "@/lib/auth-client";
 import { getCurrentUser } from "@/lib/api";
+import { toast } from "@/lib/toast-store";
 
 const unavailable = "We couldn’t verify your session. Check your connection and try again.";
 const blocked = "Access denied. This account is blocked. Contact an administrator for help.";
@@ -28,6 +29,13 @@ export function LoginForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    if (notice === "logout")
+      toast.success(notices.logout, { id: "logout-success" });
+    else if (notice === "expired")
+      toast.info(notices.expired, { id: "session-expired" });
+  }, [notice]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current) return;
@@ -47,20 +55,27 @@ export function LoginForm({
         rememberMe: fields.has("rememberMe"),
       });
       if (failure) {
-        if (failure.status === 403) return setError(blocked);
+        if (failure.status === 403) {
+          setError(blocked);
+          toast.error(blocked, { id: "login-attempt" });
+          return;
+        }
         if (failure.status === 429)
-          return setError("Too many attempts. Please wait before trying again.");
+          return notifyFailure("Too many attempts. Please wait before trying again.");
         if (failure.status === 401 || failure.status === 400)
-          return setError("Incorrect email or password.");
-        return setError(unavailable);
+          return notifyFailure("Incorrect email or password.");
+        return notifyFailure(unavailable);
       }
       const identity = await getCurrentUser();
-      if (identity.state !== "active")
-        return setError(identity.state === "blocked" ? blocked : unavailable);
+      if (identity.state !== "active") {
+        return notifyFailure(identity.state === "blocked" ? blocked : unavailable);
+      }
+      if (!toast.onNextPage("success", "Signed in successfully.", { id: "login-success" }))
+        toast.success("Signed in successfully.", { id: "login-success" });
       window.location.replace(destination);
       navigating = true;
     } catch {
-      setError(unavailable);
+      notifyFailure(unavailable);
     } finally {
       if (!navigating) {
         busy.current = false;
@@ -69,11 +84,15 @@ export function LoginForm({
     }
   }
 
+  function notifyFailure(message: string) {
+    toast.error(message, { id: "login-attempt" });
+  }
+
   return (
     <>
       <h2 className="display text-4xl sm:text-5xl">Welcome back</h2>
       <p className="mt-2 text-muted-foreground">Log in to your RiskLife dashboard.</p>
-      {notice && !pending && !error && (
+      {notice && !["logout", "expired"].includes(notice) && !pending && !error && (
         <p role="status" className="mt-5 rounded-md bg-muted p-3 text-sm">
           {notices[notice]}
           {notice === "unavailable" && (

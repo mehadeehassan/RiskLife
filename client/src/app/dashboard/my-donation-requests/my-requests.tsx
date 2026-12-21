@@ -14,6 +14,7 @@ import { authClient } from "@/lib/auth-client";
 import { useMasterData } from "@/lib/master-data";
 import type { DonationRequest } from "@/lib/donation-requests";
 import { cn } from "@/lib/utils";
+import { toast } from "@/lib/toast-store";
 
 const filters = [
   { label: "All", value: "" },
@@ -40,8 +41,6 @@ export function MyDonationRequests({ recent = false, onChange }: {
   const [total, setTotal] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [working, setWorking] = useState("");
-  const [actionError, setActionError] = useState("");
-  const [notice, setNotice] = useState("");
 
   function select(scope: boolean, filter: string, number = 1) {
     const params = new URLSearchParams();
@@ -49,8 +48,6 @@ export function MyDonationRequests({ recent = false, onChange }: {
     if (filter) params.set("status", filter);
     if (number > 1) params.set("page", String(number));
     window.history.replaceState(null, "", location.pathname + (params.size ? "?" + params : ""));
-    setNotice("");
-    setActionError("");
   }
 
   useEffect(() => {
@@ -96,8 +93,6 @@ export function MyDonationRequests({ recent = false, onChange }: {
     )
       return;
     setWorking(item.id);
-    setActionError("");
-    setNotice("");
     try {
       const session = await authClient.token();
       if (!session.data?.token) throw new Error("Please log in again.");
@@ -120,10 +115,16 @@ export function MyDonationRequests({ recent = false, onChange }: {
         );
       if (status && items?.length === 1 && page > 1) select(assigned, status, page - 1);
       else setAttempt((current) => current + 1);
-      setNotice(next === "done" ? "Donation completed." : "Request canceled. It remains in your history.");
+      toast.success(
+        next === "done" ? "Donation completed." : "Request canceled. It remains in your history.",
+        { id: `donation-request-${item.id}-status` },
+      );
       onChange?.();
     } catch (failure) {
-      setActionError(failure instanceof Error ? failure.message : "Couldn’t update the request.");
+      toast.error(
+        failure instanceof Error ? failure.message : "Couldn’t update the request.",
+        { id: `donation-request-${item.id}-status` },
+      );
     } finally {
       setWorking("");
     }
@@ -178,8 +179,6 @@ export function MyDonationRequests({ recent = false, onChange }: {
         </section>
       )}
       {masterDataNotice}
-      {actionError && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{actionError}</p>}
-      {notice && <p role="status" className="mt-4 text-sm font-medium text-success">{notice}</p>}
       <div id="request-list" className="mt-5 grid gap-4">
         {items === undefined && <RequestRowsSkeleton />}
         {items === null && (

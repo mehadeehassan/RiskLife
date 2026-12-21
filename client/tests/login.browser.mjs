@@ -10,6 +10,7 @@ test("guest redirect, login validation, service errors and safe return", async (
   page.setDefaultTimeout(7000);
   const origin = "http://localhost:3000";
   await page.goto(origin + "/dashboard?view=mine", { waitUntil: "networkidle" });
+  await page.getByRole("region", { name: "Notifications" }).waitFor({ state: "attached" });
   const url = new globalThis.URL(page.url());
   assert.equal(url.pathname, "/login");
   assert.equal(url.searchParams.get("next"), "/dashboard?view=mine");
@@ -64,7 +65,11 @@ test("guest redirect, login validation, service errors and safe return", async (
   ]) {
     code = status;
     await submit.click();
-    await page.getByRole("alert").filter({ hasText: message }).waitFor();
+    const errorToast = page
+      .locator('[data-toast-kind="error"]')
+      .filter({ hasText: message });
+    await errorToast.waitFor();
+    assert.equal(await page.locator('[data-toast-kind="error"]').count(), 1);
     assert(!(await page.content()).includes("private error"));
   }
   code = 200;
@@ -80,8 +85,24 @@ test("guest redirect, login validation, service errors and safe return", async (
       },
     }),
   );
-  // Observe navigation only. The real dashboard still requires a verified server session.
-  const target = page.waitForRequest(origin + "/dashboard?view=mine");
   await submit.click();
-  await target;
+  const success = page.locator('[data-toast-kind="success"]').filter({ hasText: "Signed in successfully" });
+  await success.waitFor();
+  await page.setViewportSize({ width: 320, height: 800 });
+  const bounds = await success.boundingBox();
+  assert(bounds);
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= 320);
+
+  await page.goto(origin + "/login?reason=logout");
+  const loggedOut = page
+    .locator('[data-toast-kind="success"]')
+    .filter({ hasText: "logged out successfully" });
+  await loggedOut.waitFor();
+  assert.equal(await loggedOut.locator('[role="status"]').count(), 1);
+  await page.goto(origin + "/login?reason=expired");
+  const expired = page
+    .locator('[data-toast-kind="info"]')
+    .filter({ hasText: "session ended" });
+  await expired.waitFor();
+  assert.equal(await expired.locator('[role="status"]').count(), 1);
 });

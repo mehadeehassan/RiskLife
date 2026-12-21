@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { NativeSelect } from "@/components/ui/fields";
 import { apiBase } from "@/lib/identity";
 import { useMasterData } from "@/lib/master-data";
+import { toast } from "@/lib/toast-store";
 
 type Donor = {
   name: string;
@@ -105,7 +106,12 @@ export function DonorSearch() {
         setState("results");
       }
     } catch {
-      if (!controller.signal.aborted) setState("error");
+      if (!controller.signal.aborted) {
+        setState("error");
+        toast.error("We couldn’t load donor results. Check your connection and try again.", {
+          id: "donor-directory-search",
+        });
+      }
     } finally {
       if (request.current === controller) request.current = null;
     }

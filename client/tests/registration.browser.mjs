@@ -14,6 +14,10 @@ test("registration validation, location reset, upload retry, duplicate preventio
   page.on("pageerror", (e) => errors.push(e.name));
   let attempts = 0,
     uploads = 0;
+  let releaseUpload;
+  const uploadPaused = new Promise((resolve) => {
+    releaseUpload = resolve;
+  });
   let release;
   const delay = new Promise((resolve) => {
     release = resolve;
@@ -21,7 +25,7 @@ test("registration validation, location reset, upload retry, duplicate preventio
   await page.route("**/api/uploads/avatar", (route) => {
     uploads++;
     return uploads === 1
-      ? route.fulfill({ status: 502, json: { error: "failed" } })
+      ? uploadPaused.then(() => route.fulfill({ status: 502, json: { error: "failed" } }))
       : route.fulfill({ status: 201, json: { url: "https://i.ibb.co/test/avatar.webp" } });
   });
   await page.route("**/api/auth/sign-up/email", async (route) => {
@@ -36,6 +40,7 @@ test("registration validation, location reset, upload retry, duplicate preventio
     return route.fulfill({ status: 201, json: { success: true } });
   });
   await page.goto("http://localhost:3000/register", { waitUntil: "domcontentloaded" });
+  await page.getByRole("region", { name: "Notifications" }).waitFor({ state: "attached" });
   await page.locator('svg[data-visual="join"]').waitFor({ state: "visible" });
   assert(await page.getByText("One act of care can make a difference.").isVisible());
   await page.locator('select[name="districtId"]').waitFor();
@@ -83,20 +88,48 @@ test("registration validation, location reset, upload retry, duplicate preventio
   });
   await page.getByAltText("Selected photo").waitFor();
   await submit.click();
-  await alert.filter({ hasText: "Photo upload failed" }).waitFor();
+  const uploadToast = page
+    .locator('[data-toast-kind="loading"]')
+    .filter({ hasText: "Uploading your photo" });
+  await uploadToast.waitFor();
+  assert.equal(await uploadToast.locator('[role="status"]').count(), 1);
+  releaseUpload();
+  const uploadErrorToast = page
+    .locator('[data-toast-kind="error"]')
+    .filter({ hasText: "Photo upload failed" });
+  await uploadErrorToast.waitFor();
   assert.equal(attempts, 0);
+  await uploadErrorToast.getByRole("button", { name: "Dismiss error notification" }).click();
+  await uploadErrorToast.waitFor({ state: "detached" });
   const sent = page.waitForRequest("**/api/auth/sign-up/email");
   await submit.click();
   await sent;
   assert(await submit.isDisabled());
   await page.locator("form").evaluate((form) => form.requestSubmit());
   release();
-  await alert.filter({ hasText: "already uses" }).waitFor();
+  await page
+    .locator('[data-toast-kind="error"]')
+    .filter({ hasText: "already uses" })
+    .waitFor();
   assert.equal(attempts, 1);
   await field("email").fill("other@example.invalid");
   await submit.click();
   await page.getByText("Welcome to RiskLife!").waitFor();
+  await page.locator('[data-toast-kind="success"]').filter({ hasText: "donor account is ready" }).waitFor();
   await page.waitForURL("http://localhost:3000/");
+  const successToast = page.locator('[data-toast-kind="success"]');
+  await successToast.waitFor();
+  assert.equal(await page.locator('[role=region][aria-label=Notifications]').count(), 1);
+  assert.equal(await successToast.locator('[role="status"]').count(), 1);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const toastBounds = await successToast.boundingBox();
+  assert(toastBounds);
+  assert(toastBounds.x >= 0 && toastBounds.x + toastBounds.width <= 320);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(
+    await successToast.evaluate((element) => globalThis.getComputedStyle(element).animationName),
+    "none",
+  );
   assert.equal(uploads, 2);
   assert.equal(attempts, 2);
   assert.deepEqual(errors, []);

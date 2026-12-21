@@ -17,6 +17,7 @@ import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import { requestLocationLabel, formatDonationSchedule, type DonationRequest } from "@/lib/donation-requests";
 import { useMasterData } from "@/lib/master-data";
 import { cn } from "@/lib/utils";
+import { toast } from "@/lib/toast-store";
 
 export function DonationRequestDetail({ id }: { id: string }) {
   const { data: choices } = useMasterData();
@@ -29,7 +30,6 @@ export function DonationRequestDetail({ id }: { id: string }) {
     phoneNumber: string | null;
     token: string;
   } | null>(null);
-  const [notice, setNotice] = useState("");
   const [phoneRequired, setPhoneRequired] = useState(false);
   const [guest, setGuest] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -74,7 +74,6 @@ export function DonationRequestDetail({ id }: { id: string }) {
     if (working) return;
     setWorking(true);
     setError("");
-    setNotice("");
     setPhoneRequired(false);
     try {
       const { data, error: tokenError } = await authClient.token();
@@ -121,18 +120,36 @@ export function DonationRequestDetail({ id }: { id: string }) {
         redirect: "error",
         signal: AbortSignal.timeout(10000),
       });
-      if (response.status === 401) return setError("Session expired. Reopen the dialog or log in again.");
-      if (response.status === 403) return setError("You cannot claim this request.");
-      if (response.status === 422) {
-        setPhoneRequired(true);
+      if (response.status === 401) {
+        const message = "Session expired. Reopen the dialog or log in again.";
+        toast.error(message, { id: `donation-request-${id}-claim` });
         return;
       }
-      if (!response.ok && response.status !== 409) throw new Error();
-      setNotice(response.ok ? "Donation confirmed." : "This request changed or was already claimed.");
+      if (response.status === 403) {
+        const message = "You cannot claim this request.";
+        toast.error(message, { id: `donation-request-${id}-claim` });
+        return;
+      }
+      if (response.status === 422) {
+        setPhoneRequired(true);
+        toast.error("Add a valid mobile number to your profile before confirming.", {
+          id: `donation-request-${id}-claim`,
+        });
+        return;
+      }
+      if (response.status === 409) {
+        toast.warning("This request changed or was already claimed.", {
+          id: `donation-request-${id}-claim`,
+        });
+      } else {
+        if (!response.ok) throw new Error();
+        toast.success("Donation confirmed.", { id: `donation-request-${id}-claim` });
+      }
       setItem(undefined);
       setAttempt((current) => current + 1);
     } catch {
-      setError("Couldn’t verify confirmation. Refresh the request before trying again.");
+      const message = "Couldn’t verify confirmation. Refresh the request before trying again.";
+      toast.error(message, { id: `donation-request-${id}-claim` });
     } finally {
       setConfirming(null);
       setWorking(false);
@@ -141,7 +158,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
 
   if (item === undefined)
     return <DonationRequestDetailSkeleton header={<BackToHome contained />} />;
-  if (item === null) return <Card role="alert">{notice} {error}</Card>;
+  if (item === null) return <Card role="alert">{error}</Card>;
   const location = choices ? requestLocationLabel(item, choices) : "";
   const destination = [item.hospital, item.address, location].filter(Boolean).join(", ");
   const directionsUrl = destination
@@ -149,7 +166,6 @@ export function DonationRequestDetail({ id }: { id: string }) {
     : null;
   return (
     <div className="space-y-5">
-      {notice && <p role="status" className="font-semibold">{notice}</p>}
       <Card className="relative isolate overflow-hidden border-border/80 bg-gradient-to-br from-card via-card to-blush/30 shadow-card">
         <RequestAmbientGlow />
         <div className="relative">

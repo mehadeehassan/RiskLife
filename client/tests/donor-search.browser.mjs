@@ -130,7 +130,14 @@ test("public donor directory searches explicitly, filters dependent areas, retri
     pageSize: "10",
   });
   release();
-  await page.getByRole("alert").filter({ hasText: "couldn’t load donor results" }).waitFor();
+  await page
+    .locator('[data-slot="card"][role="alert"]')
+    .filter({ hasText: "couldn’t load donor results" })
+    .waitFor();
+  await page
+    .locator('[data-toast-kind="error"]')
+    .filter({ hasText: "couldn’t load donor results" })
+    .waitFor();
   assert.equal(await page.getByText("must not render").count(), 0);
 
   mode = "success";

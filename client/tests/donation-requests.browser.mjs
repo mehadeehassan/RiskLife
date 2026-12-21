@@ -287,7 +287,11 @@ test("a competing claim closes the dialog and refreshes stale access", async (t)
   assert.equal(await mobile.isEditable(), false);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByRole("button", { name: "Confirm Donation" }).click();
-  await page.getByText(/already claimed.*no longer available/).waitFor();
+  await page
+    .locator('[data-toast-kind="warning"]')
+    .filter({ hasText: "already claimed" })
+    .waitFor();
+  await page.getByRole("alert").filter({ hasText: "no longer available" }).waitFor();
   assert.equal(submissions, 1);
   assert.equal(await page.getByRole("dialog").count(), 0);
   assert.equal(await page.getByRole("button", { name: "I can donate" }).count(), 0);

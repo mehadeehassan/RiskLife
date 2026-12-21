@@ -19,6 +19,7 @@ import {
 } from "@/lib/donation-requests";
 import { useMasterData } from "@/lib/master-data";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
+import { toast } from "@/lib/toast-store";
 
 export function EditDonationRequest({ id }: { id: string }) {
   const { data: choices, notice } = useMasterData();
@@ -87,10 +88,12 @@ export function EditDonationRequest({ id }: { id: string }) {
         }),
       });
       if (!response.ok) throw new Error(response.status === 409 ? "The request changed. Refresh and try again." : "Couldn’t save the request.");
+      toast.success("Donation request updated.", { id: `donation-request-${id}-edit` });
       router.push("/dashboard/my-donation-requests");
       router.refresh();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Couldn’t save the request.");
+      const message = failure instanceof Error ? failure.message : "Couldn’t save the request.";
+      toast.error(message, { id: `donation-request-${id}-edit` });
     } finally {
       setWorking(false);
     }
@@ -127,10 +130,12 @@ export function EditDonationRequest({ id }: { id: string }) {
             ? "The request changed. Refresh and try again."
             : "Couldn’t cancel the request.",
         );
+      toast.success("Donation request canceled.", { id: `donation-request-${id}-cancel` });
       router.push("/dashboard/my-donation-requests");
       router.refresh();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Couldn’t cancel the request.");
+      const message = failure instanceof Error ? failure.message : "Couldn’t cancel the request.";
+      toast.error(message, { id: `donation-request-${id}-cancel` });
     } finally {
       setWorking(false);
     }

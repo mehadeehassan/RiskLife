@@ -12,6 +12,7 @@ import { useMasterData } from "@/lib/master-data";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import type { DonationRequest } from "@/lib/donation-requests";
+import { toast } from "@/lib/toast-store";
 
 const pageSize = 10;
 const filters = [
@@ -30,8 +31,6 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [working, setWorking] = useState("");
-  const [actionError, setActionError] = useState("");
-  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,8 +73,6 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
     )
       return;
     setWorking(item.id);
-    setActionError("");
-    setNotice("");
     try {
       const session = await authClient.token();
       if (!session.data?.token) throw new Error("Please log in again.");
@@ -95,10 +92,16 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
             ? "The request changed. Refresh the queue and try again."
             : "Couldn’t update the request.",
         );
-      setNotice(nextStatus === "canceled" ? "Request canceled." : "Request marked done.");
+      toast.success(
+        nextStatus === "canceled" ? "Request canceled." : "Request marked done.",
+        { id: `staff-request-${item.id}-status` },
+      );
       setAttempt((current) => current + 1);
     } catch (failure) {
-      setActionError(failure instanceof Error ? failure.message : "Couldn’t update the request.");
+      toast.error(
+        failure instanceof Error ? failure.message : "Couldn’t update the request.",
+        { id: `staff-request-${item.id}-status` },
+      );
     } finally {
       setWorking("");
     }
@@ -128,8 +131,6 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
                 onClick={() => {
                   setStatus(filter.value);
                   setPage(1);
-                  setActionError("");
-                  setNotice("");
                 }}
               >
                 {filter.label}
@@ -139,8 +140,6 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
         </div>
       </section>
       {masterDataNotice}
-      {actionError && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{actionError}</p>}
-      {notice && <p role="status" className="mt-4 text-sm font-medium text-success">{notice}</p>}
       <div className="mt-5 grid gap-4">
         {items === undefined && <RequestRowsSkeleton />}
         {items === null && (

@@ -26,6 +26,7 @@ import {
 } from "@/lib/admin-users";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
+import { toast } from "@/lib/toast-store";
 
 type UserPage = {
   items: ManagedUser[];
@@ -117,7 +118,6 @@ export function UserManagement({ adminId }: { adminId: string }) {
   const [pendingAction, setPendingAction] = useState<AccountAction>();
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [notice, setNotice] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -161,7 +161,6 @@ export function UserManagement({ adminId }: { adminId: string }) {
     setLoadError("");
     setFilter(value);
     setPage(1);
-    setNotice("");
   }
 
   function changeRole(user: ManagedUser, role: ManagedUser["role"]) {
@@ -199,10 +198,11 @@ export function UserManagement({ adminId }: { adminId: string }) {
             }
           : current,
       );
-      setNotice(
+      toast.success(
         pendingAction.kind === "role"
           ? `${updated.name} is now ${updated.role === "admin" ? "an admin" : `a ${updated.role}`}.`
           : `${updated.name}'s account is ${updated.status}.`,
+        { id: `user-management-${updated.id}` },
       );
       setPendingAction(undefined);
       setActionError("");
@@ -222,7 +222,9 @@ export function UserManagement({ adminId }: { adminId: string }) {
         }
       }
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "The action failed. Try again.");
+      const message = error instanceof Error ? error.message : "The action failed. Try again.";
+      setActionError(message);
+      toast.error(message, { id: `user-management-${pendingAction.user.id}` });
     } finally {
       setSubmitting(false);
     }
@@ -303,12 +305,6 @@ export function UserManagement({ adminId }: { adminId: string }) {
             {loading ? "Loading accounts…" : `${result?.total ?? 0} ${result?.total === 1 ? "account" : "accounts"}`}
           </p>
         </div>
-
-        {notice && (
-          <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-            {notice}
-          </p>
-        )}
 
         {view === "loading" && (
           <div role="status" aria-label="Loading users" className="space-y-3">
