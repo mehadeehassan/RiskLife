@@ -23,7 +23,7 @@ export default async function EditRequestPage({ params }: PageProps<"/dashboard/
       </Link>
       <p className="eyebrow mt-6">Pending request</p>
       <h2 className="display mt-3 text-4xl">Edit donation request</h2>
-      <EditDonationRequest id={(await params).id} />
+      <EditDonationRequest backHref={backHref} id={(await params).id} />
     </div>
   );
 }

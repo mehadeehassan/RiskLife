@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { RequestAmbientGlow } from "@/components/request-ambient-glow";
-import { Input, Textarea } from "@/components/ui/fields";
+import { Input, NativeSelect, Textarea } from "@/components/ui/fields";
 import {
   RequestLocationFields,
   type RequestLocationValue,
@@ -19,9 +19,10 @@ import {
 } from "@/lib/donation-requests";
 import { useMasterData } from "@/lib/master-data";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
+import { bangladeshLocalDateTimeFromIso } from "@/lib/bangladesh-time";
 import { toast } from "@/lib/toast-store";
 
-export function EditDonationRequest({ id }: { id: string }) {
+export function EditDonationRequest({ id, backHref }: { id: string; backHref: string }) {
   const { data: choices, notice } = useMasterData();
   const router = useRouter();
   const [item, setItem] = useState<DonationRequest | null>();
@@ -51,7 +52,7 @@ export function EditDonationRequest({ id }: { id: string }) {
         cityCorporationId: request.cityCorporationId ?? "",
       });
     }
-    void load();
+    void load().catch(() => setItem(null));
   }, [id]);
 
   async function patch(event: FormEvent<HTMLFormElement>) {
@@ -75,6 +76,9 @@ export function EditDonationRequest({ id }: { id: string }) {
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "If-Match": String(item.version) },
         cache: "no-store",
         body: JSON.stringify({
+          bloodGroup: form.get("bloodGroup"),
+          donationDate: form.get("donationDate"),
+          donationTime: form.get("donationTime"),
           recipientName: String(form.get("recipientName") ?? ""),
           districtId: location.districtId,
           locationType: location.locationType,
@@ -87,9 +91,13 @@ export function EditDonationRequest({ id }: { id: string }) {
           ...(normalizedContactNumber ? { contactNumber: normalizedContactNumber } : {}),
         }),
       });
-      if (!response.ok) throw new Error(response.status === 409 ? "The request changed. Refresh and try again." : "Couldn’t save the request.");
+      if (!response.ok) {
+        if (response.status === 409) throw new Error("The request changed. Refresh and try again.");
+        if (response.status === 422) throw new Error("Check the request fields and choose a future date and time.");
+        throw new Error("Couldn’t save the request.");
+      }
       toast.success("Donation request updated.", { id: `donation-request-${id}-edit` });
-      router.push("/dashboard/my-donation-requests");
+      router.push(backHref);
       router.refresh();
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : "Couldn’t save the request.";
@@ -131,7 +139,7 @@ export function EditDonationRequest({ id }: { id: string }) {
             : "Couldn’t cancel the request.",
         );
       toast.success("Donation request canceled.", { id: `donation-request-${id}-cancel` });
-      router.push("/dashboard/my-donation-requests");
+      router.push(backHref);
       router.refresh();
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : "Couldn’t cancel the request.";
@@ -141,6 +149,7 @@ export function EditDonationRequest({ id }: { id: string }) {
     }
   }
 
+  const schedule = item?.neededAt ? bangladeshLocalDateTimeFromIso(item.neededAt) : null;
   if (item === undefined) return <Card role="status">Loading request…</Card>;
   if (item === null) return <Card role="alert">This request cannot be edited.</Card>;
   if (!choices) return <Card>{notice}</Card>;
@@ -165,6 +174,25 @@ export function EditDonationRequest({ id }: { id: string }) {
         <fieldset disabled={working} className="grid gap-5">
           <label className="grid gap-1.5 text-sm font-semibold">Recipient name<Input name="recipientName" required maxLength={100} defaultValue={item.recipientName} /></label>
           <label className="grid gap-1.5 text-sm font-semibold">Hospital<Input name="hospital" required maxLength={120} defaultValue={item.hospital} /></label>
+          <div className="grid min-w-0 gap-4 md:grid-cols-3">
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+              Blood group
+              <NativeSelect name="bloodGroup" required defaultValue={item.bloodGroup}>
+                <option value="">Choose a group</option>
+                {choices.bloodGroups.map(({ code, label }) => (
+                  <option key={code} value={label}>{label}</option>
+                ))}
+              </NativeSelect>
+            </label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+              Donation date
+              <Input type="date" name="donationDate" required defaultValue={schedule?.date} />
+            </label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+              Donation time
+              <Input type="time" name="donationTime" required defaultValue={schedule?.time} />
+            </label>
+          </div>
           <RequestLocationFields data={choices} value={location} onChange={setLocation} disabled={working} />
           <label className="grid gap-1.5 text-sm font-semibold">
             Contact Number

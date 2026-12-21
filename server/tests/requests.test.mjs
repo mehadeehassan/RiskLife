@@ -14,6 +14,7 @@ function matches(row, query) {
   return Object.entries(query).every(([key, expected]) => {
     if (key === "$or") return expected.some((part) => matches(row, part));
     const actual = row[key];
+    if (expected instanceof RegExp) return typeof actual === "string" && expected.test(actual);
     if (expected && typeof expected === "object" && !(expected instanceof ObjectId) && !(expected instanceof Date)) {
       if (Object.hasOwn(expected, "$ne")) {
         const value = expected.$ne;
@@ -784,4 +785,93 @@ test("donor history validates pagination, scope, filters and strips contacts", a
   }
   for (const query of ["", "scope=assigned"])
     assert.equal((await (await history(query, actors.stranger)).json()).total, 0);
+});
+
+test("staff queue combines literal search, active choices, status and pagination across owners", async (t) => {
+  rows.length = 0;
+  const { base, actors } = await setup(t);
+  const queue = (actor, query = "") => fetch(base + "/management?" + query, {
+    headers: actor ? { authorization: "Bearer " + actor.id } : {},
+  });
+  const row = {
+    recipientName: "Recipient", hospital: "Central (East)", status: "pending",
+    deletedAt: null, districtId: "1", bloodGroup: "A+", requesterEmail: "private",
+    assignedDonorPhoneNumber: "private", contactNumber: "private", message: "private",
+  };
+  for (const fields of [
+    {}, { hospital: "Clinic", recipientName: "East patient" }, { districtId: "3" },
+    { bloodGroup: "B-" }, { deletedAt: new Date() }, { status: "done" },
+    { status: "canceled" }, { status: "inprogress" },
+  ]) rows.push({ ...row, _id: new ObjectId(), requesterId: new ObjectId(), ...fields });
+
+  assert.equal((await queue()).status, 401);
+  assert.equal((await queue(actors.donor)).status, 403);
+  for (const staff of [actors.volunteer, actors.admin]) {
+    const filter = "status=pending&bloodGroup=A%2B&districtId=1&q=EAST&pageSize=1";
+    const first = await (await queue(staff, filter)).json();
+    const second = await (await queue(staff, filter + "&page=2")).json();
+    assert.equal(first.total, 2);
+    assert.equal(first.items.length, 1);
+    assert.equal(second.page, 2);
+    assert.equal(second.pageSize, 1);
+    assert.notEqual(second.items[0].id, first.items[0].id);
+    assert.equal(first.items[0].assignedDonorPhoneNumber, undefined);
+    assert.equal(first.items[0].requesterEmail, undefined);
+    if (staff === actors.volunteer) assert(!JSON.stringify(first).includes("private"));
+    for (const status of ["pending", "inprogress", "done", "canceled"]) {
+      const result = await (await queue(staff, "status=" + status)).json();
+      assert.equal(result.total, status === "pending" ? 4 : 1);
+      assert(result.items.every((item) => item.status === status));
+    }
+    assert.equal((await (await queue(staff, "q=.*")).json()).total, 0);
+    assert.equal((await (await queue(staff, "q=(East)")).json()).total, 6);
+  }
+  for (const invalid of ["page=-1", "pageSize=51", "status=open", "q=a&q=b", "q=%00",
+    "districtId=2", "bloodGroup=A-", "requesterId=1", "q=" + "x".repeat(81)]) {
+    assert.equal((await queue(actors.volunteer, invalid)).status, 400, invalid);
+  }
+});
+
+test("staff writes enforce ownership boundaries, strict payloads and stale versions", async (t) => {
+  rows.length = 0;
+  const { base, actors } = await setup(t);
+  const row = {
+    _id: new ObjectId(), requesterId: new ObjectId(actors.donor.id), deletedAt: null,
+    status: "pending", version: 1, districtId: "1", upazilaId: "1", bloodGroup: "A+",
+    recipientName: "Patient", hospital: "Clinic", address: "Address", message: "Request",
+    neededAt: new Date(Date.now() + 86400000),
+  };
+  rows.push(row);
+  const write = (actor, body, suffix = "", version = "1", id = row._id) =>
+    fetch(base + "/" + id + suffix, {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + actor.id, "content-type": "application/json", "if-match": version },
+      body: JSON.stringify(body),
+    });
+  const done = { status: "done" };
+  const { admin, volunteer, stranger } = actors;
+  assert.equal((await write(volunteer, { hospital: "Other" })).status, 403);
+  assert.equal((await write(stranger, { hospital: "Other" })).status, 403);
+  assert.equal((await fetch(base + "/" + row._id, {
+    method: "DELETE", headers: { authorization: "Bearer " + volunteer.id },
+  })).status, 404);
+  assert.equal((await write(admin, {}, "", "1", "bad")).status, 400);
+  assert.equal((await write(admin, done, "/status", "1", new ObjectId())).status, 404);
+  assert.equal((await write(admin, done, "/status", '"1')).status, 400);
+  assert.equal((await write(admin, {})).status, 400);
+  for (const fields of [{ requesterId: admin.id }, { hospital: null }, { version: 5 }, done])
+    assert.equal((await write(admin, fields)).status, 422);
+  assert.equal((await write(volunteer, { status: "invalid" }, "/status")).status, 422);
+  assert.equal((await write(volunteer, { ...done, requesterId: volunteer.id }, "/status")).status, 400);
+  assert.equal((await write(admin, done, "/status")).status, 409);
+  assert.equal((await write(admin, { hospital: "Updated" })).status, 200);
+  assert.equal((await write(admin, { hospital: "Stale" })).status, 409);
+  assert.equal(row.hospital, "Updated");
+  assert(row.requesterId.equals(actors.donor.id));
+  row.status = "inprogress";
+  assert.equal((await write(stranger, done, "/status", "2")).status, 403);
+  assert.equal((await write(volunteer, done, "/status", "2")).status, 200);
+  assert.equal((await write(admin, { status: "canceled" }, "/status", "2")).status, 409);
+  assert.equal(row.status, "done");
+  assert.equal(row.statusHistory.length, 1);
 });

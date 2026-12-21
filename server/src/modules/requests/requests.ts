@@ -62,8 +62,10 @@ function pageSize(value: unknown) {
 function version(req: Parameters<RequestHandler>[0]) {
   const value = req.get("if-match");
   if (!value) throw { status: 428 };
-  if (!/^"?(\d+)"?$/.test(value)) throw { status: 400 };
-  return Number(RegExp.$1);
+  const match = /^(?:"([1-9]\d*)"|([1-9]\d*))$/.exec(value);
+  const expected = Number(match?.[1] ?? match?.[2]);
+  if (!Number.isSafeInteger(expected)) throw { status: 400 };
+  return expected;
 }
 
 function id(value: string) {
@@ -118,7 +120,11 @@ async function validatedFields(db: Db, body: Record<string, unknown>, current?: 
     "contactNumber",
   ];
   if (
-    Object.keys(body).some((key) => !allowed.includes(key)) ||
+    Object.keys(body).some((key) =>
+      !allowed.includes(key) ||
+      (typeof body[key] !== "string" &&
+        !(body[key] === null && ["upazilaId", "cityCorporationId"].includes(key))),
+    ) ||
     (!current &&
       [
         "recipientName",
@@ -556,35 +562,66 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
   });
 
   router.get("/management", guard, authorize("admin", "volunteer"), async (req, res) => {
-    const pageNumber = page(req.query.page, 1, 10000);
-    const pageSizeValue = pageSize(req.query.pageSize);
-    const status = req.query.status;
-    if (Object.keys(req.query).some((key) => !["page", "pageSize", "status"].includes(key)))
-      return res.status(400).json({ error: "Unexpected filters." });
-    if (status !== undefined && (typeof status !== "string" || !statuses.has(status as RequestStatus)))
-      return res.status(400).json({ error: "Invalid status." });
-    const filter: Record<string, unknown> = { deletedAt: null };
-    if (status !== undefined) filter.status = status;
-    const collection = db.collection("donationRequests");
-    const [items, total] = await Promise.all([
-      collection.find(filter).sort({ createdAt: -1, _id: -1 })
-        .skip((pageNumber - 1) * pageSizeValue).limit(pageSizeValue).toArray(),
-      collection.countDocuments(filter),
-    ]);
-    res.set("Cache-Control", "no-store").json({
-      items: items.map((row) => ({
-        ...publicRow(row),
-        ...(req.actor?.role === "admin" && { requesterName: row.requesterName }),
-        address: row.address,
-        message: row.message,
-        ...(req.actor?.role === "admin" && typeof row.contactNumber === "string"
-          ? { contactNumber: row.contactNumber }
-          : {}),
-      })),
-      page: pageNumber,
-      pageSize: pageSizeValue,
-      total,
-    });
+    try {
+      const allowed = ["page", "pageSize", "status", "q", "bloodGroup", "districtId"];
+      if (Object.keys(req.query).some((key) => !allowed.includes(key)))
+        throw { status: 400, error: "Unexpected filters." };
+      const pageNumber = page(req.query.page, 1, 10000);
+      const pageSizeValue = pageSize(req.query.pageSize);
+      const { status, q, bloodGroup, districtId } = req.query;
+      const filter: Document = { deletedAt: null };
+      if (status !== undefined) {
+        if (typeof status !== "string" || !statuses.has(status as RequestStatus))
+          throw { status: 400, error: "Invalid status." };
+        filter.status = status;
+      }
+      if (q !== undefined) {
+        if (typeof q !== "string" || !q.trim() || q.length > 80 || /\p{Cc}/u.test(q))
+          throw { status: 400, error: "Invalid search." };
+        const literal = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+        filter.$or = [{ recipientName: literal }, { hospital: literal }];
+      }
+      if (bloodGroup !== undefined) {
+        if (typeof bloodGroup !== "string" || bloodGroup.length > 20) throw { status: 400 };
+        const label = await validGroup(db, bloodGroup);
+        if (!label) throw { status: 400, error: "Unknown blood group." };
+        filter.bloodGroup = label;
+      }
+      if (districtId !== undefined) {
+        if (typeof districtId !== "string" || districtId.length > 20 ||
+          !(await db.collection("districts").findOne(
+            { code: districtId, isActive: true }, { projection: { _id: 1 } },
+          )))
+          throw { status: 400, error: "Unknown district." };
+        filter.districtId = districtId;
+      }
+
+      const admin = req.actor?.role === "admin";
+      const projection = {
+        recipientName: 1, bloodGroup: 1, districtId: 1, locationType: 1,
+        upazilaId: 1, cityCorporationId: 1, neededAt: 1, hospital: 1,
+        status: 1, version: 1, createdAt: 1,
+        ...(admin && { requesterName: 1, contactNumber: 1 }),
+      };
+      const collection = db.collection("donationRequests");
+      const [items, total] = await Promise.all([
+        collection.find(filter, { projection }).sort({ createdAt: -1, _id: -1 })
+          .skip((pageNumber - 1) * pageSizeValue).limit(pageSizeValue).toArray(),
+        collection.countDocuments(filter),
+      ]);
+      res.set("Cache-Control", "no-store").json({
+        items: items.map((row) => ({
+          ...publicRow(row),
+          ...(admin && { requesterName: row.requesterName }),
+          ...(admin && typeof row.contactNumber === "string" && { contactNumber: row.contactNumber }),
+        })),
+        page: pageNumber,
+        pageSize: pageSizeValue,
+        total,
+      });
+    } catch (error) {
+      safeError(res, error);
+    }
   });
 
   router.get("/:id", async (req, res, next) => {
@@ -679,7 +716,9 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
       if (req.actor.role !== "admin" && !owner) return res.status(403).json({ error: "Forbidden" });
       if (row.status !== "pending") return res.status(409).json({ error: "Only pending requests can be edited." });
       if (row.version !== expected) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
-      const fields = await validatedFields(db, req.body ?? {}, row);
+      if (!req.body || Array.isArray(req.body) || !Object.keys(req.body).length)
+        throw { status: 400, error: "Provide request fields to update." };
+      const fields = await validatedFields(db, req.body, row);
       const now = new Date();
       const updated = await db.collection("donationRequests").findOneAndUpdate(
         { _id, status: "pending", requesterId: row.requesterId, deletedAt: null, version: expected },
