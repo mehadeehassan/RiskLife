@@ -11,7 +11,11 @@ import {
 } from "@/components/request-location-fields";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
-import { donationRequestStatusLabel, type DonationRequest } from "@/lib/donation-requests";
+import {
+  donationRequestStatusLabel,
+  formatDonationSchedule,
+  type DonationRequest,
+} from "@/lib/donation-requests";
 import { useMasterData } from "@/lib/master-data";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 
@@ -142,8 +146,15 @@ export function EditDonationRequest({ id }: { id: string }) {
       </Card>
     );
   return (
-    <Card className="mt-6">
+    <Card className="mt-6 border-border/80 bg-gradient-to-br from-card via-card to-blush/20">
       <form onSubmit={patch} aria-busy={working}>
+        <div className="mb-6 rounded-2xl border border-primary/10 bg-background/70 p-4">
+          <p className="eyebrow">Current donation schedule</p>
+          <p className="mt-2 font-semibold">{formatDonationSchedule(item.neededAt)}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Schedule is shown in Bangladesh time (Asia/Dhaka).
+          </p>
+        </div>
         <fieldset disabled={working} className="grid gap-5">
           <label className="grid gap-1.5 text-sm font-semibold">Recipient name<Input name="recipientName" required maxLength={100} defaultValue={item.recipientName} /></label>
           <label className="grid gap-1.5 text-sm font-semibold">Hospital<Input name="hospital" required maxLength={120} defaultValue={item.hospital} /></label>

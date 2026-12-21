@@ -1,0 +1,153 @@
+.frame {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: clamp(0.5rem, 2vw, 1rem);
+  border: 1px solid rgb(179 24 62 / 12%);
+  border-radius: 2rem;
+  background:
+    radial-gradient(circle at 85% 12%, rgb(255 219 216 / 75%), transparent 31%),
+    linear-gradient(145deg, #fff 4%, #fff8f5 56%, #fbe8e9 100%);
+  box-shadow: 0 28px 76px rgb(64 20 38 / 14%), 0 0 48px rgb(179 24 62 / 8%);
+}
+
+.photo {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border-radius: 1.5rem;
+  background: #f7e9e7;
+}
+
+.image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 43%;
+}
+
+.linework {
+  position: absolute;
+  inset: 0.5rem;
+  width: calc(100% - 1rem);
+  height: calc(100% - 1rem);
+  overflow: visible;
+  pointer-events: none;
+  stroke: rgb(255 255 255 / 62%);
+  stroke-width: 1.5;
+}
+
+.linework circle:first-child {
+  stroke-dasharray: 2 9;
+  animation: orbit 36s linear infinite;
+  transform-origin: center;
+}
+
+.linework circle:nth-child(2) {
+  stroke: rgb(179 24 62 / 34%);
+  stroke-dasharray: 1 12;
+}
+
+.linework path {
+  stroke: rgb(255 255 255 / 78%);
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.dot {
+  fill: #fff;
+  stroke: #b3183e;
+  stroke-width: 3;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: breathe 5s ease-in-out infinite;
+}
+
+.caption {
+  position: absolute;
+  z-index: 1;
+  right: clamp(0.75rem, 3vw, 1.5rem);
+  bottom: clamp(1.25rem, 4vw, 2.5rem);
+  left: clamp(0.75rem, 3vw, 1.5rem);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: clamp(0.75rem, 2vw, 1rem);
+  border: 1px solid rgb(255 255 255 / 76%);
+  border-radius: 1.25rem;
+  background: rgb(255 255 255 / 90%);
+  box-shadow: 0 10px 28px rgb(64 20 38 / 14%);
+  backdrop-filter: blur(12px);
+}
+
+.icon {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 1rem;
+  background: #fff0f2;
+  color: #b3183e;
+}
+
+.eyebrow,
+.message {
+  display: block;
+}
+
+.eyebrow {
+  color: #9f1239;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.message {
+  margin-top: 0.2rem;
+  color: #63575b;
+  font-size: clamp(0.75rem, 1.3vw, 0.9rem);
+  line-height: 1.4;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .frame {
+    transition:
+      transform 240ms ease,
+      box-shadow 240ms ease;
+  }
+
+  .frame:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 34px 86px rgb(64 20 38 / 18%), 0 0 54px rgb(179 24 62 / 10%);
+  }
+}
+
+@keyframes orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(0.9);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .linework circle:first-child,
+  .dot {
+    animation: none;
+  }
+}

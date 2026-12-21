@@ -2,6 +2,7 @@
 
 import { authClient } from "./auth-client";
 import { apiBase } from "./identity";
+import { formatBangladeshDateTime } from "./bangladesh-time";
 import type { Choices } from "./master-data";
 
 export type DonationRequest = {
@@ -52,18 +53,9 @@ export function requestLocationLabel(
   return [area?.name, district?.name].filter(Boolean).join(", ") || "Location unavailable";
 }
 
-const donationSchedule = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Asia/Dhaka",
-});
-
 export function formatDonationSchedule(value: string | null) {
   if (!value) return "Date and time unavailable";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "Date and time unavailable"
-    : `${donationSchedule.format(date)} Bangladesh time`;
+  return formatBangladeshDateTime(value) ?? "Date and time unavailable";
 }
 
 export async function bearer() {

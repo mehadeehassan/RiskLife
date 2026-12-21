@@ -69,7 +69,8 @@ test("profile access, preview, validation, persistence, responsive shell and log
   const fixture = await users.findOne({ email });
   assert(fixture);
   await page.goto(origin, { waitUntil: "networkidle" });
-  await page.locator("header").getByText("Dashboard").waitFor();
+  await page.locator("header details > summary").click();
+  await page.locator('header details[open] a[href="/dashboard"]').waitFor();
   await button("Log out").waitFor();
   assert.equal(
     await page.locator("header a[href='/register'], header a[href='/login']").count(),
@@ -102,6 +103,53 @@ test("profile access, preview, validation, persistence, responsive shell and log
   }
   for (const role of ["volunteer", "admin", "donor"]) {
     await users.updateOne({ _id: fixture._id, email }, { $set: { role } });
+    await page.goto(origin + "/dashboard", { waitUntil: "domcontentloaded" });
+    const visual = role === "donor" ? "impact" : role;
+    const artwork = page.locator(`svg[data-visual="${visual}"]`);
+    await artwork.waitFor();
+    if (role === "donor") {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const normalMotion = await page.evaluate(() => {
+        const card = globalThis.document.querySelector(
+          'section[aria-labelledby="donor-illustration-title"]',
+        );
+        return {
+          glow: globalThis.getComputedStyle(card, "::before").animationName,
+          illustration: [...globalThis.document.querySelectorAll('svg[data-visual="impact"] *')]
+            .map((element) => globalThis.getComputedStyle(element).animationName)
+            .filter((name) => name !== "none"),
+        };
+      });
+      assert.notEqual(normalMotion.glow, "none");
+      assert(normalMotion.illustration.length > 0);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const reducedMotion = await page.evaluate(() => {
+        const card = globalThis.document.querySelector(
+          'section[aria-labelledby="donor-illustration-title"]',
+        );
+        return {
+          glow: globalThis.getComputedStyle(card, "::before").animationName,
+          transition: globalThis.getComputedStyle(card).transitionDuration,
+          illustration: [...globalThis.document.querySelectorAll('svg[data-visual="impact"] *')]
+            .map((element) => globalThis.getComputedStyle(element).animationName)
+            .filter((name) => name !== "none"),
+        };
+      });
+      assert.equal(reducedMotion.glow, "none");
+      assert.equal(reducedMotion.transition, "0s");
+      assert.deepEqual(reducedMotion.illustration, []);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+    }
+    for (const width of [320, 375, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 850 });
+      const viewport = await page.evaluate(() => ({
+        width: globalThis.innerWidth,
+        scrollWidth: globalThis.document.documentElement.scrollWidth,
+      }));
+      const box = await artwork.boundingBox();
+      assert(viewport.scrollWidth <= viewport.width, `dashboard overflow at ${width}px`);
+      assert(box && box.x >= 0 && box.x + box.width <= viewport.width + 1, `artwork clipped at ${width}px`);
+    }
     await page.goto(url, { waitUntil: "networkidle" });
     await page.locator("main").getByText(role, { exact: true }).waitFor();
     await page.locator("main").getByText(email).waitFor();

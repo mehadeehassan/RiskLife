@@ -61,6 +61,14 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
     }),
   );
   await page.goto("http://localhost:3000/");
+  const hero = page.getByTestId("homepage-donor-visual");
+  const portrait = hero.getByRole("img", { name: "A donor receiving care in a community clinic." });
+  const portraitLoaded = await portrait.evaluate(async (image) => {
+    await image.decode();
+    return image.naturalWidth > 0;
+  });
+  assert(portraitLoaded);
+  await hero.getByText("Care travels through a community.").waitFor();
   await page.getByText(/Loading donation requests/).waitFor();
   release();
   await page.getByText(/No pending requests/).waitFor();
@@ -71,7 +79,7 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
   await page.keyboard.press("Enter");
   await page.getByText("No featured AB+ requests").waitFor();
   await page.getByRole("button", { name: "Clear AB+ filter" }).click();
-  for (const width of [320, 360, 390, 768, 1024, 1440]) {
+  for (const width of [320, 360, 375, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const fits = async () =>
       assert(
@@ -85,6 +93,15 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
       await page.getByRole("button", { name: "Open menu" }).click();
       await fits();
     }
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(
+      await hero
+        .locator("svg circle")
+        .first()
+        .evaluate((element) => globalThis.getComputedStyle(element).animationName),
+      "none",
+    );
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     for (const href of ["/login", "/register"])
       assert(await page.locator('header a[href="' + href + '"]').isVisible());
     assert.equal(await page.locator('header a[href="/dashboard"]').count(), 0);
@@ -99,7 +116,7 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
   await page.getByRole("button", { name: "Try again" }).click();
   await page.getByText("Test hospital").waitFor();
   assert.match(await page.locator("#requests").innerText(), /Debidwar, Cumilla/);
-  assert.match(await page.locator("time").innerText(), /15 May 2030, 12:00 Bangladesh time/);
+  assert.match(await page.locator("time").innerText(), /15 May 2030, 12:00 PM Bangladesh time/);
   const featuredLink = page.getByRole("link", {
     name: "View details for Featured Recipient's B+ request",
   });

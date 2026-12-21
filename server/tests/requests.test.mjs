@@ -163,6 +163,7 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
     bloodGroup: "A+",
     donationDate: "2030-01-01",
     donationTime: "12:00",
+    neededAt: "2030-01-01T06:00:00.000Z",
     message: "Private request message",
     contactNumber: "+880 1712345678",
   };
@@ -203,6 +204,13 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
     body: JSON.stringify(body),
   });
   assert.equal(adminDenied.status, 403);
+  const mismatchedSchedule = await fetch(base, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + actors.donor.id },
+    body: JSON.stringify({ ...body, neededAt: "2030-01-01T07:00:00.000Z" }),
+  });
+  assert.equal(mismatchedSchedule.status, 422);
+  assert.match((await mismatchedSchedule.json()).fields.neededAt, /match Bangladesh local time/);
   const invalid = await fetch(base, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + actors.donor.id },
@@ -274,6 +282,33 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   assert.equal((await volunteerManagement.json()).items[0].contactNumber, undefined);
   const featured = await (await fetch(base + "/featured")).json();
   assert(featured.items.every((item) => !Object.hasOwn(item, "contactNumber")));
+});
+
+test("legacy local-only request payloads still use Bangladesh-time conversion", async (t) => {
+  rows.length = 0;
+  const { base, actors } = await setup(t);
+  const body = {
+    recipientName: "Legacy Recipient",
+    districtId: "1",
+    locationType: "upazila",
+    upazilaId: "1",
+    cityCorporationId: null,
+    hospital: "Test Hospital",
+    address: "Private address",
+    bloodGroup: "A+",
+    donationDate: "2030-01-01",
+    donationTime: "22:00",
+    message: "Private request message",
+    contactNumber: "01712345678",
+  };
+  const response = await fetch(base, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + actors.donor.id },
+    body: JSON.stringify(body),
+  });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).neededAt, "2030-01-01T16:00:00.000Z");
+  assert.equal(rows.at(-1).neededAt.toISOString(), "2030-01-01T16:00:00.000Z");
 });
 
 test("city corporation locations are validated separately from upazilas and filter correctly", async (t) => {

@@ -36,6 +36,8 @@ test("registration validation, location reset, upload retry, duplicate preventio
     return route.fulfill({ status: 201, json: { success: true } });
   });
   await page.goto("http://localhost:3000/register", { waitUntil: "domcontentloaded" });
+  await page.locator('svg[data-visual="join"]').waitFor({ state: "visible" });
+  assert(await page.getByText("One act of care can make a difference.").isVisible());
   await page.locator('select[name="districtId"]').waitFor();
   for (const width of [320, 360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 850 });

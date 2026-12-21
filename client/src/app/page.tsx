@@ -1,4 +1,3 @@
-import { DonationIllustration } from "@/components/donation-illustration";
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, MapPin } from "lucide-react";
 import { Brand } from "@/components/brand";
@@ -7,6 +6,7 @@ import { Navigation } from "@/components/home/navigation";
 import { Featured } from "@/components/home/featured";
 import { buttonVariants } from "@/components/ui/button";
 import { getIdentity } from "@/lib/server-session";
+import { HeroVisual } from "@/components/home/hero-visual";
 
 const steps = [
   ["Join the community", "Create your donor profile with your blood group, district and upazila."],
@@ -62,11 +62,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               </a>
             </div>
           </div>
-          <DonationIllustration
-            preload
-            sizes="(min-width: 1216px) 616px, (min-width: 768px) 51vw, calc(100vw - 2rem)"
-            className="ring-1 ring-primary/10"
-          />
+          <HeroVisual />
         </Container>
         <Featured />
         <section id="about" className="border-t bg-card py-16 lg:py-24">

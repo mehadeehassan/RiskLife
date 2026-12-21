@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { Clock3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Textarea } from "@/components/ui/fields";
@@ -10,6 +11,7 @@ import { useMasterData, isValidRequestLocation } from "@/lib/master-data";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
+import { bangladeshLocalDateTimeToIso } from "@/lib/bangladesh-time";
 
 export function CreateDonationRequest() {
   const { data, notice } = useMasterData();
@@ -47,8 +49,13 @@ export function CreateDonationRequest() {
       )
     )
       return setError("Select a location in the district.");
-    if (!values.donationDate || !values.donationTime)
+    const donationDate = String(values.donationDate ?? "");
+    const donationTime = String(values.donationTime ?? "");
+    const neededAt = bangladeshLocalDateTimeToIso(donationDate, donationTime);
+    if (!neededAt)
       return setError("Choose a donation date and time.");
+    if (Date.parse(neededAt) <= Date.now())
+      return setError("Choose a future donation time in Bangladesh time.");
     setWorking(true);
     setError("");
     try {
@@ -68,8 +75,9 @@ export function CreateDonationRequest() {
           hospital: values.hospital,
           address: values.address,
           bloodGroup: values.bloodGroup,
-          donationDate: values.donationDate,
-          donationTime: values.donationTime,
+          donationDate,
+          donationTime,
+          neededAt,
           message: values.message,
           contactNumber,
         }),
@@ -90,9 +98,18 @@ export function CreateDonationRequest() {
   }
 
   return (
-    <Card className="mt-6">
+    <Card className="mt-6 border-border/80 bg-gradient-to-br from-card via-card to-blush/20">
       {data ? (
         <form onSubmit={submit} aria-busy={working}>
+          <div className="mb-6 flex items-start gap-3 rounded-2xl border border-primary/10 bg-background/70 p-4">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+              <Clock3 size={19} aria-hidden="true" />
+            </span>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              <strong className="block text-foreground">Schedule in Bangladesh time</strong>
+              Donation date and time use Asia/Dhaka, regardless of your device time zone.
+            </p>
+          </div>
           <fieldset disabled={working} className="grid gap-5">
             <label className="grid gap-1.5 text-sm font-semibold">
               Recipient name
@@ -140,6 +157,7 @@ export function CreateDonationRequest() {
               <label className="grid gap-1.5 text-sm font-semibold">
                 Donation time
                 <Input name="donationTime" type="time" required />
+                <span className="text-xs font-normal text-muted-foreground">Bangladesh time (Asia/Dhaka)</span>
               </label>
             </div>
             <label className="grid gap-1.5 text-sm font-semibold">

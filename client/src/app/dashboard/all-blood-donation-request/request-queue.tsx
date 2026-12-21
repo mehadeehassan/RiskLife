@@ -107,12 +107,14 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
 
   return (
     <div className="mt-7">
-      <div>
-        <h3 className="text-sm font-semibold">Filter by status</h3>
+      <section className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-blush/20 p-4 shadow-card sm:p-6">
+        <p className="eyebrow">{role === "admin" ? "Operations" : "Community support"}</p>
+        <h3 className="display mt-2 text-2xl">Request queue</h3>
+        <p className="mt-1 text-sm text-muted-foreground">Review requests and filter by their current status.</p>
         <div
           role="group"
           aria-label="Filter requests by status"
-          className="mt-3 flex gap-2 overflow-x-auto pb-2"
+          className="mt-4 flex gap-2 overflow-x-auto border-t border-border/70 pt-4 pb-2"
         >
           {filters.map((filter) => (
             <Button
@@ -131,7 +133,7 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
             </Button>
           ))}
         </div>
-      </div>
+      </section>
       {masterDataNotice}
       {actionError && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{actionError}</p>}
       {notice && <p role="status" className="mt-4 text-sm font-medium text-success">{notice}</p>}

@@ -307,6 +307,10 @@ test(
       await page.getByRole("button", { name: "Create request" }).click({ timeout });
       const createResponse = await createResponsePromise;
       await expectStatus(createResponse, 201, "Create request in the browser");
+      assert.equal(
+        createResponse.request().postDataJSON().neededAt,
+        "2030-01-01T06:00:00.000Z",
+      );
       await waitForUrl("/dashboard/my-donation-requests");
       await visible(page.getByText(testNames.owner, { exact: true }), "New request in My Requests");
       const ownerRequest = await db.collection("donationRequests").findOne({

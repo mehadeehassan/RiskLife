@@ -76,7 +76,7 @@ export function DonationRequestList() {
       {data ? (
         <section
           aria-label="Filter donation requests"
-          className="rounded-3xl border bg-card p-4 shadow-card sm:p-6"
+          className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-blush/20 p-4 shadow-card sm:p-6"
         >
           <div className="mb-4">
             <h2 className="font-semibold">Find a request</h2>

@@ -7,6 +7,10 @@ import {
   validCityCorporation,
   validGroup,
 } from "../master-data/master-data.ts";
+import {
+  bangladeshLocalDateTimeToUtc,
+  utcToBangladeshLocalDateTime,
+} from "./bangladesh-time.ts";
 
 export type RequestStatus = "pending" | "inprogress" | "done" | "canceled";
 export type RequestLocationType = "upazila" | "cityCorporation";
@@ -80,22 +84,29 @@ function param(value: string | string[]) {
   return typeof value === "string" ? value : "";
 }
 
-function neededAt(date: unknown, time: unknown) {
+function neededAt(date: unknown, time: unknown, submittedInstant: unknown) {
   const donationDate = typeof date === "string" ? date : "";
   const donationTime = typeof time === "string" ? time : "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(donationDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(donationTime))
+  const result = bangladeshLocalDateTimeToUtc(donationDate, donationTime);
+  if (!result)
     throw { status: 422, fields: { donationDate: "Invalid date or time." } };
-  const [year, month, day] = donationDate.split("-").map(Number);
-  const [hour, minute] = donationTime.split(":").map(Number);
-  const calendar = new Date(Date.UTC(year, month - 1, day));
-  const result = new Date(Date.UTC(year, month - 1, day, hour - 6, minute));
-  if (
-    calendar.getUTCFullYear() !== year ||
-    calendar.getUTCMonth() + 1 !== month ||
-    calendar.getUTCDate() !== day ||
-    result.getTime() <= Date.now()
-  )
+  if (result.getTime() <= Date.now())
     throw { status: 422, fields: { donationDate: "Choose a future date and time." } };
+
+  if (submittedInstant !== undefined) {
+    const submitted =
+      typeof submittedInstant === "string" &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(submittedInstant)
+        ? new Date(submittedInstant)
+        : null;
+    if (
+      !submitted ||
+      !Number.isFinite(submitted.getTime()) ||
+      submitted.toISOString() !== submittedInstant ||
+      submitted.getTime() !== result.getTime()
+    )
+      throw { status: 422, fields: { neededAt: "Schedule must match Bangladesh local time." } };
+  }
   return result;
 }
 
@@ -111,6 +122,7 @@ async function validatedFields(db: Db, body: Record<string, unknown>, current?: 
     "bloodGroup",
     "donationDate",
     "donationTime",
+    "neededAt",
     "message",
     "contactNumber",
   ];
@@ -186,20 +198,15 @@ async function validatedFields(db: Db, body: Record<string, unknown>, current?: 
   if (current && date === undefined) {
     const currentDate = current.neededAt instanceof Date ? current.neededAt : undefined;
     if (!currentDate) throw { status: 422 };
-    date = currentDate.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
+    date = utcToBangladeshLocalDateTime(currentDate)?.date;
   }
   if (current && time === undefined) {
     const currentTime = current.neededAt instanceof Date ? current.neededAt : undefined;
     if (!currentTime) throw { status: 422 };
-    time = currentTime.toLocaleTimeString("en-GB", {
-      timeZone: "Asia/Dhaka",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
+    time = utcToBangladeshLocalDateTime(currentTime)?.time;
   }
   const message = text(body.message ?? current?.message, "message", 500);
-  const at = neededAt(date, time);
+  const at = neededAt(date, time, body.neededAt);
   return {
     recipientName,
     districtId,

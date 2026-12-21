@@ -140,8 +140,9 @@ export function MyDonationRequests({ recent = false, onChange }: {
             href="/dashboard/my-donation-requests">View all</Link>
         </div>
       ) : (
-        <>
-          <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Request history">
+        <section className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-blush/20 p-4 shadow-card sm:p-6">
+          <p className="eyebrow">Your donation activity</p>
+          <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Request history">
             {[false, true].map((value) => (
               <Button key={String(value)} variant={assigned === value ? "primary" : "outline"}
                 aria-pressed={assigned === value}
@@ -150,7 +151,7 @@ export function MyDonationRequests({ recent = false, onChange }: {
               </Button>
             ))}
           </div>
-          <div>
+          <div className="mt-6 border-t border-border/70 pt-5">
             <h3 className="display text-2xl">
               {assigned ? "Donations assigned to me" : "Requests created by me"}
             </h3>
@@ -172,7 +173,7 @@ export function MyDonationRequests({ recent = false, onChange }: {
               ))}
             </div>
           </div>
-        </>
+        </section>
       )}
       {masterDataNotice}
       {actionError && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{actionError}</p>}

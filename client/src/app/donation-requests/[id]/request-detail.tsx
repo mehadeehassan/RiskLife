@@ -121,38 +121,53 @@ export function DonationRequestDetail({ id }: { id: string }) {
   return (
     <div className="space-y-5">
       {notice && <p role="status" className="font-semibold">{notice}</p>}
-      <Card className="overflow-hidden border-t-4 border-t-primary">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <p className="eyebrow">Blood donation request</p>
-            <p className="mt-3 text-sm font-semibold text-muted-foreground">Recipient</p>
-            <h1 className="display mt-1 text-4xl break-words sm:text-5xl">{item.recipientName}</h1>
+      <Card className="relative isolate overflow-hidden border-border/80 bg-gradient-to-br from-card via-card to-blush/30 shadow-card">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-20 -top-20 size-64 rounded-full bg-primary/10 blur-3xl"
+        />
+        <div className="relative">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="eyebrow">Blood donation request</p>
+              <p className="mt-3 text-sm font-semibold text-muted-foreground">Recipient</p>
+              <h1 className="display mt-1 text-4xl break-words sm:text-5xl">{item.recipientName}</h1>
+            </div>
+            <RequestStatusBadge status={item.status} />
           </div>
-          <RequestStatusBadge status={item.status} />
-        </div>
-        <div className="mt-6 flex flex-wrap items-center gap-3 border-t pt-5">
-          <Badge className="bg-blush px-4 py-2 font-display text-2xl text-primary">
-            {item.bloodGroup}
-          </Badge>
-          {item.neededAt && (
-            <p className="flex items-center gap-2 text-sm font-medium">
-              <CalendarDays size={18} className="text-primary" aria-hidden="true" />
-              {formatDonationSchedule(item.neededAt)}
-            </p>
-          )}
+          <div className="mt-6 flex flex-wrap items-center gap-4 border-t border-border/70 pt-5">
+            <Badge className="bg-blush px-5 py-3 font-display text-3xl text-primary">
+              {item.bloodGroup}
+            </Badge>
+            {item.neededAt && (
+              <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-primary/10 bg-white/75 px-4 py-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                  <CalendarDays size={19} aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Donation schedule · Bangladesh time
+                  </span>
+                  <time dateTime={item.neededAt} className="mt-1 block font-semibold text-foreground">
+                    {formatDonationSchedule(item.neededAt)}
+                  </time>
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       </Card>
       <Card>
         <h2 className="display text-2xl sm:text-3xl">Hospital and location</h2>
         <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-          <div className="rounded-2xl border bg-background p-4">
+          <div className="rounded-2xl border border-border/70 bg-gradient-to-br from-background to-blush/15 p-4">
             <dt className="flex items-center gap-2 text-sm text-muted-foreground">
               <Building2 size={17} className="text-primary" aria-hidden="true" />
               Hospital
             </dt>
             <dd className="mt-2 font-semibold break-words">{item.hospital}</dd>
           </div>
-          <div className="rounded-2xl border bg-background p-4">
+          <div className="rounded-2xl border border-border/70 bg-gradient-to-br from-background to-blush/15 p-4">
             <dt className="flex items-center gap-2 text-sm text-muted-foreground">
               <MapPin size={17} className="text-primary" aria-hidden="true" />
               Location
@@ -162,7 +177,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
             </dd>
           </div>
           {item.address && (
-            <div className="rounded-2xl border bg-background p-4 sm:col-span-2">
+            <div className="rounded-2xl border border-border/70 bg-gradient-to-br from-background to-blush/15 p-4 sm:col-span-2">
               <dt className="text-sm text-muted-foreground">Full address</dt>
               <dd className="mt-2 font-semibold break-words">{item.address}</dd>
             </div>
@@ -181,7 +196,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
         )}
       </Card>
       {item.message && (
-        <Card>
+        <Card className="border-border/80 bg-gradient-to-br from-card to-blush/15">
           <h2 className="display text-2xl sm:text-3xl">Request information</h2>
           <p className="mt-4 leading-relaxed text-muted-foreground break-words">{item.message}</p>
         </Card>

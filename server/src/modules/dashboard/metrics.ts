@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from "express";
 import { ObjectId, type Db, type Document } from "mongodb";
 import { authorize } from "../../middleware/auth.ts";
 import type { RequestStatus } from "../requests/requests.ts";
+import { bangladeshLocalDateTimeToUtc } from "../requests/bangladesh-time.ts";
 
 const requestStatuses: RequestStatus[] = ["pending", "inprogress", "done", "canceled"];
 const dayMilliseconds = 24 * 60 * 60 * 1000;
@@ -29,8 +30,9 @@ function dhakaDateKey(date: Date) {
 }
 
 function startOfDhakaDay(date: Date) {
-  const [year, month, day] = dhakaDateKey(date).split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day) - 6 * 60 * 60 * 1000);
+  const start = bangladeshLocalDateTimeToUtc(dhakaDateKey(date), "00:00");
+  if (!start) throw new Error("Could not resolve the start of the Bangladesh day.");
+  return start;
 }
 
 function statusCounts(rows: StatusCount[]) {

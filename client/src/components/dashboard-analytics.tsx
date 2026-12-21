@@ -19,6 +19,7 @@ import {
 import Link from "next/link";
 import { MyDonationRequests } from "@/app/dashboard/my-donation-requests/my-requests";
 import { formatDonationSchedule } from "@/lib/donation-requests";
+import { formatBangladeshDateLabel } from "@/lib/bangladesh-time";
 import { CircleCheck, CircleX, ClipboardList, Clock3, UsersRound } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -110,12 +111,7 @@ function isMetrics(value: unknown): value is Metrics {
 }
 
 function dhakaDateLabel(value: string) {
-  const date = new Date(`${value}T12:00:00+06:00`);
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Dhaka",
-    day: "numeric",
-    month: "short",
-  }).format(date);
+  return formatBangladeshDateLabel(value) ?? value;
 }
 
 function MetricCard({

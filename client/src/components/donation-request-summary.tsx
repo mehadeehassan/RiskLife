@@ -22,16 +22,15 @@ export function DonationRequestSummary({
   history?: "Created" | "Assigned";
 }) {
   return (
-    <Card className={history
-      ? "grid min-w-0 gap-4 [overflow-wrap:anywhere]"
-      : "grid gap-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"}>
+    <Card className="relative isolate grid min-w-0 gap-5 overflow-hidden border-border/80 bg-gradient-to-br from-card via-card to-blush/20 shadow-card motion-safe:transition-[transform,box-shadow,border-color] motion-safe:hover:-translate-y-0.5 motion-safe:hover:border-primary/20 motion-safe:hover:shadow-floating sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center [overflow-wrap:anywhere]">
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-primary/70" />
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge className="bg-blush text-primary">{item.bloodGroup}</Badge>
+          <Badge className="bg-blush px-3 py-1.5 font-display text-base text-primary">{item.bloodGroup}</Badge>
           <RequestStatusBadge status={item.status} />
         </div>
         <div>
-          <h3 className="text-lg font-semibold break-words">{item.recipientName}</h3>
+          <h3 className="display text-2xl break-words">{item.recipientName}</h3>
           {item.requesterName && (
             <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
               <UserRound size={15} aria-hidden="true" />
@@ -39,7 +38,7 @@ export function DonationRequestSummary({
             </p>
           )}
         </div>
-        <dl className="grid gap-x-5 gap-y-2 text-sm text-muted-foreground sm:grid-cols-2">
+        <dl className="grid gap-x-6 gap-y-3 text-sm text-muted-foreground sm:grid-cols-2">
           <div className="flex min-w-0 items-start gap-2">
             <MapPin size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
             <div>
@@ -54,7 +53,7 @@ export function DonationRequestSummary({
               <dd className="break-words">{item.hospital || "Hospital not provided"}</dd>
             </div>
           </div>
-          <div className="flex min-w-0 items-start gap-2 sm:col-span-2">
+          <div className="flex min-w-0 items-start gap-2 rounded-xl border border-primary/10 bg-white/60 px-3 py-2 sm:col-span-2">
             <CalendarDays size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
             <div>
               <dt className="sr-only">Donation date and time</dt>
@@ -62,7 +61,7 @@ export function DonationRequestSummary({
             </div>
           </div>
           {history && (
-            <div className="flex flex-wrap gap-x-2 border-t pt-3 sm:col-span-2">
+            <div className="flex flex-wrap gap-x-2 border-t border-border/70 pt-3 sm:col-span-2">
               <dt className="font-semibold">{history}</dt>
               <dd>{formatDonationSchedule(history === "Created" ? item.createdAt : item.assignedAt ?? null)}</dd>
             </div>
@@ -70,9 +69,7 @@ export function DonationRequestSummary({
         </dl>
       </div>
       {actions && (
-        <div className={history
-          ? "flex flex-wrap items-center gap-2"
-          : "flex flex-wrap items-center gap-2 border-t pt-4 sm:justify-end sm:border-t-0 sm:border-l sm:pl-5 sm:pt-0"}>
+        <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-4 sm:justify-end sm:border-t-0 sm:border-l sm:pl-5 sm:pt-0">
           {actions}
         </div>
       )}

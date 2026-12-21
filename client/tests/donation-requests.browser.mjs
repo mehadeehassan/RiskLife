@@ -6,7 +6,8 @@ import { chromium } from "playwright";
 test("public request list, filters, detail conflict and responsive layout", async (t) => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const context = await browser.newContext({ timezoneId: "America/Los_Angeles" });
+  const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const errors = [];
   const listQueries = [];
@@ -26,7 +27,7 @@ test("public request list, filters, detail conflict and responsive layout", asyn
             locationType: "upazila",
             upazilaId: "1",
             cityCorporationId: null,
-            neededAt: "2030-01-01T06:00:00.000Z",
+            neededAt: "2030-01-01T16:00:00.000Z",
             hospital: "Test Hospital",
             status: "pending",
             version: 1,
@@ -40,7 +41,7 @@ test("public request list, filters, detail conflict and responsive layout", asyn
             locationType: "cityCorporation",
             upazilaId: null,
             cityCorporationId: "4",
-            neededAt: "2030-01-01T06:00:00.000Z",
+            neededAt: "2030-01-01T16:00:00.000Z",
             hospital: "City Hospital",
             status: "pending",
             version: 1,
@@ -61,7 +62,7 @@ test("public request list, filters, detail conflict and responsive layout", asyn
         bloodGroup: "A+",
         districtId: "1",
         upazilaId: "1",
-        neededAt: "2030-01-01T06:00:00.000Z",
+        neededAt: "2030-01-01T16:00:00.000Z",
         hospital: "Test Hospital",
         status: "pending",
         version: 1,
@@ -89,6 +90,7 @@ test("public request list, filters, detail conflict and responsive layout", asyn
   );
   await page.goto("http://localhost:3000/donation-requests");
   await page.getByText("Test Hospital").waitFor();
+  await page.getByText("1 Jan 2030, 10:00 PM Bangladesh time").first().waitFor();
   const backToHome = page.getByRole("link", { name: "Back to Home" });
   assert.equal(await backToHome.getAttribute("href"), "/");
   await page.getByText("Dhaka South City Corporation").waitFor();
@@ -122,6 +124,7 @@ test("public request list, filters, detail conflict and responsive layout", asyn
   );
   await page.locator('a[href="/donation-requests/507f1f77bcf86cd799439011"]').click();
   await page.getByText("Test Recipient").waitFor();
+  await page.getByText("1 Jan 2030, 10:00 PM Bangladesh time").first().waitFor();
   assert.equal(await page.getByRole("link", { name: "Back to Home" }).getAttribute("href"), "/");
   const directions = page.getByRole("link", { name: "Get directions" });
   await directions.waitFor();
@@ -131,7 +134,7 @@ test("public request list, filters, detail conflict and responsive layout", asyn
     directionsUrl.searchParams.get("destination"),
     "Test Hospital, Debidwar, Cumilla",
   );
-  for (const width of [375, 390, 768, 1280]) {
+  for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     assert(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

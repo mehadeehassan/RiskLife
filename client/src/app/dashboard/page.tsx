@@ -3,8 +3,8 @@ import { Card } from '@/components/ui/card';
 import { DashboardAnalytics } from '@/components/dashboard-analytics';
 import { requireDashboardUser } from '@/lib/server-session';
 import { CircleCheck } from 'lucide-react';
-import Image from 'next/image';
-import { DonationIllustration } from '@/components/donation-illustration';
+import { RiskLifeIllustration } from '@/components/risklife-illustration';
+import { DonorIllustrationCard } from './donor-illustration-card';
 import { RecentDonationRequests } from './recent-requests';
 
 export default async function DashboardPage() {
@@ -25,10 +25,7 @@ export default async function DashboardPage() {
               Follow requests you created and the donations you accepted.
             </p>
           </div>
-          <DonationIllustration
-            sizes="(min-width: 1280px) 256px, (min-width: 640px) 208px, 192px"
-            className="max-w-48 shadow-none sm:max-w-none"
-          />
+          <DonorIllustrationCard />
         </Card>
       ) : (
         <Card className="relative grid gap-6 overflow-hidden border-0 bg-wine text-white sm:grid-cols-[minmax(0,1fr)_13rem] sm:items-center sm:p-8 lg:p-10">
@@ -41,17 +38,15 @@ export default async function DashboardPage() {
               Welcome back, <span className="text-blush">{user.name}.</span>
             </h2>
             <p className="max-w-xl leading-relaxed text-white/75">
-              Your RiskLife workspace for request updates and community activity.
+              {user.role === 'admin'
+                ? 'A clear view of donor activity and the requests your community shares.'
+                : 'Stay close to the requests that need a helping hand in your community.'}
             </p>
             <p className="text-sm font-semibold capitalize text-blush">{user.role} account</p>
           </div>
-          <Image
-            src="/community.webp"
-            alt=""
-            width={1200}
-            height={1200}
-            sizes="(min-width: 640px) 208px, 112px"
-            className="mx-auto size-28 rounded-3xl bg-white/10 object-contain sm:size-52"
+          <RiskLifeIllustration
+            variant={user.role === 'admin' ? 'admin' : 'volunteer'}
+            className="mx-auto w-28 max-w-full rounded-3xl bg-white/10 sm:w-52"
           />
         </Card>
       )}
