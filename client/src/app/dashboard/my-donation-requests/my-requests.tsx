@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Eye, Pencil, XCircle } from "lucide-react";
 import { DonationRequestSummary } from "@/components/donation-request-summary";
 import { RequestRowsSkeleton } from "@/components/loading-skeletons";
+import { RequestAmbientGlow } from "@/components/request-ambient-glow";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { apiBase } from "@/lib/identity";
@@ -140,7 +141,8 @@ export function MyDonationRequests({ recent = false, onChange }: {
             href="/dashboard/my-donation-requests">View all</Link>
         </div>
       ) : (
-        <section className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-blush/20 p-4 shadow-card sm:p-6">
+        <section className="relative isolate overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-blush/20 p-4 shadow-card sm:p-6">
+          <RequestAmbientGlow />
           <p className="eyebrow">Your donation activity</p>
           <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Request history">
             {[false, true].map((value) => (

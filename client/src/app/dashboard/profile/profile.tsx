@@ -4,7 +4,7 @@ import { useMasterData, isValidLocation, type Choices } from "@/lib/master-data"
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
-import { Camera, Check, CircleCheck, Droplet, MapPin, MapPinned, Pencil } from "lucide-react";
+import { Camera, Check, CircleCheck, Droplet, MapPin, MapPinned, Pencil, Phone } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { DonorFields } from "@/components/donor-fields";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/fields";
 import { authClient } from "@/lib/auth-client";
+import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import type { Actor } from "@/lib/identity";
 import { useAvatar } from "@/lib/use-avatar";
 
@@ -28,9 +29,10 @@ function Details({ user, data }: { user: Actor; data: Choices }) {
     },
     { icon: MapPinned, label: "District", value: district?.name },
     { icon: MapPin, label: "Upazila", value: upazila?.name },
+    { icon: Phone, label: "Mobile Number", value: user.phoneNumber || undefined },
   ];
   return (
-    <dl className="grid gap-4 sm:grid-cols-3">
+    <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {details.map(({ icon: Icon, label, value }) => (
         <div key={label} className="rounded-2xl border bg-background p-4 sm:p-5">
           <dt className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -76,12 +78,18 @@ export function Profile({ user }: { user: Actor }) {
     const bloodGroup = data.get("bloodGroup");
     const districtId = String(data.get("districtId") ?? "");
     const upazilaId = String(data.get("upazilaId") ?? "");
+    const rawPhoneNumber = String(data.get("phoneNumber") ?? "");
+    const phoneNumber = rawPhoneNumber.trim()
+      ? normalizeBangladeshPhone(rawPhoneNumber)
+      : null;
     if (!name.trim() || name.length > 100 || /\p{Cc}/u.test(name))
       return setError("Enter a valid full name of up to 100 characters.");
     if (!choices.bloodGroups.some((group) => group.label === bloodGroup))
       return setError("Choose a blood group.");
     if (!isValidLocation(choices, districtId, upazilaId))
       return setError("Select an upazila in your district.");
+    if ((rawPhoneNumber.trim() || user.phoneNumber) && !phoneNumber)
+      return setError("Enter a valid Bangladesh mobile number like 01XXXXXXXXX.");
 
     setError("");
     setWorking("Saving…");
@@ -101,6 +109,7 @@ export function Profile({ user }: { user: Actor }) {
           bloodGroup,
           districtId,
           upazilaId,
+          ...(phoneNumber ? { phoneNumber } : {}),
           image: result.url,
         }),
       });
@@ -232,6 +241,22 @@ export function Profile({ user }: { user: Actor }) {
                 />
               </label>
               {choices && <DonorFields user={user} data={choices} />}
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Mobile Number
+                <Input
+                  name="phoneNumber"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="01XXXXXXXXX"
+                  defaultValue={user.phoneNumber ?? ""}
+                  required={!!user.phoneNumber}
+                  className="font-normal"
+                />
+                <span className="text-xs font-normal text-muted-foreground">
+                  Bangladesh mobile number; +880 formats are normalized when saved.
+                </span>
+              </label>
               {error && (
                 <p role="alert" className="text-sm font-medium break-words text-destructive">
                   {error}

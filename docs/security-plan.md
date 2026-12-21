@@ -19,7 +19,7 @@ Better Auth 1.7.31 can return success after a session deletion error. Express re
 
 ### Self-service profile (P07)
 
-All three active roles use the verified subject for `PATCH /api/users/me`. Reject any extra field including email, IDs, credentials, timestamps, role or status. Validate a nonblank name of at most 100 characters without control characters, trim it, check blood group membership and validate both location IDs against the same upazila record. Apply only supplied edits and a server timestamp with a single MongoDB $set conditioned on user ID, active status and current role.
+All three active roles use the verified subject for `PATCH /api/users/me`. Reject any extra field including email, IDs, credentials, timestamps, role or status. Validate a nonblank name of at most 100 characters without control characters, trim it, check blood group membership, validate both location IDs against the same upazila record, and normalize any supplied Bangladesh `phoneNumber` to `01XXXXXXXXX`. Apply only supplied edits and a server timestamp with a single MongoDB `$set` conditioned on user ID, active status and current role. Better Auth marks phoneNumber as optional and non-input; registration cannot set it.
 
 Send the bearer on photo upload for profile edits. Invalid bearers fail authentication. Guest signup proofs cannot authorize edits. Authenticated images use the same decoder and limits below with a centered 512 × 512 WebP crop. The profile HMAC binds purpose, actor ID, URL and expiry. Its separate cookie path is `/api/users/me`. Clear on save. A copied proof can be reused only for that actor and image within its lifetime. Canceling before save discards the preview locally. Failed saves and replacements can leave public images on ImgBB.
 
@@ -91,9 +91,9 @@ Check scalar input types before building native MongoDB filters. On signup and p
 
 ## P10 contact boundaries
 
-Check the live actor against the stored requester and assigned donor IDs for every private read, including nonpublic pending records. An admin has explicit access. A volunteer role alone grants neither party’s contact identity. Never serialize assignment emails into list, featured or management responses. Private detail uses no-store. Request contactNumber is supplied by the requester and is never attributed to the donor. A donor’s other requests are not a phone directory.
+Check the live actor against the stored requester and assigned donor IDs for every private read, including nonpublic pending records. An admin has explicit access. A volunteer role alone grants neither party’s contact identity. Never serialize assignment emails or donor phone numbers into list, featured or management responses. Private detail uses no-store. Request contactNumber is supplied by the requester and is never attributed to the donor. A donor’s other requests are not a phone directory.
 
-Use the verified bearer for the read-only confirmation dialog and the conditional write. Reject submitted identity fields. The server derives identity again from the active account, checks the expected version and appends only one winning transition. Cancellation of the dialog performs no write. A conflict re-reads detail under the current permissions.
+Use the verified bearer for the read-only confirmation dialog and the conditional write. Donors without a valid profile mobile number are directed to `/dashboard/profile` and cannot confirm. The endpoint accepts an empty body and rejects submitted identity fields; the server derives the current profile phone again and snapshots it atomically with donor ID, name, email and assignment time. The requester and admin receive the donor phone in authorized detail; the assigned donor sees the requester's approved contact. Existing assignments without a phone snapshot resolve the current profile phone only for authorized detail and are not backfilled. New snapshots do not change after profile edits. The server checks the expected version and appends only one winning transition. Cancellation of the dialog performs no write. A conflict re-reads detail under the current permissions.
 
 ## P11 activity privacy
 

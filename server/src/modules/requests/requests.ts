@@ -7,6 +7,7 @@ import {
   validCityCorporation,
   validGroup,
 } from "../master-data/master-data.ts";
+import { normalizeBangladeshPhone } from "../users/validation.ts";
 import {
   bangladeshLocalDateTimeToUtc,
   utcToBangladeshLocalDateTime,
@@ -37,23 +38,13 @@ function text(value: unknown, name: string, max: number) {
 }
 
 function contactNumber(value: unknown) {
-  if (typeof value !== "string")
+  const normalized = normalizeBangladeshPhone(value);
+  if (!normalized)
     throw {
       status: 422,
       fields: { contactNumber: "Enter a valid Bangladesh number like 01XXXXXXXXX." },
     };
-  const input = value.trim().replace(/[ ()-]/g, "");
-  const local = input.startsWith("+8801")
-    ? `0${input.slice(4)}`
-    : input.startsWith("8801")
-      ? `0${input.slice(3)}`
-      : input;
-  if (!/^01[3-9]\d{8}$/.test(local))
-    throw {
-      status: 422,
-      fields: { contactNumber: "Enter a valid Bangladesh number like 01XXXXXXXXX." },
-    };
-  return local;
+  return normalized;
 }
 
 function page(value: unknown, fallback: number, max: number) {
@@ -447,7 +438,7 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
       }
       const collection = db.collection("donationRequests");
       const [items, total] = await Promise.all([
-        collection.find(filter, { projection: { requesterId: 0, requesterName: 0, requesterEmail: 0, contactNumber: 0, assignedDonorName: 0, assignedDonorEmail: 0, address: 0, message: 0 } })
+        collection.find(filter, { projection: { requesterId: 0, requesterName: 0, requesterEmail: 0, contactNumber: 0, assignedDonorName: 0, assignedDonorEmail: 0, assignedDonorPhoneNumber: 0, address: 0, message: 0 } })
           .sort({ createdAt: -1, _id: -1 })
           .skip((pageNumber - 1) * pageSizeValue)
           .limit(pageSizeValue)
@@ -619,15 +610,40 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
 
       // Staff visibility alone never grants volunteer access to either identity.
       const canViewContact = owner || assigned || admin;
-      let donor;
+      let donor: Document | null = null;
       if ((owner || admin) && row.assignedDonorId instanceof ObjectId) {
-        // Pre-P10 assignments stored only an ID. Never look up a client-supplied user.
-        donor = row.assignedDonorName && row.assignedDonorEmail
-          ? { name: row.assignedDonorName, email: row.assignedDonorEmail }
-          : await db.collection("user").findOne(
-              { _id: row.assignedDonorId },
-              { projection: { name: 1, email: 1, _id: 0 } },
-            );
+        const hasPhoneSnapshot = Object.hasOwn(row, "assignedDonorPhoneNumber");
+        if (
+          !row.assignedDonorName ||
+          !row.assignedDonorEmail ||
+          !hasPhoneSnapshot
+        ) {
+          // Legacy assignments may resolve missing snapshots from their stored donor ID only.
+          donor = await db.collection("user").findOne(
+            { _id: row.assignedDonorId },
+            { projection: { name: 1, email: 1, phoneNumber: 1, _id: 0 } },
+          );
+        }
+        const donorPhoneNumber = hasPhoneSnapshot
+          ? typeof row.assignedDonorPhoneNumber === "string"
+            ? row.assignedDonorPhoneNumber
+            : null
+          : typeof donor?.phoneNumber === "string"
+            ? donor.phoneNumber
+            : null;
+        if (donor) {
+          donor = {
+            name: row.assignedDonorName ?? donor.name,
+            email: row.assignedDonorEmail ?? donor.email,
+            phoneNumber: donorPhoneNumber,
+          };
+        } else if (hasPhoneSnapshot) {
+          donor = {
+            name: row.assignedDonorName,
+            email: row.assignedDonorEmail,
+            phoneNumber: donorPhoneNumber,
+          };
+        }
       }
       res.json({
         ...publicRow(row),
@@ -642,6 +658,7 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
           ...((owner || admin) && row.assignedDonorId && {
             assignedDonorName: donor?.name ?? null,
             assignedDonorEmail: donor?.email ?? null,
+            assignedDonorPhoneNumber: donor?.phoneNumber ?? null,
           }),
         }),
       });
@@ -688,6 +705,19 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
       const _id = id(param(req.params.id));
       const expected = version(req);
       const actorId = new ObjectId(req.actor.id);
+      const assignedDonorPhoneNumber = normalizeBangladeshPhone(req.actor.phoneNumber);
+      if (req.actor.role === "donor" && !assignedDonorPhoneNumber) {
+        const request = await db.collection("donationRequests").findOne(
+          { _id, deletedAt: null },
+          { projection: { requesterId: 1 } },
+        );
+        if (!request) return res.status(404).json({ error: "Donation request not found." });
+        if (request.requesterId instanceof ObjectId && request.requesterId.equals(actorId))
+          return res.status(403).json({ error: "You cannot claim your own request." });
+        return res.status(422).json({
+          error: "Add a valid mobile number to your profile before confirming.",
+        });
+      }
       const now = new Date();
       const claimed = await db.collection("donationRequests").findOneAndUpdate(
         {
@@ -707,6 +737,7 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
             // Pipeline updates interpret strings starting with $ as field paths.
             assignedDonorName: { $literal: req.actor.name },
             assignedDonorEmail: { $literal: req.actor.email },
+            assignedDonorPhoneNumber: { $literal: assignedDonorPhoneNumber },
             assignedAt: now,
             updatedAt: now,
           },

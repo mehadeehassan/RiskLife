@@ -14,6 +14,11 @@ export const userFields = {
   bloodGroup: { type: "string" as const, required: true as const },
   districtId: { type: "string" as const, required: true as const },
   upazilaId: { type: "string" as const, required: true as const },
+  phoneNumber: {
+    type: "string" as const,
+    required: false as const,
+    input: false as const,
+  },
   role: {
     type: [...roles] as Role[],
     required: true,

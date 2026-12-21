@@ -8,6 +8,7 @@ import { requestsRouter } from "../src/modules/requests/requests.ts";
 import { fixtureDb } from "./master-fixture.mjs";
 
 const rows = [];
+const actorUsers = new Map();
 
 function matches(row, query) {
   return Object.entries(query).every(([key, expected]) => {
@@ -30,6 +31,13 @@ function matches(row, query) {
 
 const db = {
   collection(name) {
+    if (name === "user") {
+      return {
+        findOne(query) {
+          return actorUsers.get(query._id.toHexString()) ?? null;
+        },
+      };
+    }
     if (name === "donationRequests") {
       return {
         find(query) {
@@ -102,6 +110,7 @@ async function setup(t) {
       status: "active",
       name: "Test Donor",
       email: "donor@example.invalid",
+      phoneNumber: "01712345678",
     },
     admin: {
       id: new ObjectId().toHexString(),
@@ -109,6 +118,7 @@ async function setup(t) {
       status: "active",
       name: "Test Admin",
       email: "admin@example.invalid",
+      phoneNumber: null,
     },
     volunteer: {
       id: new ObjectId().toHexString(),
@@ -116,6 +126,7 @@ async function setup(t) {
       status: "active",
       name: "Test Volunteer",
       email: "volunteer@example.invalid",
+      phoneNumber: null,
     },
     otherDonor: {
       id: new ObjectId().toHexString(),
@@ -123,6 +134,7 @@ async function setup(t) {
       status: "active",
       name: "Other Donor",
       email: "other@example.invalid",
+      phoneNumber: "01812345678",
     },
     stranger: {
       id: new ObjectId().toHexString(),
@@ -130,8 +142,12 @@ async function setup(t) {
       status: "active",
       name: "Stranger",
       email: "stranger@example.invalid",
+      phoneNumber: "01912345678",
     },
   };
+  actorUsers.clear();
+  for (const actor of Object.values(actors))
+    actorUsers.set(actor.id, { ...actor, _id: new ObjectId(actor.id) });
   const guard = (req, res, next) => {
     const id = req.headers.authorization?.replace(/^Bearer /, "");
     if (!id) return res.status(401).json({ error: "Unauthorized" });
@@ -211,6 +227,19 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   });
   assert.equal(mismatchedSchedule.status, 422);
   assert.match((await mismatchedSchedule.json()).fields.neededAt, /match Bangladesh local time/);
+  for (const invalidSchedule of [
+    { ...body, donationDate: undefined },
+    { ...body, donationTime: undefined },
+    { ...body, donationDate: "2030-02-30" },
+    { ...body, donationDate: "2000-01-01" },
+  ]) {
+    const response = await fetch(base, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + actors.donor.id },
+      body: JSON.stringify(invalidSchedule),
+    });
+    assert.equal(response.status, 422);
+  }
   const invalid = await fetch(base, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + actors.donor.id },
@@ -227,22 +256,28 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   assert.equal(detail.status, "pending");
   assert.equal(detail.requesterName, "Test Donor");
   assert.equal(detail.neededAt, "2030-01-01T06:00:00.000Z");
+  assert(rows.at(-1).neededAt instanceof Date);
+  assert.equal(rows.at(-1).neededAt.toISOString(), detail.neededAt);
   assert.equal(detail.contactNumber, "01712345678");
   assert.equal(rows.at(-1).contactNumber, "01712345678");
   assert.equal(rows.at(-1).statusHistory[0].fromStatus, null);
   assert.equal(rows.at(-1).statusHistory[0].toStatus, "pending");
+  rows.at(-1).assignedDonorPhoneNumber = "01812345678";
   const listing = await (await fetch(base)).json();
   assert.equal(listing.items.length, 1);
   assert.equal(listing.items[0].address, undefined);
   assert.equal(listing.items[0].message, undefined);
   assert.equal(listing.items[0].requesterEmail, undefined);
   assert.equal(listing.items[0].contactNumber, undefined);
+  assert.equal(listing.items[0].assignedDonorPhoneNumber, undefined);
   const districtOnly = await fetch(base + "?districtId=1");
   assert.equal(districtOnly.status, 200);
   assert.equal((await districtOnly.json()).items.length, 1);
   const publicDetail = await fetch(base + "/" + detail.id);
   assert.equal(publicDetail.status, 200);
-  assert.equal((await publicDetail.json()).contactNumber, undefined);
+  const publicDetailBody = await publicDetail.json();
+  assert.equal(publicDetailBody.contactNumber, undefined);
+  assert.equal(publicDetailBody.assignedDonorPhoneNumber, undefined);
   const otherDonorDetail = await fetch(base + "/" + detail.id, {
     headers: { authorization: "Bearer " + actors.otherDonor.id },
   });
@@ -253,6 +288,7 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   assert.equal(featuredRequest.recipientName, body.recipientName);
   assert.equal(featuredRequest.status, "pending");
   assert.equal(featuredRequest.contactNumber, undefined);
+  assert.equal(featuredRequest.assignedDonorPhoneNumber, undefined);
   const ownerDetail = await fetch(base + "/" + detail.id, {
     headers: { authorization: "Bearer " + actors.donor.id },
   });
@@ -447,11 +483,25 @@ test("one claim wins, snapshots the actor and limits contact access to participa
   row.visibility = "public";
   assert.equal((await claim()).status, 401);
   assert.equal((await claim(owner)).status, 403);
+  const ownerPhone = owner.phoneNumber;
+  owner.phoneNumber = null;
+  assert.equal((await claim(owner)).status, 403);
+  owner.phoneNumber = ownerPhone;
   assert.equal((await claim(actors.volunteer)).status, 403);
   actors.stranger.status = "blocked";
   assert.equal((await claim(actors.stranger)).status, 403);
   actors.stranger.status = "active";
   assert.equal((await claim(actors.otherDonor, { assignedDonorEmail: owner.email })).status, 400);
+  assert.equal(
+    (await claim(actors.otherDonor, { assignedDonorPhoneNumber: owner.phoneNumber })).status,
+    400,
+  );
+  const otherDonorPhone = actors.otherDonor.phoneNumber;
+  actors.otherDonor.phoneNumber = null;
+  assert.equal((await claim(actors.otherDonor)).status, 422);
+  assert.equal(row.status, "pending");
+  assert.equal(row.version, 1);
+  actors.otherDonor.phoneNumber = otherDonorPhone;
   assert.equal(row.version, 1);
   const donors = [actors.otherDonor, actors.stranger];
   const responses = await Promise.all(donors.map((actor) => claim(actor)));
@@ -466,20 +516,43 @@ test("one claim wins, snapshots the actor and limits contact access to participa
   assert(row.assignedDonorId.equals(winner.id));
   assert.equal(row.assignedDonorName, winner.name);
   assert.equal(row.assignedDonorEmail, winner.email);
+  assert.equal(row.assignedDonorPhoneNumber, winner.phoneNumber);
   for (const actor of [owner, actors.admin]) {
     const body = await (await detail(actor)).json();
     assert.equal(body.assignedDonorEmail, winner.email);
     assert.equal(body.assignedDonorName, winner.name);
+    assert.equal(body.assignedDonorPhoneNumber, winner.phoneNumber);
   }
   const assigned = await (await detail(winner)).json();
   assert.equal(assigned.requesterEmail, owner.email);
   assert.equal(assigned.requesterName, owner.name);
   assert.equal(assigned.contactNumber, undefined);
+  assert.equal(assigned.assignedDonorPhoneNumber, undefined);
   assert.equal((await detail(donors[1-index])).status, 403);
   assert.equal((await detail()).status, 401);
   const volunteer = await (await detail(actors.volunteer)).json();
   for (const field of ["requesterName", "requesterEmail", "assignedDonorName", "assignedDonorEmail",
-    "assignedDonorId", "contactNumber"]) assert(!Object.hasOwn(volunteer, field));
+    "assignedDonorId", "assignedDonorPhoneNumber", "contactNumber"]) assert(!Object.hasOwn(volunteer, field));
+  const winnerProfile = actorUsers.get(winner.id);
+  actorUsers.set(winner.id, { ...winnerProfile, phoneNumber: "01312345678" });
+  const snapshotDetail = await (await detail(owner)).json();
+  assert.equal(snapshotDetail.assignedDonorPhoneNumber, winner.phoneNumber);
+  actorUsers.set(winner.id, winnerProfile);
+
+  const legacy = {
+    ...row,
+    _id: new ObjectId(),
+    assignedDonorId: new ObjectId(owner.id),
+    assignedDonorName: owner.name,
+    assignedDonorEmail: owner.email,
+    requesterId: new ObjectId(owner.id),
+  };
+  delete legacy.assignedDonorPhoneNumber;
+  rows.push(legacy);
+  const legacyDetail = await (await fetch(base + "/" + legacy._id.toHexString(), {
+    headers: headers(owner),
+  })).json();
+  assert.equal(legacyDetail.assignedDonorPhoneNumber, owner.phoneNumber);
   const history = (actor) => fetch(base + "/my?scope=assigned", { headers: headers(actor) });
   assert.equal((await (await history(winner)).json()).total, 1);
   assert.equal((await (await history(donors[1-index])).json()).total, 0);

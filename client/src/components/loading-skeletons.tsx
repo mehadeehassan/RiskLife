@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -77,13 +78,16 @@ export function DonationRequestListSkeleton() {
   );
 }
 
-export function DonationRequestDetailSkeleton() {
+export function DonationRequestDetailSkeleton({ header }: { header?: ReactNode }) {
   return (
     <div role="status" aria-label="Loading donation request details" className="space-y-5">
-      <Card className="space-y-5">
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-10 w-2/3" />
-        <Skeleton className="h-7 w-24 rounded-full" />
+      <Card>
+        {header}
+        <div className="space-y-5">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-10 w-2/3" />
+          <Skeleton className="h-7 w-24 rounded-full" />
+        </div>
       </Card>
       <Card className="space-y-4">
         <Skeleton className="h-7 w-56" />

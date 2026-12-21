@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { RequestAmbientGlow } from "@/components/request-ambient-glow";
 import { Input, Textarea } from "@/components/ui/fields";
 import {
   RequestLocationFields,
@@ -146,7 +147,8 @@ export function EditDonationRequest({ id }: { id: string }) {
       </Card>
     );
   return (
-    <Card className="mt-6 border-border/80 bg-gradient-to-br from-card via-card to-blush/20">
+    <Card className="relative isolate mt-6 overflow-hidden border-border/80 bg-gradient-to-br from-card via-card to-blush/20">
+      <RequestAmbientGlow />
       <form onSubmit={patch} aria-busy={working}>
         <div className="mb-6 rounded-2xl border border-primary/10 bg-background/70 p-4">
           <p className="eyebrow">Current donation schedule</p>

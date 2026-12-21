@@ -102,7 +102,7 @@ P09 implementation status: request create/list/detail/my/history/edit/soft-cance
 - **Objective and scope** Deliver pending feed, private details, donation confirmation and authorized resolution.
 - **Dependencies** P09
 - **Expected files or modules** C/app/donation-requests/[id], C/app/dashboard/my-donation-requests, S/modules/requests
-- **Acceptance** Confirm the verified identity before assignment. One claim wins. Only participants and admins may read private contacts. Preserve existing resolution rules.
+- **Acceptance** Confirm the verified identity before assignment. Donors need a saved mobile number; the server snapshots current profile contact in the atomic claim. One claim wins. Only participants and admins may read private contacts. Preserve existing resolution rules.
 - **Verification** Use requests.test.mjs and requests.live.mjs for concurrent claims, permissions, privacy and lifecycle. Use donation-requests.browser.mjs for guest login links and conflicts, and p09-authenticated.live.mjs for real dialog cancellation, confirmation, dashboard access and unrelated-user denial.
 - **Git milestone** `implement donor confirmation and mutual contact access`
 

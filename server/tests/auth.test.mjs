@@ -99,7 +99,9 @@ test("issuer, audience, server-only defaults and protected fields", () => {
   assert.equal(settings.audience, "http://localhost:4000/api");
   assert.equal(userFields.role.defaultValue, "donor");
   assert.equal(userFields.status.defaultValue, "active");
-  for (const field of [userFields.role, userFields.status]) assert.equal(field.input, false);
+  assert.equal(userFields.phoneNumber.required, false);
+  for (const field of [userFields.phoneNumber, userFields.role, userFields.status])
+    assert.equal(field.input, false);
   for (const invalid of [
     { BETTER_AUTH_SECRET: undefined },
     { BETTER_AUTH_SECRET: "short" },
@@ -142,6 +144,7 @@ test("valid keys during rotation, live user status, deletion and revocation", as
     email: donor.email,
     name: donor.name,
     image: null,
+    phoneNumber: null,
     bloodGroup: null,
     districtId: null,
     upazilaId: null,

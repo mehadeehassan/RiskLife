@@ -1,26 +1,36 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Building2, CalendarDays, MapPin, Navigation2 } from "lucide-react";
+import { Building2, CalendarDays, HeartPulse, MapPin, Navigation2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DonationRequestDetailSkeleton } from "@/components/loading-skeletons";
 import { RequestStatusBadge } from "@/components/request-status-badge";
+import { RequestAmbientGlow } from "@/components/request-ambient-glow";
+import { BackToHome } from "@/components/back-to-home";
 import Link from "next/link";
 import { Input } from "@/components/ui/fields";
 import { apiBase, verifyBearer } from "@/lib/identity";
 import { authClient } from "@/lib/auth-client";
+import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import { requestLocationLabel, formatDonationSchedule, type DonationRequest } from "@/lib/donation-requests";
 import { useMasterData } from "@/lib/master-data";
+import { cn } from "@/lib/utils";
 
 export function DonationRequestDetail({ id }: { id: string }) {
   const { data: choices } = useMasterData();
   const [item, setItem] = useState<DonationRequest | null>();
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
-  const [confirming, setConfirming] = useState<{ name: string; email: string; token: string } | null>(null);
+  const [confirming, setConfirming] = useState<{
+    name: string;
+    email: string;
+    phoneNumber: string | null;
+    token: string;
+  } | null>(null);
   const [notice, setNotice] = useState("");
+  const [phoneRequired, setPhoneRequired] = useState(false);
   const [guest, setGuest] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -65,13 +75,27 @@ export function DonationRequestDetail({ id }: { id: string }) {
     setWorking(true);
     setError("");
     setNotice("");
+    setPhoneRequired(false);
     try {
-      const { data } = await authClient.token();
-      if (!data?.token) return setError("Please log in again.");
+      const { data, error: tokenError } = await authClient.token();
+      if (!data?.token) {
+        return setError(
+          tokenError?.status === 429
+            ? "Session verification is temporarily rate-limited. Wait a moment and try again."
+            : tokenError?.status === 401
+              ? "Please log in again."
+              : "Couldn’t verify your account. Please try again.",
+        );
+      }
       const identity = await verifyBearer(data.token);
       if (identity.state !== "active") return setError("Couldn’t verify your account. Please log in again.");
       const { name, email } = identity.user;
-      setConfirming({ name, email, token: data.token });
+      const phoneNumber = normalizeBangladeshPhone(identity.user.phoneNumber ?? "");
+      if (identity.user.role === "donor" && !phoneNumber) {
+        setPhoneRequired(true);
+        return;
+      }
+      setConfirming({ name, email, phoneNumber, token: data.token });
     } catch {
       setError("Couldn’t verify your account. Please try again.");
     } finally {
@@ -99,6 +123,10 @@ export function DonationRequestDetail({ id }: { id: string }) {
       });
       if (response.status === 401) return setError("Session expired. Reopen the dialog or log in again.");
       if (response.status === 403) return setError("You cannot claim this request.");
+      if (response.status === 422) {
+        setPhoneRequired(true);
+        return;
+      }
       if (!response.ok && response.status !== 409) throw new Error();
       setNotice(response.ok ? "Donation confirmed." : "This request changed or was already claimed.");
       setItem(undefined);
@@ -111,7 +139,8 @@ export function DonationRequestDetail({ id }: { id: string }) {
     }
   }
 
-  if (item === undefined) return <DonationRequestDetailSkeleton />;
+  if (item === undefined)
+    return <DonationRequestDetailSkeleton header={<BackToHome contained />} />;
   if (item === null) return <Card role="alert">{notice} {error}</Card>;
   const location = choices ? requestLocationLabel(item, choices) : "";
   const destination = [item.hospital, item.address, location].filter(Boolean).join(", ");
@@ -122,11 +151,9 @@ export function DonationRequestDetail({ id }: { id: string }) {
     <div className="space-y-5">
       {notice && <p role="status" className="font-semibold">{notice}</p>}
       <Card className="relative isolate overflow-hidden border-border/80 bg-gradient-to-br from-card via-card to-blush/30 shadow-card">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-20 -top-20 size-64 rounded-full bg-primary/10 blur-3xl"
-        />
+        <RequestAmbientGlow />
         <div className="relative">
+          <BackToHome contained />
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
               <p className="eyebrow">Blood donation request</p>
@@ -194,6 +221,43 @@ export function DonationRequestDetail({ id }: { id: string }) {
             Get directions
           </a>
         )}
+        {item.status === "pending" && (guest || item.canClaim) && (
+          <div
+            data-request-donate-action=""
+            className="mt-6 border-t border-border/70 pt-5"
+          >
+            {phoneRequired && (
+              <p role="alert" className="mb-4 text-sm leading-relaxed text-muted-foreground">
+                Add a mobile number to your profile so the requester can coordinate with you.{" "}
+                <Link className="font-semibold text-primary underline" href="/dashboard/profile">
+                  Update your profile
+                </Link>{" "}
+                and return here to confirm.
+              </p>
+            )}
+            <div className="flex justify-end">
+            {guest ? (
+              <Link
+                className={cn(buttonVariants({ size: "lg" }), "w-full sm:w-auto")}
+                href={`/login?next=/donation-requests/${id}`}
+              >
+                <HeartPulse aria-hidden="true" />
+                Log in to donate
+              </Link>
+            ) : (
+              <Button
+                size="lg"
+                className="w-full sm:w-auto"
+                disabled={working}
+                onClick={openConfirmation}
+              >
+                <HeartPulse aria-hidden="true" />
+                {working ? "Verifying…" : "I can donate"}
+              </Button>
+            )}
+            </div>
+          </div>
+        )}
       </Card>
       {item.message && (
         <Card className="border-border/80 bg-gradient-to-br from-card to-blush/15">
@@ -202,24 +266,16 @@ export function DonationRequestDetail({ id }: { id: string }) {
         </Card>
       )}
       {item.assignedDonorName !== undefined && (
-        <Contact title="Assigned donor" name={item.assignedDonorName} email={item.assignedDonorEmail} />
+        <Contact
+          title="Assigned donor"
+          name={item.assignedDonorName}
+          email={item.assignedDonorEmail}
+          phone={item.assignedDonorPhoneNumber}
+        />
       )}
       {item.requesterEmail && (
         <Contact title="Requester contact" name={item.requesterName}
           email={item.requesterEmail} phone={item.contactNumber} />
-      )}
-      {item.status === "pending" && (guest || item.canClaim) && (
-        <div className="flex justify-end">
-          {guest ? (
-            <Link className={buttonVariants()} href={`/login?next=/donation-requests/${id}`}>
-              Log in to donate
-            </Link>
-          ) : (
-            <Button size="lg" disabled={working} onClick={openConfirmation}>
-              {working && !confirming ? "Verifying…" : "I can donate"}
-            </Button>
-          )}
-        </div>
       )}
       {error && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{error}</p>}
       <dialog
@@ -242,7 +298,13 @@ export function DonationRequestDetail({ id }: { id: string }) {
           <div className="mt-5 space-y-4 text-sm font-semibold">
             <label className="block">Donor name<Input readOnly value={confirming.name} /></label>
             <label className="block">Donor email<Input readOnly value={confirming.email} /></label>
-            <p className="font-normal">The requester will see your name and email after you confirm.</p>
+            <label className="block">
+              Donor mobile number
+              <Input readOnly value={confirming.phoneNumber ?? "Not provided"} />
+            </label>
+            <p className="font-normal">
+              The requester will see these contact details after you confirm.
+            </p>
           </div>
         )}
         <div className="mt-7 flex flex-wrap justify-end gap-2">
@@ -266,7 +328,7 @@ function Contact({ title, name, email, phone }: {
   title: string;
   name?: string | null;
   email?: string | null;
-  phone?: string;
+  phone?: string | null;
 }) {
   return (
     <Card className="[overflow-wrap:anywhere]">

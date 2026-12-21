@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-/* global document, innerWidth, process, setTimeout, URL */
+/* global document, getComputedStyle, innerWidth, process, setTimeout, URL */
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -30,6 +30,7 @@ test(
     let page;
     let stage = "connecting to the test database";
     const pageErrors = [];
+    const tokenResponses = [];
     const sessions = new Map();
     const testNames = {
       owner: `P09 ${suffix.slice(0, 8)} Owner Cancellation`,
@@ -78,10 +79,74 @@ test(
         "Dashboard overflow");
     }
 
+    async function checkResponsiveLayout() {
+      const previous = page.viewportSize() ?? { width: 1280, height: 900 };
+      for (const width of [320, 375, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await checkLayout();
+      }
+      await page.setViewportSize(previous);
+    }
+
+    async function checkRequestAnimation() {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const glow = page.locator("[data-request-ambient-glow]").first();
+      await visible(glow, "Request background glow");
+      assert.notEqual(
+        await glow.evaluate((element) => getComputedStyle(element).animationName),
+        "none",
+      );
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      assert.equal(
+        await glow.evaluate((element) => getComputedStyle(element).animationName),
+        "none",
+      );
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+    }
+
+    async function captureManagementScreenshots(role) {
+      for (const width of [320, 375, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: width <= 375 ? 812 : 1000 });
+        await checkLayout();
+        const filters = page.getByRole("group", { name: "Filter requests by status" });
+        const bounds = await filters.evaluate((group) => {
+          const container = group.getBoundingClientRect();
+          return {
+            clientWidth: group.clientWidth,
+            scrollWidth: group.scrollWidth,
+            buttonsOutside: Array.from(group.querySelectorAll("button")).filter((button) => {
+              const buttonBounds = button.getBoundingClientRect();
+              return buttonBounds.left < container.left - 1 || buttonBounds.right > container.right + 1;
+            }).length,
+          };
+        });
+        assert(
+          bounds.scrollWidth <= bounds.clientWidth + 1 && bounds.buttonsOutside === 0,
+          `Status filters overflow at ${width}px: ${JSON.stringify(bounds)}`,
+        );
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.screenshot({
+        path: `/tmp/risklife-${role}-request-management-desktop.png`,
+        fullPage: true,
+      });
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.screenshot({
+        path: `/tmp/risklife-${role}-request-management-mobile.png`,
+        fullPage: true,
+      });
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    }
+
     async function checkTotals(created, assigned) {
       await navigate("/dashboard");
       if (new URL(page.url()).searchParams.get("reason") === "unavailable") {
-        mark("retrying one temporary dashboard identity failure");
+        const probe = await page.request.get(origin + "/api/auth/token", { timeout });
+        const body = await probe.json().catch(() => ({}));
+        mark(
+          `retrying dashboard identity after token endpoint HTTP ${probe.status()} ` +
+            `(retry-after=${probe.headers()["retry-after"] ?? "none"}, token=${typeof body.token === "string"})`,
+        );
         await new Promise((resolve) => setTimeout(resolve, 11000));
         await navigate("/dashboard");
       }
@@ -96,6 +161,17 @@ test(
     async function navigate(path) {
       mark(`navigating to ${path}`);
       await page.goto(origin + path, { waitUntil: "domcontentloaded", timeout });
+      if (
+        path.startsWith("/dashboard") &&
+        new URL(page.url()).searchParams.get("reason") === "unavailable"
+      ) {
+        const probe = await page.request.get(origin + "/api/auth/token", { timeout });
+        if (probe.status() === 429) {
+          mark("retrying protected navigation after token endpoint HTTP 429");
+          await page.waitForTimeout(11000);
+          await page.goto(origin + path, { waitUntil: "domcontentloaded", timeout });
+        }
+      }
     }
 
     async function waitForUrl(path) {
@@ -168,9 +244,16 @@ test(
 
     async function bearer(email) {
       await applySession(email);
-      const response = await page.request.get(origin + "/api/auth/token", { timeout });
-      await expectStatus(response, 200, "JWT issuance for a disposable browser actor");
-      return (await response.json()).token;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await page.request.get(origin + "/api/auth/token", { timeout });
+        if (response.status() === 429 && attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 11000));
+          continue;
+        }
+        await expectStatus(response, 200, "JWT issuance for a disposable browser actor");
+        return (await response.json()).token;
+      }
+      throw new Error("JWT issuance did not recover after the observed auth-token rate-limit window.");
     }
 
     async function confirmAndWait(button, pattern, label, predicate, responseLabel) {
@@ -262,6 +345,14 @@ test(
       page.setDefaultTimeout(timeout);
       page.setDefaultNavigationTimeout(timeout);
       page.on("pageerror", (error) => pageErrors.push(error.message));
+      page.on("response", (response) => {
+        if (new URL(response.url()).pathname !== "/api/auth/token") return;
+        tokenResponses.push({
+          status: response.status(),
+          retryAfter: response.headers()["retry-after"] ?? null,
+        });
+        if (tokenResponses.length > 20) tokenResponses.shift();
+      });
 
       mark("creating unique disposable identities");
       await signup(emails.owner, "P09 Browser Owner");
@@ -281,6 +372,8 @@ test(
       const ownerToken = await bearer(emails.owner);
       await navigate("/dashboard/create-donation-request");
       await visible(page.locator('input[name="recipientName"]'), "Request creation form");
+      await checkRequestAnimation();
+      await checkResponsiveLayout();
       await page.locator('input[name="recipientName"]').fill(testNames.owner);
       await page.locator('input[name="bloodGroup"][value="A+"]').check({ force: true });
       await page.locator('select[name="districtId"]').selectOption("47", { timeout });
@@ -352,6 +445,7 @@ test(
       await page.getByRole("link", { name: "Edit", exact: true }).click({ timeout });
       await visible(page.getByText("Edit donation request", { exact: true }), "Request editor");
       await visible(page.locator('input[name="contactNumber"]'), "Request phone field");
+      await checkRequestAnimation();
       assert.equal(await page.locator('input[name="contactNumber"]').inputValue(), "01712345678");
       assert.equal(await page.locator('select[name="locationType"]').inputValue(), "cityCorporation");
       assert.equal(await page.locator('select[name="cityCorporationId"]').inputValue(), "4");
@@ -447,6 +541,9 @@ test(
       await selectStatus("pending");
       const adminCard = page.locator('[data-slot="card"]').filter({ hasText: testNames.admin });
       await visible(adminCard, "Admin's pending request in management queue");
+      await checkRequestAnimation();
+      await checkResponsiveLayout();
+      await captureManagementScreenshots("admin");
       const adminCancelResponse = await confirmAndWait(
         adminCard.getByRole("button", { name: "Cancel request", exact: true }),
         /remain in the database/i,
@@ -485,9 +582,54 @@ test(
       await page.setViewportSize({ width: 360, height: 800 });
       await navigate(detailPath);
       const donate = page.getByRole("button", { name: "I can donate" });
-      await donate.click();
       const dialog = page.getByRole("dialog");
-      for (const [label, value] of [["Donor name", "P09 Browser Donor"], ["Donor email", emails.donor]]) {
+      const rateLimitNotice = page.getByRole("alert").filter({ hasText: "rate-limited" });
+      const missingPhoneNotice = page.getByRole("alert").filter({ hasText: "mobile number" });
+      await donate.click();
+      let firstResult = await Promise.race([
+        missingPhoneNotice.waitFor().then(() => "phone-required"),
+        rateLimitNotice.waitFor().then(() => "rate-limited"),
+      ]);
+      if (firstResult === "rate-limited") {
+        await page.waitForTimeout(11000);
+        await donate.click();
+        await missingPhoneNotice.waitFor();
+        firstResult = "phone-required";
+      }
+      assert.equal(firstResult, "phone-required");
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      await page.getByRole("link", { name: "Update your profile" }).click();
+      await visible(page.getByRole("button", { name: "Edit profile" }), "Profile page");
+      await page.getByRole("button", { name: "Edit profile" }).click();
+      const donorPhoneField = page.getByLabel("Mobile Number");
+      assert.equal(await donorPhoneField.inputValue(), "");
+      await donorPhoneField.fill("+880 1712345678");
+      const profileSave = waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/users/me" &&
+          response.request().method() === "PATCH",
+        "donor profile phone save",
+      );
+      await page.getByRole("button", { name: "Save changes" }).click();
+      assert.equal((await profileSave).status(), 200);
+      await visible(page.getByText("Profile saved.", { exact: true }), "Profile phone feedback");
+      assert.equal((await users.findOne({ email: emails.donor })).phoneNumber, "01712345678");
+      await navigate(detailPath);
+      await donate.click();
+      const confirmationState = await Promise.race([
+        dialog.waitFor({ state: "visible" }).then(() => "dialog"),
+        rateLimitNotice.waitFor().then(() => "rate-limited"),
+      ]);
+      if (confirmationState === "rate-limited") {
+        await page.waitForTimeout(11000);
+        await donate.click();
+      }
+      await dialog.waitFor({ state: "visible" });
+      for (const [label, value] of [
+        ["Donor name", "P09 Browser Donor"],
+        ["Donor email", emails.donor],
+        ["Donor mobile number", "01712345678"],
+      ]) {
         const field = dialog.getByLabel(label);
         assert(await field.inputValue() === value);
         assert.equal(await field.isEditable(), false);
@@ -509,14 +651,31 @@ test(
       const saved = await readAssignment();
       assert.equal(saved.status, "inprogress");
       assert(saved.assignedDonorEmail === emails.donor && saved.assignedDonorName === "P09 Browser Donor");
+      assert.equal(saved.assignedDonorPhoneNumber, "01712345678");
       assert(saved.assignedDonorId.equals((await users.findOne({ email: emails.donor }))._id));
       await navigate("/dashboard/my-donation-requests");
       await page.getByRole("button", { name: "Assigned to me" }).click();
       await visible(page.getByText(testNames.volunteerInProgress, { exact: true }), "assigned history");
+      await checkRequestAnimation();
       mark("P11 checking mobile assigned history and dashboard");
       await page.setViewportSize({ width: 320, height: 800 });
       await checkLayout();
       await checkTotals(0, 1);
+      await page.waitForTimeout(11000);
+      await page.route("**/api/auth/token", (route) =>
+        route.fulfill({ status: 429, json: { message: "Too many verification requests." } }),
+      );
+      await navigate("/dashboard");
+      await visible(
+        page.getByRole("alert").filter({ hasText: "temporarily rate-limited" }),
+        "Dashboard token throttle feedback",
+      );
+      await page.unroute("**/api/auth/token");
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await visible(
+        page.getByRole("region", { name: "Donations assigned to me", exact: true }),
+        "Dashboard metrics retry",
+      );
       await visible(page.getByText("You accepted a donation"), "assignment event");
       assert.equal(await page.getByRole("region", { name: "Donations assigned to me" })
         .locator("dd").first().innerText(), "1");
@@ -526,7 +685,13 @@ test(
       await page.locator('a[href="' + detailPath + '"]').click();
       await visible(page.getByText(emails.donor, { exact: true }), "assigned email");
       await visible(page.getByText("P09 Browser Donor", { exact: true }), "assigned name");
-      await visible(page.getByText("Unavailable", { exact: true }), "no donor phone");
+      const assignedDonorCard = page
+        .locator('[data-slot="card"]')
+        .filter({ has: page.getByRole("heading", { name: "Assigned donor", exact: true }) });
+      await visible(
+        assignedDonorCard.locator('a[href="tel:01712345678"]'),
+        "assigned donor phone",
+      );
       await signup(emails.unrelated, "P10 Unrelated");
       await applySession(emails.unrelated);
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -541,6 +706,8 @@ test(
           continue;
         }
         assert.equal(response.status(), 403);
+        assert.equal(await page.locator('a[href^="tel:"]').count(), 0);
+        assert.equal(await page.getByText("01712345678", { exact: true }).count(), 0);
         break;
       }
       await visible(page.getByText("This request is no longer available to you."), "unrelated denial");
@@ -565,6 +732,7 @@ test(
       await navigate("/dashboard/all-blood-donation-request");
       await visible(page.getByText("Volunteer request queue", { exact: true }), "Volunteer management queue");
       await expectStatus(await volunteerQueueLoad, 200, "Initial volunteer management queue");
+      await checkRequestAnimation();
       await selectStatus("pending");
       const volunteerPendingCard = page
         .locator('[data-slot="card"]')
@@ -629,6 +797,8 @@ test(
         .locator('[data-slot="card"]')
         .filter({ hasText: testNames.volunteerInProgress });
       await visible(volunteerInProgressCard, "Assigned request in volunteer queue");
+      await checkResponsiveLayout();
+      await captureManagementScreenshots("volunteer");
       const volunteerCancelResponse = await confirmAndWait(
         volunteerInProgressCard.getByRole("button", { name: "Cancel request", exact: true }),
         /remain in the database/i,
@@ -690,6 +860,7 @@ test(
         `url=${page?.url() ?? "<no page>"}`,
         `alerts=${alerts.join(" | ") || "<none>"}`,
         `pageErrors=${pageErrors.join(" | ") || "<none>"}`,
+        `tokenResponses=${JSON.stringify(tokenResponses)}`,
         `cause=${error instanceof Error ? error.message : String(error)}`,
       ].join("; ");
       throw new Error(`P09 authenticated browser verification failed: ${details}`, { cause: error });

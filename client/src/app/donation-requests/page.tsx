@@ -3,6 +3,7 @@ import { BackToHome } from "@/components/back-to-home";
 import { Navigation } from "@/components/home/navigation";
 import { getIdentity } from "@/lib/server-session";
 import { HeartPulse } from "lucide-react";
+import { RequestAmbientGlow } from "@/components/request-ambient-glow";
 
 export const metadata = { title: "Donation requests" };
 
@@ -13,10 +14,7 @@ export default async function DonationRequestsPage() {
       <Navigation user={identity.state === "active" ? identity.user : null} />
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-14">
         <section className="relative isolate overflow-hidden rounded-[2rem] border border-primary/10 bg-gradient-to-br from-card via-card to-blush/40 px-gutter py-7 shadow-card sm:px-panel sm:py-10">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-primary/10 blur-3xl"
-          />
+          <RequestAmbientGlow />
           <div className="relative max-w-3xl">
             <BackToHome />
             <p className="eyebrow mt-6">Community blood network</p>

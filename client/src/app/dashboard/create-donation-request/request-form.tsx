@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { Clock3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { RequestAmbientGlow } from "@/components/request-ambient-glow";
 import { Input, Textarea } from "@/components/ui/fields";
 import { RequestLocationFields, type RequestLocationValue } from "@/components/request-location-fields";
 import { useMasterData, isValidRequestLocation } from "@/lib/master-data";
@@ -98,7 +99,8 @@ export function CreateDonationRequest() {
   }
 
   return (
-    <Card className="mt-6 border-border/80 bg-gradient-to-br from-card via-card to-blush/20">
+    <Card className="relative isolate mt-6 overflow-hidden border-border/80 bg-gradient-to-br from-card via-card to-blush/20">
+      <RequestAmbientGlow />
       {data ? (
         <form onSubmit={submit} aria-busy={working}>
           <div className="mb-6 flex items-start gap-3 rounded-2xl border border-primary/10 bg-background/70 p-4">

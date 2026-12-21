@@ -28,6 +28,7 @@ async function setup(t) {
       if (name !== "user") return fixtureDb.collection(name);
       return {
         findOneAndUpdate(filter, update, options) {
+          if (!filter._id.equals(id)) return null;
           assert.deepEqual(filter, { _id: id, status: "active", role: "donor" });
           assert.equal(options.returnDocument, "after");
           assert.deepEqual(Object.keys(update), ["$set"]);
@@ -62,13 +63,13 @@ async function setup(t) {
   await once(server, "listening");
   const base = "http://127.0.0.1:" + server.address().port + "/api/";
   const authorization = id.toHexString();
-  function patch(input, cookie = "", authenticated = true) {
+  function patch(input, cookie = "", authenticated = true, actorId = authorization) {
     return fetch(base + "users/me", {
       method: "PATCH",
       headers: {
         "content-type": "application/json",
         cookie,
-        ...(authenticated ? { authorization } : {}),
+        ...(authenticated ? { authorization: actorId } : {}),
       },
       body: JSON.stringify(input),
     });
@@ -148,11 +149,34 @@ test("profile writes only self and returns safe fields", async (t) => {
   const profile = await response.json();
   assert.equal(profile.name, "Test");
   assert.equal(profile.id, user._id.toHexString());
+  assert.equal(profile.phoneNumber, null);
   assert.equal(profile.privateField, undefined);
   assert.equal(user.privateField, true);
   assert(user.updatedAt instanceof Date);
   assert.equal((await patch({ name: "Another" })).status, 200);
   assert.equal(user.bloodGroup, "A+");
+});
+
+test("profile normalizes mobile numbers and rejects invalid or cross-user writes", async (t) => {
+  const { user, patch } = await setup(t);
+  const added = await patch({ phoneNumber: "+880 1712345678" });
+  assert.equal(added.status, 200);
+  assert.equal((await added.json()).phoneNumber, "01712345678");
+  assert.equal(user.phoneNumber, "01712345678");
+
+  const updated = await patch({ phoneNumber: "880 1812345678" });
+  assert.equal(updated.status, 200);
+  assert.equal(user.phoneNumber, "01812345678");
+  for (const phoneNumber of ["017123456", "01112345678", "+880 1212345678", 1712345678, null]) {
+    assert.equal((await patch({ phoneNumber })).status, 400, String(phoneNumber));
+    assert.equal(user.phoneNumber, "01812345678");
+  }
+
+  const otherActor = new ObjectId().toHexString();
+  assert.equal((await patch({ name: "Other actor" }, "", true, otherActor)).status, 403);
+  assert.equal(user.name, "Original");
+  assert.equal((await patch({ userId: otherActor, phoneNumber: "01712345678" })).status, 400);
+  assert.equal(user.phoneNumber, "01812345678");
 });
 
 test("profile photo proof requires matching purpose, user and URL with mocked ImgBB", async (t) => {

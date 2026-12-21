@@ -286,7 +286,14 @@ export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
       setMetrics(undefined);
       try {
         const session = await authClient.token();
-        if (!session.data?.token) throw new Error("Please sign in again to view dashboard analytics.");
+        if (!session.data?.token) {
+          const message = session.error?.status === 429
+            ? "Session verification is temporarily rate-limited. Wait a moment, then retry."
+            : session.error?.status === 401
+              ? "Your session expired. Sign in again to view dashboard analytics."
+              : "Could not verify your session to view dashboard analytics.";
+          throw new Error(message);
+        }
         const response = await fetch(apiBase + "/dashboard/metrics", {
           headers: { Authorization: "Bearer " + session.data.token },
           cache: "no-store",

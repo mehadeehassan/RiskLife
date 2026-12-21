@@ -17,7 +17,7 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R09 | §3 ImgBB avatar | Guest, member | Preview and upload | Inspect image, upload with server key | Core | P05 |
 | R10 | §3 login, logout and return navigation | Guest, member | Login links to signup, email/password form, sign out | Session creation and revocation via R06 | Core | P06 |
 | R11 | §4 protect private pages and preserve valid login on reload | Members | Full-width dashboard, responsive sidebar, no public top navbar, role links, profile access | Identity endpoint, deny by default | Core | P06 |
-| R12 | §4 profile at `/dashboard/profile` | Members | Name, email, avatar, location and group. Read-only → Edit → Save → locked, email always locked | Self-only updates | Core | P07 |
+| R12 | §4 profile at `/dashboard/profile` | Members | Name, email, avatar, location, group and optional mobile number. Read-only → Edit → Save → locked, email always locked | Self-only updates; normalize optional Bangladesh mobile number | Core | P07 |
 | R13 | §5 public home and navigation | All | Logo and requests, guest login or member funding and avatar menu with dashboard and logout | Session-aware state | Core | P08 |
 | R14 | §5 hero heading, Join as a donor and Search Donors, original feature section | All | Link to registration and search, explain matching | Published feature | Core | P08 |
 | R15 | §5 contact form and phone, useful themed footer, current X mark for social link | All | Validated email handoff, phone and real links | No simulated delivery | Core | P08 |
@@ -26,7 +26,7 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R18 | §4.1 edit on separate page with update action, cancel via confirmation | Active donor owner or admin, pending only | Shared edit and cancellation confirmation UI | Scoped versioned edits and soft cancellation | Core | P09 |
 | R19 | §6 public pending requests only | All | Recipient, location, group, date, time, View | Limited pending projection | Core | P10 |
 | R20 | §7 private details with all creation fields, guest to login then return | Members | Full detail page | Enforce visibility by state | Core | P10 |
-| R21 | §7 Donate opens modal with locked donor name/email and Confirm | Donor, admin | Show result or stale claim | Atomic pending → inprogress, bind authenticated donor | Core | P10 |
+| R21 | §7 Donate opens modal with locked donor name/email/mobile and Confirm | Donor, admin | Donor must add a mobile number in profile before confirmation; show server-backed contact read-only | Atomic pending → inprogress, bind authenticated donor and snapshot profile contact | Core | P10 |
 | R22 | §4.1 resolve inprogress to done or canceled only | Assigned donor, requester, staff | Done and Cancel only during inprogress, hide after either | Authorize transition, prevent replay | Core | P10 |
 | R23 | §4.1 donor home `/dashboard` | Donor | Named welcome, up to three newest own requests, hide section if empty, View all link | Requester scope and limit | Core | P11 |
 | R24 | §4.1 recent and full tables share columns and controls | Donor | Recipient, district/upazila only, date/time, group, status, assigned name/email only in progress, view/edit/cancel and eligible transitions | Authorized row data | Core | P11 |

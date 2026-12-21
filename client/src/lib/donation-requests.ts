@@ -26,6 +26,7 @@ export type DonationRequest = {
   assignedDonorId?: string | null;
   assignedDonorName?: string | null;
   assignedDonorEmail?: string | null;
+  assignedDonorPhoneNumber?: string | null;
   requesterName?: string;
   requesterEmail?: string;
 };

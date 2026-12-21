@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
-/* global URL, document, history, innerWidth */
+/* global URL, document, getComputedStyle, history, innerWidth */
 import test from "node:test";
 import { chromium } from "playwright";
 
 test("public request list, filters, detail conflict and responsive layout", async (t) => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const context = await browser.newContext({ timezoneId: "America/Los_Angeles" });
+  const context = await browser.newContext({
+    timezoneId: "America/Los_Angeles",
+    reducedMotion: "no-preference",
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const errors = [];
   const listQueries = [];
   page.on("pageerror", (error) => errors.push(error.name));
@@ -91,6 +95,17 @@ test("public request list, filters, detail conflict and responsive layout", asyn
   await page.goto("http://localhost:3000/donation-requests");
   await page.getByText("Test Hospital").waitFor();
   await page.getByText("1 Jan 2030, 10:00 PM Bangladesh time").first().waitFor();
+  const listGlow = page.locator("[data-request-ambient-glow]").first();
+  assert.notEqual(
+    await listGlow.evaluate((element) => getComputedStyle(element).animationName),
+    "none",
+  );
+  const requestCard = page.locator('[data-slot="card"]').filter({ hasText: "Test Recipient" });
+  await requestCard.hover();
+  assert.notEqual(
+    await requestCard.evaluate((element) => getComputedStyle(element).translate),
+    "none",
+  );
   const backToHome = page.getByRole("link", { name: "Back to Home" });
   assert.equal(await backToHome.getAttribute("href"), "/");
   await page.getByText("Dhaka South City Corporation").waitFor();
@@ -98,6 +113,20 @@ test("public request list, filters, detail conflict and responsive layout", asyn
     await page.setViewportSize({ width, height: 850 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width));
   }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(
+    await listGlow.evaluate((element) => getComputedStyle(element).animationName),
+    "none",
+  );
+  assert.equal(
+    await requestCard.evaluate((element) => getComputedStyle(element).transitionDuration),
+    "0s",
+  );
+  assert.equal(
+    await requestCard.evaluate((element) => getComputedStyle(element).translate),
+    "none",
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const district = page.locator('select[name="districtId"]');
   const locationType = page.locator('select[name="locationType"]');
   const upazila = page.locator('select[name="upazilaId"]');
@@ -123,9 +152,30 @@ test("public request list, filters, detail conflict and responsive layout", asyn
     ),
   );
   await page.locator('a[href="/donation-requests/507f1f77bcf86cd799439011"]').click();
-  await page.getByText("Test Recipient").waitFor();
+  await page.waitForURL((url) => url.pathname === "/donation-requests/507f1f77bcf86cd799439011");
+  await page.getByRole("heading", { name: "Test Recipient", level: 1 }).waitFor();
   await page.getByText("1 Jan 2030, 10:00 PM Bangladesh time").first().waitFor();
   assert.equal(await page.getByRole("link", { name: "Back to Home" }).getAttribute("href"), "/");
+  assert.equal(await page.locator("[data-back-to-home-container]").count(), 1);
+  assert.equal(
+    await page.locator("[data-back-to-home-container]").evaluate((element) =>
+      Boolean(element.closest('[data-slot="card"]')),
+    ),
+    true,
+  );
+  const donateAction = page.locator("[data-request-donate-action]");
+  assert.equal(await donateAction.locator("a").count(), 1);
+  assert.equal(
+    await donateAction.locator("a").evaluate((element) =>
+      Boolean(element.closest('[data-slot="card"]')),
+    ),
+    true,
+  );
+  const detailGlow = page.locator("[data-request-ambient-glow]").first();
+  assert.notEqual(
+    await detailGlow.evaluate((element) => getComputedStyle(element).animationName),
+    "none",
+  );
   const directions = page.getByRole("link", { name: "Get directions" });
   await directions.waitFor();
   const directionsUrl = new URL(await directions.getAttribute("href"));
@@ -141,6 +191,12 @@ test("public request list, filters, detail conflict and responsive layout", asyn
       `detail page overflow at ${width}px`,
     );
   }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(
+    await detailGlow.evaluate((element) => getComputedStyle(element).animationName),
+    "none",
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   assert.equal(await page.getByRole("link", { name: "Log in to donate" }).getAttribute("href"),
     "/login?next=/donation-requests/507f1f77bcf86cd799439011");
   assert.equal(await page.getByRole("dialog").count(), 0);
@@ -193,12 +249,20 @@ test("a competing claim closes the dialog and refreshes stale access", async (t)
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 320, height: 750 } });
   page.setDefaultTimeout(12000);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const id = "507f1f77bcf86cd799439011";
   const path = "/donation-requests/" + id;
   let submissions = 0;
   await page.route("**/api/auth/token", (route) => route.fulfill({ json: { token: "test-only" } }));
   await page.route("**/api/auth/me", (route) => route.fulfill({
-    json: { id: "fixture", name: "Fixture", email: "fixture@example.invalid", role: "donor", status: "active" },
+    json: {
+      id: "fixture",
+      name: "Fixture",
+      email: "fixture@example.invalid",
+      phoneNumber: "01712345678",
+      role: "donor",
+      status: "active",
+    },
   }));
   await page.route("**/api" + path, (route) => submissions
     ? route.fulfill({ status: 403, json: {} })
@@ -213,12 +277,70 @@ test("a competing claim closes the dialog and refreshes stale access", async (t)
     return route.fulfill({ status: 409, json: { code: "CLAIM_CONFLICT" } });
   });
   await page.goto("http://localhost:3000" + path, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "I can donate" }).waitFor();
+  assert.equal(await page.locator("[data-request-donate-action] button").count(), 1);
   await page.getByRole("button", { name: "I can donate" }).click();
-  await page.getByRole("dialog").waitFor();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor();
+  const mobile = dialog.getByLabel("Donor mobile number");
+  assert.equal(await mobile.inputValue(), "01712345678");
+  assert.equal(await mobile.isEditable(), false);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByRole("button", { name: "Confirm Donation" }).click();
   await page.getByText(/already claimed.*no longer available/).waitFor();
   assert.equal(submissions, 1);
   assert.equal(await page.getByRole("dialog").count(), 0);
   assert.equal(await page.getByRole("button", { name: "I can donate" }).count(), 0);
+});
+
+test("donor without a saved phone is directed to their profile before confirmation", async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  const id = "507f1f77bcf86cd799439012";
+  let claims = 0;
+  await page.route("**/api/auth/token", (route) =>
+    route.fulfill({ json: { token: "test-only" } }),
+  );
+  await page.route("**/api/auth/me", (route) => route.fulfill({
+    json: {
+      id: "fixture",
+      name: "Fixture",
+      email: "fixture@example.invalid",
+      phoneNumber: null,
+      role: "donor",
+      status: "active",
+    },
+  }));
+  await page.route("**/api/donation-requests/" + id, (route) => route.fulfill({
+    json: {
+      id,
+      recipientName: "Recipient",
+      bloodGroup: "A+",
+      districtId: "1",
+      locationType: "upazila",
+      upazilaId: "1",
+      cityCorporationId: null,
+      neededAt: null,
+      hospital: "Hospital",
+      status: "pending",
+      version: 1,
+      canClaim: true,
+    },
+  }));
+  page.on("request", (request) => {
+    if (request.url().endsWith("/confirm")) claims++;
+  });
+  await page.goto("http://localhost:3000/donation-requests/" + id, {
+    waitUntil: "domcontentloaded",
+  });
+  await page.getByRole("button", { name: "I can donate" }).click();
+  await page.getByRole("alert").filter({ hasText: "mobile number" }).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(
+    await page.getByRole("link", { name: "Update your profile" }).getAttribute("href"),
+    "/dashboard/profile",
+  );
+  assert.equal(claims, 0);
 });

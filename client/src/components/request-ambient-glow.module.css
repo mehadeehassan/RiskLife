@@ -1,0 +1,36 @@
+.glow {
+  position: absolute;
+  z-index: -1;
+  top: -4rem;
+  right: -3rem;
+  width: clamp(10rem, 26vw, 18rem);
+  aspect-ratio: 1;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgb(190 24 61 / 14%) 0%,
+    rgb(244 114 182 / 8%) 40%,
+    transparent 72%
+  );
+  filter: blur(1.25rem);
+  animation: request-glow 18s ease-in-out infinite alternate;
+}
+
+@keyframes request-glow {
+  from {
+    opacity: 0.55;
+    transform: translate3d(0, 0, 0) scale(0.96);
+  }
+
+  to {
+    opacity: 0.85;
+    transform: translate3d(-0.75rem, 0.5rem, 0) scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow {
+    animation: none;
+  }
+}

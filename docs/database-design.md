@@ -16,7 +16,7 @@ The additionalFields schema makes role (donor, volunteer, admin) and status (act
 
 | Model | Important data and relationships | Constraints and access |
 |---|---|---|
-| `user` | _id, name, normalized email, emailVerified, image, createdAt, updatedAt. P04 adds role and status. P05 adds required bloodGroup, districtId and upazilaId strings | Unique normalized email. Server defaults donor and active. Only allowlisted profile edits or dedicated admin actions. |
+| `user` | _id, name, normalized email, emailVerified, image, optional canonical `phoneNumber` (`01XXXXXXXXX`), createdAt, updatedAt. P04 adds role and status. P05 adds required bloodGroup, districtId and upazilaId strings | Unique normalized email. Server defaults donor and active. Only allowlisted profile edits or dedicated admin actions. Older users may omit phoneNumber. |
 | `session` | _id, token, userId → user, expiresAt, createdAt, updatedAt, optional adapter metadata | Unique token, userId lookup, expiry cleanup per adapter. Check expiry even before cleanup. |
 | `account` | providerId, accountId, userId → user, credential hash, adapter dates | User lookup, unique provider/account identity per verified adapter schema. Never expose. |
 | `verification` | identifier, value, expiresAt and adapter dates | Adapter-managed transient records when used. No required email verification or recovery during grading. |
@@ -49,7 +49,7 @@ P09.5 dashboard analytics are computed read-only from `donationRequests` and `us
 | Create | Active donor, valid body | Insert pending, requester from actor, unassigned, version 1 |
 | Edit | Active donor or admin, _id, pending, expected version, requesterId = actor unless admin | Change allowed details and increment version |
 | Cancel pending | Active donor owner or admin, _id, pending, expected version, requesterId = actor unless admin | Set canceled, resolvedAt, resolvedBy and updatedAt; append statusHistory and increment version atomically |
-| Confirm | Active donor or admin, _id, pending, assignedDonorId null, requesterId differs from actor, expected version, future neededAt | Set inprogress, assignedDonorId, assignedDonorName, assignedDonorEmail from actor, assignedAt and updatedAt, append history and increment version together |
+| Confirm | Active donor or admin, _id, pending, assignedDonorId null, requesterId differs from actor, expected version, future neededAt; a donor must have a valid saved phone | Set inprogress, assignedDonorId, assignedDonorName, assignedDonorEmail and assignedDonorPhoneNumber from the live actor, assignedAt and updatedAt, append history and increment version atomically |
 | Resolve | Active member, _id, inprogress, expected version, actor is assigned donor, requester, admin or volunteer | Set done or canceled, resolvedAt and resolvedBy, keep assignment, append statusHistory and increment version |
 | Settle | Stored transaction and expected amount, currency and environment, verified provider evidence, state eligible for settlement | Set paid, validation references and paidAt once. Duplicate evidence for same payment returns prior result. |
 
@@ -72,7 +72,7 @@ The compatibility audit found every existing user stored a known blood label and
 
 ## P10 assignment snapshots
 
-The existing `donationRequests` document gains two strings at confirmation, `assignedDonorName` and `assignedDonorEmail`. Both are MongoDB pipeline literals, including names beginning with a dollar sign. Authorization always uses stored ObjectIds. Older assignments without snapshots use an authorized projection of name and email from the stored donor ID. Missing accounts yield unavailable values. No backfill, new collection, phone field or index is required. The existing assigned-donor history index supports the dashboard filter.
+The existing `donationRequests` document stores `assignedDonorName`, `assignedDonorEmail`, and nullable `assignedDonorPhoneNumber` snapshots at confirmation. Values are MongoDB pipeline literals, including names beginning with a dollar sign. Donor confirmation derives the canonical phone from the freshly loaded active user; the empty request body cannot supply it. Donors without a valid profile phone receive 422; admins retain the existing claim permission, with a nullable snapshot when no phone is available. Authorization always uses stored ObjectIds. Older assignments without a phone snapshot resolve the current profile phone only in authorized requester/admin detail, using the stored donor ID; no data is backfilled. If that profile has no number, details show unavailable. New snapshots remain unchanged after later profile edits. No new collection or index is required. The existing assigned-donor history index supports the dashboard filter.
 
 ## P11 activity reads
 

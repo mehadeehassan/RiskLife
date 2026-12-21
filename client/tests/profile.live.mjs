@@ -98,6 +98,7 @@ test("profile access, preview, validation, persistence, responsive shell and log
     { id: randomUUID() },
     { districtId: "2", upazilaId: "1" },
     { image: "https://i.ibb.co/other/file.webp" },
+    { phoneNumber: "01712345" },
   ]) {
     assert.equal((await patch(data)).status(), 400);
   }
@@ -162,6 +163,22 @@ test("profile access, preview, validation, persistence, responsive shell and log
     await page.reload();
     await page.locator("main").getByText(name).waitFor();
   }
+  await button("Edit profile").click();
+  assert.equal(await field("phoneNumber").inputValue(), "");
+  await field("phoneNumber").fill("01712345");
+  await button("Save changes").click();
+  await page.getByText(/Enter a valid Bangladesh mobile number/).waitFor();
+  await field("phoneNumber").fill("+880 1712345678");
+  await button("Save changes").click();
+  await page.getByText("Profile saved.").waitFor();
+  assert.equal((await users.findOne({ _id: fixture._id, email })).phoneNumber, "01712345678");
+  await page.reload();
+  await page.locator("main").getByText("01712345678", { exact: true }).waitFor();
+  await button("Edit profile").click();
+  await field("phoneNumber").fill("880 1812345678");
+  await button("Save changes").click();
+  await page.getByText("Profile saved.").waitFor();
+  assert.equal((await users.findOne({ _id: fixture._id, email })).phoneNumber, "01812345678");
   await responsive();
   await button("Edit profile").click();
   await responsive();

@@ -12,6 +12,7 @@ type Actor = {
   name: string;
   email: string;
   image: string | null;
+  phoneNumber: string | null;
   role: Role;
   status: "active";
 };
@@ -26,6 +27,7 @@ export const actorProjection = {
   name: 1,
   email: 1,
   image: 1,
+  phoneNumber: 1,
   role: 1,
   status: 1,
   bloodGroup: 1,
@@ -41,6 +43,7 @@ export function activeActor(user: Document, id: string): Actor | undefined {
     name: user.name,
     email: user.email,
     image: user.image ?? null,
+    phoneNumber: typeof user.phoneNumber === "string" ? user.phoneNumber : null,
     bloodGroup: user.bloodGroup ?? null,
     districtId: user.districtId ?? null,
     upazilaId: user.upazilaId ?? null,

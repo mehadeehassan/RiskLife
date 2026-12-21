@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, Eye, XCircle } from "lucide-react";
 import { DonationRequestSummary } from "@/components/donation-request-summary";
 import { RequestRowsSkeleton } from "@/components/loading-skeletons";
+import { RequestAmbientGlow } from "@/components/request-ambient-glow";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useMasterData } from "@/lib/master-data";
@@ -106,32 +107,35 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   return (
-    <div className="mt-7">
-      <section className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-blush/20 p-4 shadow-card sm:p-6">
-        <p className="eyebrow">{role === "admin" ? "Operations" : "Community support"}</p>
-        <h3 className="display mt-2 text-2xl">Request queue</h3>
-        <p className="mt-1 text-sm text-muted-foreground">Review requests and filter by their current status.</p>
-        <div
-          role="group"
-          aria-label="Filter requests by status"
-          className="mt-4 flex gap-2 overflow-x-auto border-t border-border/70 pt-4 pb-2"
-        >
-          {filters.map((filter) => (
-            <Button
-              key={filter.value}
-              size="sm"
-              variant={status === filter.value ? "primary" : "outline"}
-              aria-pressed={status === filter.value}
-              onClick={() => {
-                setStatus(filter.value);
-                setPage(1);
-                setActionError("");
-                setNotice("");
-              }}
-            >
-              {filter.label}
-            </Button>
-          ))}
+    <div>
+      <section className="relative isolate overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-blush/20 p-4 shadow-card sm:p-6">
+        <RequestAmbientGlow />
+        <div className="relative">
+          <p className="eyebrow">{role === "admin" ? "Operations" : "Community support"}</p>
+          <h3 className="display mt-2 text-2xl">Request queue</h3>
+          <p className="mt-1 text-sm text-muted-foreground">Review requests and filter by their current status.</p>
+          <div
+            role="group"
+            aria-label="Filter requests by status"
+            className="mt-4 flex flex-wrap gap-2 border-t border-border/70 pt-4"
+          >
+            {filters.map((filter) => (
+              <Button
+                key={filter.value}
+                size="sm"
+                variant={status === filter.value ? "primary" : "outline"}
+                aria-pressed={status === filter.value}
+                onClick={() => {
+                  setStatus(filter.value);
+                  setPage(1);
+                  setActionError("");
+                  setNotice("");
+                }}
+              >
+                {filter.label}
+              </Button>
+            ))}
+          </div>
         </div>
       </section>
       {masterDataNotice}

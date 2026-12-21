@@ -5,9 +5,8 @@ import { useRouter } from "next/navigation";
 import type { MouseEvent } from "react";
 import { ArrowLeft } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 
-export function BackToHome() {
+export function BackToHome({ contained = false }: { contained?: boolean }) {
   const router = useRouter();
 
   function navigateBack(event: MouseEvent<HTMLAnchorElement>) {
@@ -21,14 +20,28 @@ export function BackToHome() {
     router.back();
   }
 
-  return (
+  const link = (
     <Link
       href="/"
       onClick={navigateBack}
-      className={cn(buttonVariants({ variant: "outline" }), "mb-6")}
+      className={buttonVariants({
+        variant: contained ? "ghost" : "outline",
+        size: contained ? "sm" : "md",
+      })}
     >
       <ArrowLeft aria-hidden="true" />
       Back to Home
     </Link>
+  );
+
+  return contained ? (
+    <div
+      data-back-to-home-container=""
+      className="mb-5 inline-flex w-fit rounded-2xl border border-primary/10 bg-card/80 p-1.5 shadow-sm"
+    >
+      {link}
+    </div>
+  ) : (
+    <div className="mb-6">{link}</div>
   );
 }

@@ -6,6 +6,7 @@ export type Actor = {
   name: string;
   email: string;
   image: string | null;
+  phoneNumber?: string | null;
   role: "donor" | "volunteer" | "admin";
   status: "active";
 };
@@ -35,6 +36,13 @@ export async function verifyBearer(token: string): Promise<Identity> {
     return { state: "blocked" };
   }
   if (!user.id || typeof user.name !== "string" || typeof user.email !== "string") {
+    return { state: "unavailable" };
+  }
+  if (
+    user.phoneNumber !== undefined &&
+    user.phoneNumber !== null &&
+    typeof user.phoneNumber !== "string"
+  ) {
     return { state: "unavailable" };
   }
   return { state: "active", user };

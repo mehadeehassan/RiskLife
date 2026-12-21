@@ -3,9 +3,9 @@ import { ObjectId, type Db } from "mongodb";
 import { activeActor, actorProjection } from "../../middleware/auth.ts";
 import { profileProofPath, proofCookie, verifiedAvatar } from "../uploads/avatar.ts";
 import { validGroup, validArea } from "../master-data/master-data.ts";
-import { validName } from "./validation.ts";
+import { normalizeBangladeshPhone, validName } from "./validation.ts";
 
-const editable = ["name", "bloodGroup", "districtId", "upazilaId", "image"];
+const editable = ["name", "bloodGroup", "districtId", "upazilaId", "image", "phoneNumber"];
 
 export function usersRouter(db: Db, guard: RequestHandler, secret: string) {
   const router = Router();
@@ -24,7 +24,7 @@ export function usersRouter(db: Db, guard: RequestHandler, secret: string) {
       return invalid("Unexpected profile fields.");
     }
 
-    const { name, bloodGroup, districtId, upazilaId, image } = body;
+    const { name, bloodGroup, districtId, upazilaId, image, phoneNumber } = body;
     const changes: Record<string, string> = {};
     if (name !== undefined) {
       if (!validName(name)) return invalid("Enter a valid full name.");
@@ -52,6 +52,12 @@ export function usersRouter(db: Db, guard: RequestHandler, secret: string) {
       if (typeof image !== "string" || !verifiedAvatar(req.get("cookie"), image, secret, actor.id))
         return invalid("Upload your photo again.");
       changes.image = image;
+    }
+    if (phoneNumber !== undefined) {
+      const normalizedPhoneNumber = normalizeBangladeshPhone(phoneNumber);
+      if (!normalizedPhoneNumber)
+        return invalid("Enter a valid Bangladesh mobile number like 01XXXXXXXXX.");
+      changes.phoneNumber = normalizedPhoneNumber;
     }
 
     const user = await db
