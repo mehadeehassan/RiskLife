@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDown, ArrowUpRight, MapPin } from "lucide-react";
+import { ArrowDown, ArrowUpRight, MapPin, Search } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Container } from "@/components/container";
 import { Navigation } from "@/components/home/navigation";
@@ -60,6 +60,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                 Find donation requests
                 <ArrowDown size={16} />
               </a>
+              <Link
+                href="/search"
+                className="flex min-h-11 items-center gap-2 text-sm font-semibold underline decoration-primary/40 underline-offset-8 hover:text-primary"
+              >
+                Search donors
+                <Search size={16} aria-hidden="true" />
+              </Link>
             </div>
           </div>
           <HeroVisual />

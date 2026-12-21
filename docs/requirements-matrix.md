@@ -32,7 +32,7 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R24 | §4.1 recent and full tables share columns and controls | Donor | Recipient, district/upazila only, date/time, group, status, assigned name/email only in progress, view/edit/cancel and eligible transitions | Authorized row data | Core | P11 |
 | R25 | §4.1 `/dashboard/my-donation-requests` | Donor | All owned rows, four status filters, separate assigned view | Scope by actor, never arbitrary user | Core | P11 |
 | R26 | §4.1 pagination challenge | Donor | Accessible paging, reset on filter change | Bounded list and count | Challenge | P11 |
-| R27 | §9 public donor search | All | Initially blank, submit group, district and upazila, display matches below | Exact filters, active donors, minimal public fields | Challenge | P12 |
+| R27 | §9 public donor search | All | No initial donor fetch; require explicit submit of group, district and dependent upazila; show accessible loading, error, empty and paged results | Exact active-donor matches, server-validated active location pair, public name/image/group/area only; no contact or auth fields | Challenge | P12 |
 | R28 | §2 bootstrap first admin in database | Operator | No signup override | Controlled one-time promotion and verification | Core | P13 |
 | R29 | §4.2 `/dashboard/all-users` | Admin | Paged table, avatar, email, name, role, status, active/blocked filter, action menu | Admin-only query | Core | P13 |
 | R30 | §4.2 block active and unblock blocked accounts | Admin | State-specific actions | Invalidate sessions, enforce immediately | Core | P13 |

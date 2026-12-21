@@ -61,6 +61,10 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
     }),
   );
   await page.goto("http://localhost:3000/");
+  assert.equal(
+    await page.getByRole("link", { name: /Search donors/ }).getAttribute("href"),
+    "/search",
+  );
   const hero = page.getByTestId("homepage-donor-visual");
   const portrait = hero.getByRole("img", { name: "A donor receiving care in a community clinic." });
   const portraitLoaded = await portrait.evaluate(async (image) => {
@@ -127,5 +131,10 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
   ]);
   await page.getByRole("heading", { name: "Featured Recipient" }).waitFor();
   assert.equal(new URL(page.url()).pathname, "/donation-requests/507f1f77bcf86cd799439011");
+  await page.goto("http://localhost:3000/");
+  const searchDonors = page.getByRole("link", { name: /Search donors/ });
+  assert.equal(await searchDonors.getAttribute("href"), "/search");
+  await Promise.all([page.waitForURL("**/search"), searchDonors.click()]);
+  await page.getByRole("heading", { name: "Find a donor near you" }).waitFor();
   assert.deepEqual(errors, []);
 });

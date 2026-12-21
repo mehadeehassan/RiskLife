@@ -17,7 +17,7 @@ export default async function DashboardPage() {
           <div className="min-w-0 space-y-3">
             <Badge
               variant="success"
-              className="capitalize bg-rose-100 text-green-600 border border-rose-200 font-semibold"
+              className="capitalize bg-rose-100 text-shadow-green-600 border border-rose-200 font-semibold"
             >
               <CircleCheck /> {user.status} donor account
             </Badge>
@@ -35,7 +35,7 @@ export default async function DashboardPage() {
           <div className="min-w-0 space-y-4">
             <Badge
               variant="success"
-              className="capitalize bg-rose-100 text-green-600 border border-rose-200 font-semibold"
+              className="capitalize bg-rose-100 text-shadow-green-600 border border-rose-200 font-semibold"
             >
               <CircleCheck />
               {user.status}

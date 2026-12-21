@@ -10,7 +10,7 @@ export function Avatar({
   preview,
   className,
 }: {
-  user: Actor;
+  user: Pick<Actor, "name" | "image">;
   preview?: string;
   className?: string;
 }) {
@@ -37,7 +37,7 @@ export function Avatar({
           width={112}
           height={112}
           className="size-full object-cover"
-          alt={preview ? "Selected photo" : "Profile photo"}
+          alt={preview ? "Selected photo" : `${user.name} profile photo`}
           onError={() => setFailed(src)}
         />
       ) : (

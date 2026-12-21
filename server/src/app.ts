@@ -12,6 +12,7 @@ export function createApp(
   requests?: express.Router,
   master?: express.Router,
   dashboard?: express.Router,
+  donors?: express.Router,
 ) {
   const app = express();
 
@@ -23,6 +24,7 @@ export function createApp(
   if (requests) app.use("/api/donation-requests", requests);
   if (master) app.use("/api/master-data", master);
   if (dashboard) app.use("/api/dashboard", dashboard);
+  if (donors) app.use("/api/donors", donors);
   app.use(express.json());
 
   app.use("/api", healthRouter(ping));

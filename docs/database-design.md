@@ -24,7 +24,7 @@ The additionalFields schema makes role (donor, volunteer, admin) and status (act
 
 P05 uses [Better Auth additional fields](https://www.better-auth.com/docs/concepts/database) and the existing optional image field. The session hook reads the new user through Better Auth's transaction-aware adapter, so it can see the insert before commit. Registration uses the existing email uniqueness constraint and creates no additional indexes or collections. Only the verified public URL is stored for a photo. No binary data or upload credentials enter MongoDB. No automatic updates to earlier records. Review missing donor fields before using those records for future search.
 
-Use `user` as the sole profile and authority source. Search index `(role,status,bloodGroup,districtId,upazilaId,_id)` and filtered admin index `(status,createdAt desc,_id desc)`. Test unfiltered sorting with explain before adding more. Avoid duplicating email in business documents. Resolve current names and authorized emails by ID via projection or one batched lookup. Do not delete identity records through the management UI.
+Use `user` as the sole profile and authority source. P12 ensures the `active_donor_directory` compound index `(role,status,bloodGroup,districtId,upazilaId,name,_id)` for its exact three-filter query and stable name ordering; it does not include contact or authentication fields. The filtered admin index `(status,createdAt desc,_id desc)` is also required. Test unfiltered sorting with explain before adding more. Avoid duplicating email in business documents. Resolve current names and authorized emails by ID via projection or one batched lookup. Do not delete identity records through the management UI.
 
 ## Application collections
 
