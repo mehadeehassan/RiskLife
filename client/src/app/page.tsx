@@ -1,6 +1,6 @@
-import Image from "next/image";
+import { DonationIllustration } from "@/components/donation-illustration";
 import Link from "next/link";
-import { ArrowDown, ArrowUpRight, Heart, MapPin } from "lucide-react";
+import { ArrowDown, ArrowUpRight, MapPin } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Container } from "@/components/container";
 import { Navigation } from "@/components/home/navigation";
@@ -20,30 +20,6 @@ const steps = [
   ],
 ];
 
-function Seal() {
-  return (
-    <div
-      aria-hidden
-      className="absolute bottom-[8%] -left-[7%] grid aspect-square w-[25%] -rotate-12 place-items-center rounded-full border-4 border-background bg-primary text-white"
-    >
-      <svg
-        viewBox="0 0 120 120"
-        className="absolute inset-0 size-full fill-current text-[11px] font-bold tracking-[2.1px]"
-      >
-        <defs>
-          <path id="seal" d="M60 60m-44 0a44 44 0 1 1 88 0a44 44 0 1 1 -88 0" />
-        </defs>
-        <text>
-          <textPath href="#seal" textLength="274">
-            GIVE BLOOD • GIVE HOPE • RISKLIFE •{" "}
-          </textPath>
-        </text>
-      </svg>
-      <Heart className="size-2/5 fill-current" strokeWidth={1} />
-    </div>
-  );
-}
-
 export default async function Home({ searchParams }: PageProps<"/">) {
   if (process.env.NODE_ENV === "development" && (await searchParams).preview === "design") {
     const { DesignPreview } = await import("./design-preview");
@@ -57,7 +33,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     <>
       <Navigation user={user} />
       <main>
-        <Container className="grid items-center gap-10 py-10 md:grid-cols-[1.05fr_1fr] md:py-14 lg:gap-16 lg:py-16">
+        <Container className="grid items-center gap-8 py-9 md:grid-cols-[0.9fr_1.1fr] md:py-14 lg:gap-12 lg:py-16">
           <div>
             <p className="eyebrow flex items-center gap-2">
               <MapPin size={16} />
@@ -86,18 +62,11 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               </a>
             </div>
           </div>
-          <div className="relative mx-auto w-[90%] max-w-[31rem] md:w-full">
-            <Image
-              src="/community.webp"
-              width={1200}
-              height={1200}
-              sizes="(min-width: 1100px) 496px, (min-width: 768px) 44vw, 90vw"
-              alt="Illustration of a smiling donor after giving blood"
-              preload
-              className="aspect-square w-full rounded-[48%_48%_2rem_2rem] object-cover"
-            />
-            <Seal />
-          </div>
+          <DonationIllustration
+            preload
+            sizes="(min-width: 1216px) 616px, (min-width: 768px) 51vw, calc(100vw - 2rem)"
+            className="ring-1 ring-primary/10"
+          />
         </Container>
         <Featured />
         <section id="about" className="border-t bg-card py-16 lg:py-24">

@@ -13,26 +13,27 @@ test("guest redirect, login validation, service errors and safe return", async (
   const url = new globalThis.URL(page.url());
   assert.equal(url.pathname, "/login");
   assert.equal(url.searchParams.get("next"), "/dashboard?view=mine");
-  for (const width of [320, 360, 390, 768, 1024, 1440]) {
+  for (const width of [320, 360, 375, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     assert(
       await page.evaluate(
         () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
       ),
     );
-    const image = page.locator('img[src*="community.webp"]:visible').first();
-    const presentation = await image.evaluate((element) => {
+    const image = page.locator('img[src*="donate-blood-save-lives.png"]:visible').first();
+    const presentation = await image.evaluate(async (element) => {
+      await element.decode();
       const { width: imageWidth, height: imageHeight } = element.getBoundingClientRect();
       return {
         imageWidth,
         imageHeight,
-        objectFit: element.classList.contains("object-contain") ? "contain" : "",
+        objectFit: globalThis.getComputedStyle(element).objectFit,
         loaded: element.naturalWidth > 0,
       };
     });
     assert(presentation.loaded, `login illustration did not load at ${width}px`);
     assert.equal(presentation.objectFit, "contain");
-    assert(Math.abs(presentation.imageWidth - presentation.imageHeight) < 2);
+    assert(Math.abs(presentation.imageWidth - 1.5 * presentation.imageHeight) < 2);
   }
   const submit = page.getByRole("button", { name: "Log in", exact: true });
   const email = page.locator("[name=email]");
