@@ -77,9 +77,15 @@ See the [environment plan](docs/environment-variables.md) for deployment overrid
 
 After configuring Atlas and Better Auth, run `npm run dev` and visit `/register`. A photo is optional. To enable it, create an [ImgBB API key](https://api.imgbb.com/), set `IMGBB_API_KEY` in `server/.env` and restart Express. Use JPEG, PNG or WebP up to 2 MiB and 4096 pixels per side. Photos are publicly hosted. An upload may remain on ImgBB if signup fails.
 
-Registration signs the donor in and redirects to `/`. The login page is planned for P06. Package the monorepo's `client/src/data/blood-groups.json` and `client/src/data/upazilas.json` alongside the server at their existing paths for runtime validation.
+Registration signs the donor in and redirects to `/`. Visit [Log in](http://localhost:3000/login) or [Dashboard](http://localhost:3000/dashboard). Signed-in users visiting login or registration go to their dashboard. Package the monorepo's `client/src/data/blood-groups.json` and `client/src/data/upazilas.json` alongside the server at their existing paths for runtime validation.
 
 Run `node --test client/tests/*.test.mjs server/tests/*.test.mjs` for offline checks. For the browser test, install Chromium once with `npx playwright install chromium`, start the frontend on port 3000, then run `node --test client/tests/registration.browser.mjs`. The browser test intercepts signup and upload requests. For live checks use a dedicated test identity and nonpersonal image in an isolated environment.
+
+### Dashboard access and tests
+
+The login form supports a browser-session cookie or persistent sign-in via Remember me. Active donors, volunteers and admins share the dashboard shell. Only Dashboard is linked. The password reset label is disabled and overview sections are upcoming. Use Log out in the sidebar to end the session across dashboard tabs.
+
+Run `node --test client/tests/*.browser.mjs` with Next running on port 3000 and Playwright Chromium installed. Requests for form submission are intercepted. For a live check, run both apps against the same development Atlas database, then run `node --env-file=server/.env --test server/tests/session.live.mjs` from the root. This creates a unique temporary donor, tests login, reload, logout, expiry and revocation and removes its records. Never target production. Space repeated runs to respect the authentication rate limits.
 
 ## Project layout
 

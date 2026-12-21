@@ -23,7 +23,7 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 
 ## Project progress
 
-**Latest completed prompt** P05 · Donor registration and avatar upload, verified and awaiting manual Git review. **Overall** 5 of 20 prompts completed. P06–P20 remain pending. Setup P00 is outside the count.
+**Latest completed prompt** P06 · Login, logout and protected dashboard, verified and awaiting manual Git review. **Overall** 6 of 20 prompts completed. P07–P20 remain pending. Setup P00 is outside the count.
 
 **Partially verified** The assignment transcription has been reviewed. Issuer equivalence and acceptance of monorepo submission links remain unconfirmed. These are submission risks, not evidence of implemented product functionality.
 
@@ -94,9 +94,19 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 - **Git** Suggested milestone `implement donor registration and avatar upload`. The developer explicitly requested manual review and commit for P05. All changes including this guide remain unstaged. No P05 hash yet.
 - **Remaining work** ImgBB images can remain public after failed signup or test cleanup. No provider deletion was implemented. Package both reference JSON files with Express, and review shared proxy quotas before deployment. The login link awaits P06. No login page or later workflows added.
 
-## Environment inventory through P05
+### P06 — Login, logout and protected dashboard (implemented and verified, uncommitted)
 
-P00 introduced the names below. P01–P05 added none. P04 activates the authentication settings below. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
+- **Completed tasks** Added `client/src/app/(auth)/login/` and `client/src/app/dashboard/` with login validation, Remember me, feedback, safe return navigation, server guards, role-aware navigation, initials, a mobile dialog and clearly labelled upcoming sections. Shared `auth-frame.tsx`, `brand.tsx` and `password-field.tsx` with registration. Added `logout.tsx` and updated the registration page and form. Active accounts visiting the auth pages return to the dashboard. Registration still redirects to /.
+- **Technical decisions** Next.js 16.5.3 proxy.ts passes only navigation context to the guard. Under client/src/lib, dashboard-path.ts validates the local return destination, server-session.ts shares request-scoped server checks and identity.ts and api.ts resolve the current Express actor. Both layout and page require live verification. Existing Better Auth 1.7.31 sign-in, token, me and sign-out routes are reused. In server/src/auth/routes.ts verify session deletion before accepting logout because provider deletion errors can otherwise be suppressed. Discard client state on logout and notify other tabs. Updated README and API, architecture and security documents.
+- **Environment and database** No new variables, dependencies, endpoints, indexes or collections. JWT and role rules remain authoritative on Express. Tests used temporary identities and removed their user, account and session records.
+- **Verification** Passed npm run lint, npm run typecheck, npm run build, git diff --check and `node --test client/tests/*.test.mjs server/tests/*.test.mjs` (24 tests including client/tests/identity.test.mjs). Both `node --test client/tests/*.browser.mjs` Chromium tests passed with mocked form requests including client/tests/login.browser.mjs. `node --env-file=server/.env --test server/tests/session.live.mjs` passed with real local Next, Express and Atlas. Login and registration returned 200 on 3000, guest dashboard 307, health and readiness 200 on 4000.
+- **Additional checks** Live browser verified donor, volunteer and admin after reload, blocked login and dashboard denial, query return, cookie persistence modes, mobile drawer, two-tab sign-out, revoked/expired sessions and old JWT rejection. Mocked a 503 logout failure and verified retry. An initial rapid login sequence hit 429. Spaced requests without changing limits and repeated successfully. No unresolved failures.
+- **Git** Previous manual milestone `fdb8491df00095f84c18d37ddd32ff7c020abef6` — `implement donor registration and avatar upload`. Suggested P06 subject `implement login logout and protected dashboard access`. Developer requested no staging, commits or pushes. P06 remains unstaged for manual review.
+- **Remaining work** Password reset stays disabled. Only /dashboard exists in the return allowlist. Extend it and protect each new page as routes land. Previously rendered content can remain until the next visibility or one-minute check. No profile management, statistics or role-specific workflows in P06.
+
+## Environment inventory through P06
+
+P00 introduced the names below. P01–P06 added none. P04 activates the authentication settings below. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
 
 | Name | Owner | Classification | Purpose and status |
 |---|---|---|---|

@@ -11,6 +11,12 @@ Proposed controls and negative tests. Use the [route table](api-specification.md
 5. Set role/status input false and defaults server-side. Reject injected privilege fields and guard unused provider update, email-change and signup paths against bypass. Restrict auth routes to the documented flows. For the first admin, an authorized operator verifies the intended registered owner out of band and promotes that exact active ID in Atlas once, records the event and revokes old sessions. No public bootstrap endpoint. Subsequent promotions by another admin only. No demotion flow or self-block. Protect the last active admin against concurrent blocks with a serialized administrative operation.
 6. Derive ownership from the verified subject. Staff reads never imply write access. Reject volunteer create, edit, delete and claim calls even by direct HTTP. With two concurrent claims one must win and the other receive 409. Recheck current state, version, actor and allowed target in the same conditional mutation. Test unrelated users, self-claim, replay, terminal changes, promoted participants and a blocked assignee (staff can resolve).
 
+### Dashboard boundary (P06)
+
+Use the server session check at the layout and page boundaries and continue authenticating every private API call in Express. The path header carries navigation context only. Reject external URLs, path traversal, unsupported routes and control characters. Private responses and bearer requests are uncached. No browser token storage is used. An already rendered view may remain visible until focus or the next one-minute check. Backend session checks apply on every protected request.
+
+Better Auth 1.7.31 can return success after a session deletion error. Express rechecks the original cookie through getSession with refresh and cookie caching disabled before forwarding the provider's cookie-clearing response. If a live session remains, return 503 and let the user retry. The browser announces logout only after confirmation. Missing, revoked and expired sessions are denied. An invalidated session may look anonymous when the browser has already removed the cookie.
+
 ## Inputs and privacy
 
 - Enforce exact CORS origin, Vary Origin, allowed methods and necessary headers including Authorization, Content-Type, If-Match and Idempotency-Key. Answer OPTIONS before JWT. A disallowed origin gets no allow-origin header. Provider POSTs require independent verification and no browser cookie.

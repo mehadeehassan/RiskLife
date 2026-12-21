@@ -1,0 +1,10 @@
+export function dashboardPath(value: unknown) {
+  if (typeof value !== "string" || value.length > 2048 || /[\\\p{Cc}]/u.test(value)) {
+    return "/dashboard";
+  }
+  // Only known dashboard pages may be return destinations. Extend with future routes.
+  if (!/^\/dashboard\/?(?:[?#]|$)/.test(value)) return "/dashboard";
+  const url = new URL(value, "https://risklife.invalid");
+  url.searchParams.delete("_rsc");
+  return "/dashboard" + url.search + url.hash;
+}

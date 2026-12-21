@@ -26,6 +26,21 @@ export async function authRouter(db: Db, settings: AuthSettings, clientOrigin: s
     registration(settings, clientOrigin, auth.api.signUpEmail),
   );
   router.get(["/token", "/jwks", "/get-session"], handle);
-  router.post(["/sign-in/email", "/sign-out"], handle);
+  router.post("/sign-in/email", handle);
+  router.post(
+    "/sign-out",
+    toNodeHandler(async (request) => {
+      const response = await auth.handler(request);
+      if (!response.ok) return response;
+      // Better Auth 1.7 can clear cookies even when session deletion fails.
+      // Verify with the original cookie before relaying the clearing headers.
+      const remaining = await auth.api.getSession({
+        headers: request.headers,
+        query: { disableCookieCache: true, disableRefresh: true },
+      });
+      if (remaining) return Response.json({ error: "Logout unavailable" }, { status: 503 });
+      return response;
+    }),
+  );
   return router;
 }

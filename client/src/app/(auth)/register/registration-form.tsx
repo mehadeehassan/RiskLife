@@ -3,15 +3,8 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  ArrowRight,
-  Camera,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  LoaderCircle,
-  UserRound,
-} from "lucide-react";
+import { ArrowRight, Camera, CheckCircle2, LoaderCircle, UserRound } from "lucide-react";
+import { PasswordField } from "@/components/password-field";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, NativeSelect } from "@/components/ui/fields";
@@ -21,40 +14,6 @@ import { getDistricts, getUpazilasByDistrict, isValidLocation } from "@/lib/loca
 
 const label =
   "grid min-w-0 gap-1.5 text-sm font-semibold [&_input]:font-normal [&_select]:font-normal";
-
-function PasswordField({ confirm = false }) {
-  const [visible, setVisible] = useState(false);
-  const name = confirm ? "confirm" : "password";
-  const title = confirm ? "Confirm password" : "Password";
-  return (
-    <div className={label}>
-      <label htmlFor={name}>{title}</label>
-      <div className="relative">
-        <Input
-          required
-          id={name}
-          name={name}
-          type={visible ? "text" : "password"}
-          minLength={8}
-          maxLength={128}
-          autoComplete="new-password"
-          placeholder={confirm ? "Repeat password" : "At least 8 characters"}
-          className="pr-11"
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="absolute inset-y-0 right-0 text-muted-foreground"
-          aria-label={`${visible ? "Hide" : "Show"} ${title.toLowerCase()}`}
-          aria-pressed={visible}
-          onClick={() => setVisible(!visible)}
-        >
-          {visible ? <EyeOff /> : <Eye />}
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 export function RegistrationForm() {
   const router = useRouter();

@@ -1,28 +1,24 @@
 "use client";
 
 import { authClient } from "./auth-client";
+import { authFailure, verifyBearer, type Identity } from "./identity";
 
-let pending: Promise<string | undefined> | undefined;
+let pending: Promise<Identity> | undefined;
 
-// Share simultaneous requests only. No persistent bearer or decoded identity.
-async function getToken() {
-  pending ??= authClient
-    .token()
-    .then(({ data }) => data?.token)
-    .finally(() => {
-      pending = undefined;
-    });
-  return pending;
+async function readIdentity(): Promise<Identity> {
+  try {
+    const { data, error } = await authClient.token();
+    if (!data?.token) return authFailure(error?.status ?? 503);
+    return await verifyBearer(data.token);
+  } catch {
+    return { state: "unavailable" };
+  }
 }
 
-export async function getCurrentUser() {
-  const token = await getToken();
-  if (!token) throw new Error("Unable to authenticate the current session.");
-  const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
-  return fetch(base + "/auth/me", {
-    headers: { Authorization: `Bearer ${token}` },
-    credentials: "omit",
-    cache: "no-store",
-    redirect: "error",
+// Share concurrent checks only. No browser storage or decoded identity.
+export function getCurrentUser() {
+  pending ??= readIdentity().finally(() => {
+    pending = undefined;
   });
+  return pending;
 }

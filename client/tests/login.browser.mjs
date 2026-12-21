@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { chromium } from "playwright";
+
+test("guest redirect, login validation, service errors and safe return", async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7000);
+  const origin = "http://localhost:3000";
+  await page.goto(origin + "/dashboard?view=mine", { waitUntil: "networkidle" });
+  const url = new globalThis.URL(page.url());
+  assert.equal(url.pathname, "/login");
+  assert.equal(url.searchParams.get("next"), "/dashboard?view=mine");
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert(
+      await page.evaluate(
+        () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+      ),
+    );
+  }
+  const submit = page.getByRole("button", { name: "Log in", exact: true });
+  const email = page.locator("[name=email]");
+  const password = page.locator("[name=password]");
+  let code = 401;
+  let attempts = 0;
+  await page.route("**/api/auth/sign-in/email", async (route) => {
+    attempts++;
+    if (!code) return route.abort();
+    if (code === 200) return route.fulfill({ json: { user: { id: "fixture" } } });
+    return route.fulfill({ status: code, json: { message: "private error" } });
+  });
+  await submit.click();
+  assert(await email.evaluate((input) => input.validity.valueMissing));
+  await email.fill("test@example.invalid");
+  await submit.click();
+  assert(await password.evaluate((input) => input.validity.valueMissing));
+  assert.equal(attempts, 0);
+  await password.fill(randomUUID());
+  await page.getByRole("button", { name: "Show password" }).click();
+  assert.equal(await password.getAttribute("type"), "text");
+  for (const [status, message] of [
+    [401, "Incorrect"],
+    [403, "blocked"],
+    [503, "connection"],
+    [429, "Too many"],
+    [0, "connection"],
+  ]) {
+    code = status;
+    await submit.click();
+    await page.getByRole("alert").filter({ hasText: message }).waitFor();
+    assert(!(await page.content()).includes("private error"));
+  }
+  code = 200;
+  await page.route("**/api/auth/token", (r) => r.fulfill({ json: { token: "test-only" } }));
+  await page.route("**/api/auth/me", (r) =>
+    r.fulfill({
+      json: {
+        id: "fixture",
+        name: "Test",
+        email: "test@example.invalid",
+        role: "donor",
+        status: "active",
+      },
+    }),
+  );
+  // Observe navigation only. The real dashboard still requires a verified server session.
+  const target = page.waitForRequest(origin + "/dashboard?view=mine");
+  await submit.click();
+  await target;
+});

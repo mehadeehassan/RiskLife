@@ -1,0 +1,140 @@
+"use client";
+
+import { useEffect, useRef, type ReactNode } from "react";
+import Link from "next/link";
+import { LayoutDashboard, Menu, X } from "lucide-react";
+import { Brand } from "@/components/brand";
+import { Logout } from "@/components/logout";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import type { Actor } from "@/lib/identity";
+import { getCurrentUser } from "@/lib/api";
+
+const navigation = [
+  { title: "Dashboard", href: "/dashboard", roles: ["donor", "volunteer", "admin"] },
+];
+
+export function DashboardShell({ user, children }: { user: Actor; children: ReactNode }) {
+  const drawer = useRef<HTMLDialogElement>(null);
+  const initials = user.name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join("")
+    .toUpperCase();
+
+  useEffect(() => {
+    const channel = "BroadcastChannel" in window ? new BroadcastChannel("risklife-session") : null;
+    if (channel)
+      channel.onmessage = (event) => {
+        if (event.data === "logout") window.location.replace("/login?reason=logout");
+      };
+    let disposed = false;
+    async function check() {
+      if (document.hidden) return;
+      const identity = await getCurrentUser();
+      if (disposed) return;
+      // Re-enter the server guard for changes, including switching accounts in another tab.
+      if (
+        identity.state !== "active" ||
+        identity.user.id !== user.id ||
+        identity.user.role !== user.role
+      )
+        window.location.reload();
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) window.location.reload();
+    }
+    const timer = setInterval(check, 60000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      disposed = true;
+      channel?.close();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [user.id, user.role]);
+
+  const sidebar = (
+    <div className="flex min-h-dvh flex-col gap-8 bg-card p-5">
+      <div className="flex min-h-10 items-center justify-between">
+        <Brand />
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="Close navigation"
+          className="lg:hidden"
+          onClick={() => drawer.current?.close()}
+        >
+          <X />
+        </Button>
+      </div>
+      <nav aria-label="Dashboard">
+        {navigation
+          .filter((item) => item.roles.includes(user.role))
+          .map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current="page"
+              onClick={() => drawer.current?.close()}
+              className="flex items-center gap-3 rounded-lg bg-primary/7 px-4 py-3 text-sm font-semibold text-primary"
+            >
+              <LayoutDashboard size={18} />
+              {item.title}
+            </Link>
+          ))}
+      </nav>
+      <div className="mt-auto space-y-5 border-t pt-5">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="grid size-11 shrink-0 place-items-center rounded-full bg-primary/10 font-bold text-primary"
+          >
+            {initials}
+          </span>
+          <div className="min-w-0 break-words">
+            <p className="font-semibold">{user.name}</p>
+            <p className="text-sm text-muted-foreground">{user.email}</p>
+          </div>
+        </div>
+        <Logout />
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <aside className="hidden border-r bg-card lg:block">
+        <div className="sticky top-0">{sidebar}</div>
+      </aside>
+      <dialog
+        aria-label="Dashboard navigation"
+        ref={drawer}
+        className="fixed inset-y-0 left-0 m-0 max-h-dvh w-72 max-w-[92vw] text-foreground backdrop:bg-foreground/40"
+      >
+        {sidebar}
+      </dialog>
+      <div className="min-w-0">
+        <header className="flex min-h-20 items-center gap-3 border-b bg-card px-4 sm:px-8">
+          <Button
+            variant="outline"
+            size="sm"
+            className="lg:hidden"
+            aria-label="Open navigation"
+            aria-haspopup="dialog"
+            onClick={() => drawer.current?.showModal()}
+          >
+            <Menu />
+          </Button>
+          <h1 className="font-semibold sm:text-lg">Dashboard</h1>
+          <Badge className="ml-auto capitalize">{user.role}</Badge>
+        </header>
+        <main className="mx-auto max-w-6xl p-4 sm:p-8 xl:p-12">{children}</main>
+      </div>
+    </div>
+  );
+}
