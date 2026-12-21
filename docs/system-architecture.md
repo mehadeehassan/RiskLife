@@ -30,7 +30,7 @@ Under `client/src/app`, route groups do not change URLs. Keep the root layout fo
 | `(public)` | `/`, `/search`, `/donation-requests` | Shared navigation, footer, contact section on home, education chat. Search starts empty. |
 | `(auth)` | `/login`, `/register` | Public, cross-linked. Active members return to their dashboard. |
 | `(private)` | `/donation-requests/[id]` | Sign-in required. Pending detail for members, subsequent access scoped to participants or staff. |
-| `(private)` | `/funding`, `/funding/result` | Members, receipt fetched by owner after the provider return. |
+| `funding` | `/funding` | Server-guarded dashboard shell for all active roles. Return states share this page. Only the payer can read their receipts. |
 | `(private)/dashboard` | `/dashboard`, `/dashboard/profile` | Sidebar layout, role-specific home, shared profile. |
 | Same dashboard | `/dashboard/my-donation-requests`, `/dashboard/create-donation-request`, `/dashboard/requests/[id]/edit` | Donor history and create/edit/cancel pending records owned by the donor. Admin may manage eligible pending requests. |
 | Same dashboard | `/dashboard/all-blood-donation-request` | Admin and volunteer queue with different controls. |
@@ -38,7 +38,7 @@ Under `client/src/app`, route groups do not change URLs. Keep the root layout fo
 
 Put reusable primitives in `client/src/components/ui`, common forms, request rows and dialogs in `components`, domain-specific controls near their routes. Use `@/` imports. One typed fetch helper in `src/lib/api.ts` owns URL composition, bearer injection, aborts, no-store private reads and mapping safe error codes to fields. Prefer local form state, URL filters and page numbers, and one session provider. Invalidate affected lists and metrics after mutations. Never cache one account's results across logout.
 
-Mount one accessible `Toaster` in the root layout and use the shared `toast` API for event-driven success, error, warning, info and long-running loading feedback. Stable operation IDs replace duplicate notices and let loading notices resolve in place. Keep field validation inline, background reads in their existing loading/error states, and use a one-time session-scoped notice only when a successful authentication flow must perform a full-page navigation. Never announce payment success before server verification; funding flows remain unimplemented.
+Mount one accessible `Toaster` in the root layout and use the shared `toast` API for event-driven success, error, warning, info and long-running loading feedback. Stable operation IDs replace duplicate notices and let loading notices resolve in place. Keep field validation inline, background reads in their existing loading/error states, and use a one-time session-scoped notice only when a successful authentication flow must perform a full-page navigation. Show checkout errors through the existing toast. Return states are inline and never announce verified payment.
 
 Use labelled native constraints plus TypeScript field checks, repeat all checks in Express. Preserve valid values on failure, focus the first error and disable duplicate submission. Use MongoDB-backed master-data endpoints, not frontend location arrays. Filter area options by district and reset dependent selection on district/type change. Keep 64 districts and 495 upazilas distinct from the 12 city corporations; do not model metropolitan areas as fake upazilas. Accept only A+, A-, B+, B-, AB+, AB-, O+, O-. No third workspace.
 
@@ -131,3 +131,7 @@ Use one visual language across public, auth and dashboard routes without repeati
 - Persistent labels, inline hints, explicit read-only fields and keyboard-friendly selectors. Confirm destructive actions in a focus-trapped dialog with focus restoration. Captioned tables with scoped headers, status badges, direct row actions and labelled paging. Stack rows as labelled cards on narrow screens.
 - Mobile first. At 640 px introduce two-column forms, 768 px tablet grids, 1024 px persistent sidebar and three-column summaries, 1280 px wider gutters. Full-width dashboard with collapsible drawer on small screens, no marketing navbar. Check 360, 768 and 1440 px plus zoom and keyboard.
 - Match skeletons to final card/table dimensions. Distinguish initial search, no results, unavailable service and no permission. Provide reset, retry or relevant next action. Use nonblocking live-region toasts for confirmations, persistent errors for recovery, text alternatives for charts, landmarks, skip link, 44 px targets, visible focus, reduced motion and WCAG AA contrast checks.
+
+### P15 sandbox boundary
+
+The member menu and dashboard link to `/funding`. Express reserves a pending attempt using the current actor before sending form data to the [SSLCommerz v4 hosted endpoint](https://developer.sslcommerz.com/doc/v4/). It stores the session identifier privately before returning an HTTPS sandbox checkout URL. Browser returns lead back to the guarded page and refresh owner history. A return URL cannot authorize a state change. Settlement, IPN, member ledger and paid-only totals remain pending. Keep checkout out of live use.

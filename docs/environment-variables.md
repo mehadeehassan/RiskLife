@@ -12,18 +12,24 @@ The API requires `MONGODB_URI`, `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` on th
 | `BETTER_AUTH_SECRET` | Server | Protect Better Auth sessions and key material | Secret | Password manager, 32 random bytes encoded as hex | P04 |
 | `JWT_SECRET` | Server | Existing reserved placeholder, leave unset. Asymmetric JWT plugin uses managed keys | Secret if ever used | None required | P04 decision only |
 | `IMGBB_API_KEY` | Server | Optional for signup, required for avatar uploads | Secret | [ImgBB developer account](https://api.imgbb.com/) | P05 |
-| `SSLCOMMERZ_STORE_ID` | Server | Select merchant account | Private merchant identifier | Matching sandbox or live merchant panel | P15 |
+| `SSLCOMMERZ_STORE_ID` | Server | Select merchant account | Private merchant identifier | Sandbox merchant panel | P15 |
 | `SSLCOMMERZ_STORE_PASSWORD` | Server | Initiation and validation credentials | Secret | Same merchant account | P15 |
-| `SSLCOMMERZ_IS_LIVE` | Server | Select approved gateway host and credential set | Nonsecret server | Operator, literal false for sandbox or true after approval | P15 |
+| `SSLCOMMERZ_IS_LIVE` | Server | Sandbox safety switch | Nonsecret server | Only literal false accepted (default) | P15 |
 | `OPENAI_API_KEY` | Server | Project-scoped education calls | Secret | [OpenAI project keys](https://platform.openai.com/api-keys) | P18 |
 
 ## Provisioning sequence
 
 - Locally use `client/.env.local` and `server/.env` if needed. In hosted environments use separate deployment settings and a secrets manager. Never commit values, print them in errors or put private settings under `NEXT_PUBLIC_`. Rebuild Next after public configuration changes.
 - Use separate Atlas environments with scoped accounts, network rules for server egress, TLS and a named database in the URI. Validate the path, never silently choose a fallback database. P04 requires the canonical Express origin without a trailing slash. Use HTTPS outside localhost or loopback. The public API base is this origin plus `/api`, also the JWT audience. The verifier derives the JWKS URL from the issuer. No separate JWT variables are needed. Keep the same high-entropy secret across instances, at least 32 characters with 12 distinct characters. The Next.js server needs only the public API base. Set CLIENT_ORIGIN to the browser origin. P05 uses the ImgBB account API key only on Express. Set IMGBB_API_KEY in the ignored server file or secret manager, then restart. Missing or blank disables uploads with HTTP 503. See the [setup instructions](../README.md).
-- P15 obtain sandbox credentials, configure reachable HTTPS returns and IPN under the canonical server origin. Parse the mode explicitly, never by string truthiness. P16 verify settlement before requesting live access. Switch hosts, credentials and merchant callbacks together only after approval. P18 isolate OpenAI projects and spending limits.
+- P15 permits sandbox only. IPN and final verification are deferred to P16. P18 isolate OpenAI projects and spending limits.
 - P20 verify host-injected values without dumping them. Fail configuration checks on missing required settings at the owning phase. Provide a controlled unavailable state for optional provider outages. Rotate exposed keys, reissue affected sessions and retest. See [security plan](security-plan.md).
 
 ## Master data provisioning (P08.5)
 
 No new variables. The server seed reads the existing secret MONGODB_URI including the database path, using server/.env locally. Grant the provisioning identity write and index creation access to the three master collections. Runtime master reads need only read access. The browser uses the existing public NEXT_PUBLIC_API_URL. Keep the seed folder out of the public web root.
+
+### P15 sandbox setup
+
+Register a [sandbox store](https://developer.sslcommerz.com/registration/) and use only its paired ID and password in the server secret environment. Leave both blank to disable initiation (503). Partial credentials or a live switch other than `false` stop startup. Never prefix credentials with NEXT_PUBLIC_. Use a dedicated test MongoDB database with index privileges.
+
+The Express origin `BETTER_AUTH_URL` supplies `/api/funding/return/success`, `/fail` and `/cancel` under the same return prefix. The browser redirects to `CLIENT_ORIGIN/funding`. Set reachable HTTPS origins for deployed testing, keeping the JWT issuer and public client API base aligned. Local HTTP loopback is for development only. No extra return variables or IPN endpoint are required for this phase. Start the configured test deployment with `npm run dev`. Sign in, open Funding and use sandbox billing details only. Never enable live funding before verified settlement.

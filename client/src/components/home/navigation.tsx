@@ -106,6 +106,13 @@ export function Navigation({ user }: { user: Actor | null }) {
                   >
                     Profile
                   </Link>
+                  <Link
+                    className="flex min-h-11 items-center rounded-xl px-3 text-sm hover:bg-muted focus-visible:outline-2"
+                    href="/funding"
+                    onClick={() => setOpen(false)}
+                  >
+                    Funding
+                  </Link>
                   <div className="mt-2 border-t pt-3">
                     <Logout />
                   </div>

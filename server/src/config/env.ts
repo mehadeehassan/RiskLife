@@ -62,3 +62,23 @@ export function readAuthEnv(source: NodeJS.ProcessEnv = process.env) {
 }
 
 export type AuthSettings = ReturnType<typeof readAuthEnv>;
+
+// P15 only supports the hosted sandbox. Never fall through to a live payment.
+export function readFundingEnv(source: NodeJS.ProcessEnv = process.env) {
+  const storeId = source.SSLCOMMERZ_STORE_ID?.trim();
+  const password = source.SSLCOMMERZ_STORE_PASSWORD?.trim();
+  if ((source.SSLCOMMERZ_IS_LIVE ?? "false") !== "false")
+    throw new ConfigurationError("SSLCOMMERZ_IS_LIVE must be false until settlement is supported.");
+  if (!storeId && !password) return null;
+  if (!storeId || !password || storeId.length > 30 || password.length > 30)
+    throw new ConfigurationError("Configure both SSLCommerz sandbox store credentials (max 30 characters each).");
+  const origin = URL.parse(source.BETTER_AUTH_URL ?? "");
+  if (!origin || origin.origin !== source.BETTER_AUTH_URL ||
+      (origin.protocol !== "https:" && !(source.NODE_ENV !== "production" &&
+        origin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(origin.hostname))) ||
+      (source.NODE_ENV === "production" && !source.CLIENT_ORIGIN?.startsWith("https://")))
+    throw new ConfigurationError("Funding requires HTTPS API and client origins outside local development.");
+  return { storeId, password, callbackBase: origin.origin + "/api/funding/return" };
+}
+
+export type FundingSettings = NonNullable<ReturnType<typeof readFundingEnv>>;

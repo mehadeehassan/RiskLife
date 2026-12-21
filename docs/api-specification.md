@@ -51,16 +51,25 @@ The P08 featured feed and P09 public listing require explicit `visibility: "publ
 
 | Method | Endpoint | Purpose | Authentication | Allowed roles | Request data | Expected response | Validation and ownership |
 |---|---|---|---|---|---|---|---|
-| POST | `/funding` | Begin checkout | JWT | Member | Idempotency-Key, decimal amount, required phone/address fields | 201 tranId, checkoutUrl or existing attempt | Derive payer, BDT only, same key with different input conflicts |
-| POST | `/funding/ipn` | Server notification | Provider validation | Gateway | Form fields incl. tran_id, val_id, status, signature | 200 acknowledged or retryable 503 | Verify before credit, reject forged events, idempotent |
-| POST | `/funding/return/:outcome` | Browser return | Untrusted form | Gateway via browser | success, fail or cancel path, form identifiers | 303 to fixed result page | Never credit from outcome. Same verification path as IPN. |
-| GET | `/funding` | Member ledger | JWT | Member | Paging | Paid name, amount, paidAt | Current environment, no receipt IDs or raw gateway data |
-| GET | `/funding/:tranId` | Receipt state | JWT | Member | Transaction ID | Own state, amount, currency, paidAt | Query by payer and transaction, otherwise 404 |
+| POST | `/funding` | Begin checkout | JWT | Member | Idempotency-Key and billing JSON below | 201 receipt with checkoutUrl, 200 replay or 202 pending | Active member, 409 on changed input |
+| POST | `/funding/ipn` | Server notification (planned P16) | Provider validation | Gateway | Form fields incl. tran_id, val_id, status, signature | 200 acknowledged or retryable 503 | Verify before credit, reject forged events, idempotent |
+| POST | `/funding/return/:outcome` | Browser return | Untrusted form | Gateway via browser | success, fail or cancel path, form identifiers | 303 to /funding with outcome and optional tranId | No database mutation or verification. |
+| GET | `/funding` | Member ledger (planned P16) | JWT | Member | Paging | Paid name, amount, paidAt | Current environment, no receipt IDs or raw gateway data |
+| GET | `/funding/my` | My attempts | JWT | Member | page 1–99999, pageSize 1–50 | Paged sandbox receipts, newest first | Always scoped to current payer |
+| GET | `/funding/:tranId` | Receipt state | JWT | Member | Transaction ID | Own sandbox receipt | Query by payer and transaction, otherwise 404 |
 | GET | `/dashboard/metrics` | Dashboard analytics | JWT | D,A,V | None | Role-scoped request status totals, 30 Dhaka-day request buckets; staff also receive activeDonors, donors receive assignedDonationCounts, totalAssigned and recentActivity | No-store; donor request counts are limited to their own requests; staff see aggregate totals only. No payment metrics until verified funding is implemented. |
 | GET | `/dashboard/request-trends` | Optional graph | JWT | A | period=day/week/month, from, to | Ordered bucket/count pairs | Bounded range, local calendar, fill gaps |
 | POST | `/chat` | Donation education | Public | All | message | Answer and clinician notice | Rate and size limits, no records or model selection |
 
-Server-to-server only: SSLCommerz session initiation and validation are outbound calls. A client cannot directly mark a payment verified. See [payment controls](security-plan.md) and [write predicates](database-design.md). No contact API is needed for the proposed email handoff.
+### P15 hosted checkout
+
+Send a new random UUID in `Idempotency-Key` (16–100 ASCII letters, digits, hyphens or underscores). POST JSON to `/api/funding` with exactly `amount` (decimal string from 10 to 500000 BDT, up to two decimal places), `currency` ("BDT"), `phone` (Bangladesh mobile), `address` and `city` (1–50 characters), and `postcode` (four digits, nonzero first digit). The server supplies Bangladesh and the verified account name and email (each up to 50 characters). Rate limit 20 submissions per active account per minute per process.
+
+A receipt contains `tranId`, `amountMinor` (poisha), `currency`, `state`, `createdAt` and `updatedAt`. The payer may replay the same canonical input with the same key for the original sandbox URL for up to 15 minutes from reservation. A 202 without a URL means the existing attempt has no reusable checkout. Do not automatically initiate again. Missing configuration returns 503, gateway or malformed response 502, timeout 504. A reserved attempt remains pending even if its outcome is unknown. No order, IPN or redirect credits funds in P15.
+
+The public form POST accepts `success`, `fail` and `cancel` paths. Only a well-formed 30-character lowercase hex `tran_id` can accompany the fixed redirect. The protected UI reads the payer's actual record. Browser return text is untrusted. [Sandbox setup](environment-variables.md) and [future settlement](security-plan.md).
+
+For browser coverage, use a temporary workspace copy without local environment files or build output and with dependencies inside the copy. Run `NEXT_PUBLIC_API_URL=http://127.0.0.1:43985/api npm run build --workspace=client`, then `node --test client/tests/funding.isolated.mjs`. Leave ports 33985 and 43985 free. This uses a fixture identity and intercepted checkout navigation, never the provider.
 
 ## Public master data (P08.5)
 

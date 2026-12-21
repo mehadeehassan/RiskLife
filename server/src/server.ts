@@ -1,3 +1,4 @@
+import { fundingRouter, ensureFundingIndexes } from "./modules/funding/funding.ts";
 import { masterRouter } from "./modules/master-data/master-data.ts";
 import { requestsRouter } from "./modules/requests/requests.ts";
 import { authenticate } from "./middleware/auth.ts";
@@ -5,7 +6,7 @@ import { usersRouter } from "./modules/users/profile.ts";
 import { avatarRouter } from "./modules/uploads/avatar.ts";
 import { createServer } from "node:http";
 import { createApp } from "./app.ts";
-import { ConfigurationError, readAuthEnv, readEnv } from "./config/env.ts";
+import { ConfigurationError, readAuthEnv, readEnv, readFundingEnv } from "./config/env.ts";
 import { ensureAuthIndexes } from "./auth/auth.ts";
 import { authRouter } from "./auth/routes.ts";
 import { createDatabase } from "./db/database.ts";
@@ -16,6 +17,7 @@ import { ensureAdminControl, ensureUserManagementIndexes } from "./modules/users
 async function start() {
   const env = readEnv();
   const settings = readAuthEnv();
+  const funding = readFundingEnv();
   const database = createDatabase(env);
   const server = createServer();
   let stopping = false;
@@ -56,6 +58,7 @@ async function start() {
     await ensureUserManagementIndexes(db);
     const { ensureRequestIndexes } = await import("./modules/requests/requests.ts");
     await ensureRequestIndexes(db);
+    if (funding) await ensureFundingIndexes(db);
     const guard = authenticate(db, settings);
     const auth = await authRouter(db, settings, env.clientOrigin, guard);
     server.on(
@@ -70,6 +73,7 @@ async function start() {
         masterRouter(db),
         dashboardMetricsRouter(db, guard),
         donorsRouter(db),
+        fundingRouter(db, guard, funding, env.clientOrigin),
       ),
     );
   } catch {
