@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Eye, Pencil, XCircle } from "lucide-react";
 import { DonationRequestSummary } from "@/components/donation-request-summary";
 import { RequestRowsSkeleton } from "@/components/loading-skeletons";
@@ -13,26 +14,43 @@ import { useMasterData } from "@/lib/master-data";
 import type { DonationRequest } from "@/lib/donation-requests";
 import { cn } from "@/lib/utils";
 
-const pageSize = 10;
 const filters = [
   { label: "All", value: "" },
   { label: "Pending", value: "pending" },
   { label: "In progress", value: "inprogress" },
-  { label: "Done", value: "done" },
+  { label: "Completed", value: "done" },
   { label: "Canceled", value: "canceled" },
 ] as const;
 
-export function MyDonationRequests() {
+export function MyDonationRequests({ recent = false, onChange }: {
+  recent?: boolean;
+  onChange?: () => void;
+}) {
+  const query = useSearchParams();
+  const assigned = !recent && query.get("scope") === "assigned";
+  const status = recent ? "" : filters.find((f) => f.value === query.get("status"))?.value ?? "";
+  const requestedPage = Number(query.get("page"));
+  const page = !recent && Number.isInteger(requestedPage) && requestedPage > 0 && requestedPage <= 10000
+    ? requestedPage : 1;
+  const pageSize = recent ? 3 : 5;
+
   const { data: choices, notice: masterDataNotice } = useMasterData();
   const [items, setItems] = useState<DonationRequest[] | null>();
-  const [assigned, setAssigned] = useState(false);
   const [total, setTotal] = useState(0);
-  const [status, setStatus] = useState("");
-  const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [working, setWorking] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
+
+  function select(scope: boolean, filter: string, number = 1) {
+    const params = new URLSearchParams();
+    if (scope) params.set("scope", "assigned");
+    if (filter) params.set("status", filter);
+    if (number > 1) params.set("page", String(number));
+    window.history.replaceState(null, "", location.pathname + (params.size ? "?" + params : ""));
+    setNotice("");
+    setActionError("");
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -65,13 +83,14 @@ export function MyDonationRequests() {
     }
     void load();
     return () => controller.abort();
-  }, [assigned, status, page, attempt]);
+  }, [assigned, status, page, pageSize, attempt]);
 
-  async function cancel(item: DonationRequest) {
+  async function resolve(item: DonationRequest, next: "done" | "canceled") {
     if (
       working ||
       !window.confirm(
-        "Cancel this pending donation request? It will remain in your history and cannot be reopened.",
+        next === "done" ? "Mark this donation completed?" :
+          "Cancel this donation request? It will remain in your history and cannot be reopened.",
       )
     )
       return;
@@ -89,68 +108,72 @@ export function MyDonationRequests() {
           "If-Match": String(item.version),
         },
         cache: "no-store",
-        body: JSON.stringify({ status: "canceled" }),
+        body: JSON.stringify({ status: next }),
+        signal: AbortSignal.timeout(8000),
       });
       if (!response.ok)
         throw new Error(
           response.status === 409
             ? "The request changed. Refresh the list and try again."
-            : "Couldn’t cancel the request.",
+            : "Couldn’t update the request.",
         );
-      setNotice("Request canceled. It remains in your history.");
-      if (items?.length === 1 && page > 1) setPage(page - 1);
+      if (status && items?.length === 1 && page > 1) select(assigned, status, page - 1);
       else setAttempt((current) => current + 1);
+      setNotice(next === "done" ? "Donation completed." : "Request canceled. It remains in your history.");
+      onChange?.();
     } catch (failure) {
-      setActionError(failure instanceof Error ? failure.message : "Couldn’t cancel the request.");
+      setActionError(failure instanceof Error ? failure.message : "Couldn’t update the request.");
     } finally {
       setWorking("");
     }
   }
 
+  if (recent && items?.length === 0) return null;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <div className="mt-7">
-      <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Request history">
-        {[false, true].map((value) => (
-          <Button key={String(value)} variant={assigned === value ? "primary" : "outline"}
-            aria-pressed={assigned === value}
-            onClick={() => {
-              setAssigned(value);
-              setPage(1);
-              setStatus("");
-              setActionError("");
-              setNotice("");
-            }}>
-            {value ? "Assigned to me" : "Requested by me"}
-          </Button>
-        ))}
-      </div>
-      <div>
-        <h3 className="text-sm font-semibold">Filter by status</h3>
-        <div
-          role="group"
-          aria-label="Filter requests by status"
-          className="mt-3 flex gap-2 overflow-x-auto pb-2"
-        >
-          {filters.filter((filter) => !assigned || filter.value !== "pending").map((filter) => (
-            <Button
-              key={filter.value}
-              size="sm"
-              variant={status === filter.value ? "primary" : "outline"}
-              aria-pressed={status === filter.value}
-              onClick={() => {
-                setStatus(filter.value);
-                setPage(1);
-                setActionError("");
-                setNotice("");
-              }}
-            >
-              {filter.label}
-            </Button>
-          ))}
+      {recent ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="display text-3xl">Recent requests you created</h3>
+          <Link className={buttonVariants({ variant: "outline", size: "sm" })}
+            href="/dashboard/my-donation-requests">View all</Link>
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Request history">
+            {[false, true].map((value) => (
+              <Button key={String(value)} variant={assigned === value ? "primary" : "outline"}
+                aria-pressed={assigned === value}
+                onClick={() => select(value, "")}>
+                {value ? "Assigned to me" : "Requested by me"}
+              </Button>
+            ))}
+          </div>
+          <div>
+            <h3 className="display text-2xl">
+              {assigned ? "Donations assigned to me" : "Requests created by me"}
+            </h3>
+            <div
+              role="group"
+              aria-label="Filter requests by status"
+              className="mt-3 flex flex-wrap gap-2 pb-2"
+            >
+              {filters.map((filter) => (
+                <Button
+                  key={filter.value}
+                  size="sm"
+                  variant={status === filter.value ? "primary" : "outline"}
+                  aria-pressed={status === filter.value}
+                  onClick={() => select(assigned, filter.value)}
+                >
+                  {filter.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
       {masterDataNotice}
       {actionError && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{actionError}</p>}
       {notice && <p role="status" className="mt-4 text-sm font-medium text-success">{notice}</p>}
@@ -166,6 +189,7 @@ export function MyDonationRequests() {
         )}
         {items?.length === 0 && (
           <Card role="status">
+            {page > 1 && <Button variant="outline" onClick={() => select(assigned, status)}>First page</Button>}
             <h3 className="font-semibold">
               {status ? `No ${filters.find((filter) => filter.value === status)?.label.toLowerCase()} requests` : "No donation requests"}
             </h3>
@@ -187,7 +211,8 @@ export function MyDonationRequests() {
             key={item.id}
             item={item}
             choices={choices}
-            actions={item.status === "canceled" ? undefined : (
+            history={assigned ? "Assigned" : "Created"}
+            actions={!assigned && item.status === "canceled" ? undefined : (
               <>
                 <Link
                   className={buttonVariants({ variant: "outline", size: "sm" })}
@@ -197,6 +222,15 @@ export function MyDonationRequests() {
                   <Eye aria-hidden="true" />
                   {item.status === "inprogress" ? (assigned ? "Requester contact" : "Donor contact") : "View"}
                 </Link>
+                {item.status === "inprogress" && (
+                  <>
+                    <Button size="sm" disabled={!!working} onClick={() => resolve(item, "done")}>
+                      Mark completed
+                    </Button>
+                    <Button size="sm" variant="destructive" disabled={!!working}
+                      onClick={() => resolve(item, "canceled")}>Cancel</Button>
+                  </>
+                )}
                 {!assigned && item.status === "pending" && (
                   <>
                     <Link
@@ -209,9 +243,9 @@ export function MyDonationRequests() {
                     <Button
                       size="sm"
                       variant="destructive"
-                      disabled={working === item.id}
+                      disabled={!!working}
                       aria-label={`Cancel ${item.recipientName}'s request`}
-                      onClick={() => void cancel(item)}
+                      onClick={() => void resolve(item, "canceled")}
                     >
                       <XCircle aria-hidden="true" />
                       {working === item.id ? "Canceling…" : "Cancel"}
@@ -223,7 +257,7 @@ export function MyDonationRequests() {
           />
         ))}
       </div>
-      {items && pageCount > 1 && (
+      {!recent && items && total > 0 && (
         <nav
           aria-label="My requests pagination"
           className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-4"
@@ -231,12 +265,12 @@ export function MyDonationRequests() {
           <p role="status" className="text-sm text-muted-foreground">
             Page {page} of {pageCount} · {total} requests
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
-              disabled={page === 1}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page <= 1}
+              onClick={() => select(assigned, status, page - 1)}
             >
               <ArrowLeft aria-hidden="true" />
               Previous
@@ -245,7 +279,7 @@ export function MyDonationRequests() {
               variant="outline"
               size="sm"
               disabled={page >= pageCount}
-              onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+              onClick={() => select(assigned, status, page + 1)}
             >
               Next
               <ArrowRight aria-hidden="true" />

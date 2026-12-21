@@ -30,7 +30,7 @@ function dayInDhaka(date = new Date()) {
   return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
 }
 
-async function setup(t) {
+async function setup(t, empty = false) {
   const calls = [];
   const db = {
     collection(name) {
@@ -45,8 +45,9 @@ async function setup(t) {
         aggregate(pipeline) {
           calls.push(pipeline);
           const match = pipeline[0].$match;
+          if (empty || match.$or) return { toArray: async () => [] };
           if (match.assignedDonorId)
-            return { toArray: async () => [{ _id: "done", count: 2 }, { _id: "inprogress", count: 1 }] };
+            return { toArray: async () => [{ _id: "done", count: 2 }, { _id: "inprogress", count: 1 }, { _id: "canceled", count: 3 }] };
           if (match.requesterId)
             return {
               toArray: async () => [
@@ -118,11 +119,15 @@ test("donor metrics are scoped to owned and assigned requests", async (t) => {
     canceled: 0,
   });
   assert.equal(metrics.totalRequests, 3);
+  assert.equal(metrics.totalAssigned, 6);
+  assert.deepEqual(calls[2][0].$match, {
+    deletedAt: null, $or: [{ requesterId: ids.donor }, { assignedDonorId: ids.donor }],
+  });
   assert.deepEqual(metrics.assignedDonationCounts, {
     pending: 0,
     inprogress: 1,
     done: 2,
-    canceled: 0,
+    canceled: 3,
   });
   assert.equal(metrics.dailyRequests.length, 30);
   assert.equal(metrics.dailyRequests.at(-1).date, dayInDhaka());
@@ -140,6 +145,7 @@ test("staff receive real all-request totals and active donor counts", async (t) 
     const metrics = await response.json();
     assert.equal(metrics.role, role);
     assert.equal(metrics.activeDonors, 7);
+    assert(!("recentActivity" in metrics));
     assert.equal(metrics.totalRequests, 10);
     assert.equal("totalPaidMinor" in metrics, false);
     assert.deepEqual(metrics.requestCounts, {
@@ -151,4 +157,14 @@ test("staff receive real all-request totals and active donor counts", async (t) 
     assert.equal(metrics.dailyRequests.length, 30);
   }
   assert.deepEqual(calls[0][0].$match, { deletedAt: null });
+});
+
+test("unrelated identities cannot override donor scope and empty history stays empty", async (t) => {
+  const { get, calls } = await setup(t, true);
+  assert.equal((await get("donor", "?userId=" + ids.admin)).status, 400);
+  assert.equal(calls.length, 0);
+  const metrics = await (await get("donor")).json();
+  assert.equal(metrics.totalAssigned, 0);
+  assert.equal(metrics.totalRequests, 0);
+  assert.deepEqual(metrics.recentActivity, []);
 });

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-/* global process, setTimeout, URL */
+/* global document, innerWidth, process, setTimeout, URL */
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -7,7 +7,7 @@ import { createDatabase } from "../../server/src/db/database.ts";
 import { readEnv } from "../../server/src/config/env.ts";
 
 test(
-  "P09 and P10 authenticated browser donor, admin and volunteer workflows",
+  "P09 to P11 authenticated browser donor, admin and volunteer workflows",
   { timeout: 9 * 60 * 1000 },
   async () => {
     const origin = "http://localhost:3000";
@@ -71,6 +71,26 @@ test(
           { cause: error },
         );
       }
+    }
+
+    async function checkLayout() {
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        "Dashboard overflow");
+    }
+
+    async function checkTotals(created, assigned) {
+      await navigate("/dashboard");
+      if (new URL(page.url()).searchParams.get("reason") === "unavailable") {
+        mark("retrying one temporary dashboard identity failure");
+        await new Promise((resolve) => setTimeout(resolve, 11000));
+        await navigate("/dashboard");
+      }
+      for (const [name, value] of [["Requests created by me", created], ["Donations assigned to me", assigned]]) {
+        const card = page.getByRole("region", { name, exact: true });
+        await visible(card, name);
+        assert.equal(await card.locator("strong").innerText(), String(value));
+      }
+      await checkLayout();
     }
 
     async function navigate(path) {
@@ -138,6 +158,8 @@ test(
     }
 
     async function applySession(email) {
+      // Stop the previous page’s session refresh before switching test identities.
+      await page.goto("about:blank", { timeout });
       const cookies = sessions.get(email);
       assert(cookies?.length, `Missing disposable session for ${email}`);
       await page.context().clearCookies();
@@ -487,6 +509,13 @@ test(
       await navigate("/dashboard/my-donation-requests");
       await page.getByRole("button", { name: "Assigned to me" }).click();
       await visible(page.getByText(testNames.volunteerInProgress, { exact: true }), "assigned history");
+      mark("P11 checking mobile assigned history and dashboard");
+      await page.setViewportSize({ width: 320, height: 800 });
+      await checkLayout();
+      await checkTotals(0, 1);
+      await visible(page.getByText("You accepted a donation"), "assignment event");
+      assert.equal(await page.getByRole("region", { name: "Donations assigned to me" })
+        .locator("dd").first().innerText(), "1");
       await applySession(emails.owner);
       await page.setViewportSize({ width: 1280, height: 900 });
       await navigate("/dashboard/my-donation-requests");
@@ -496,9 +525,30 @@ test(
       await visible(page.getByText("Unavailable", { exact: true }), "no donor phone");
       await signup(emails.unrelated, "P10 Unrelated");
       await applySession(emails.unrelated);
-      await navigate(detailPath);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const detailResponse = waitForResponse((response) =>
+          response.url() === api + detailPath && response.request().method() === "GET",
+          "unrelated detail read");
+        await navigate(detailPath);
+        const response = await detailResponse;
+        if (!attempt && (response.status() === 401 || response.status() === 429 || response.status() >= 500)) {
+          mark("retrying unrelated read after HTTP " + response.status());
+          await new Promise((resolve) => setTimeout(resolve, 11000));
+          continue;
+        }
+        assert.equal(response.status(), 403);
+        break;
+      }
       await visible(page.getByText("This request is no longer available to you."), "unrelated denial");
       assert.equal(await page.locator('a[href^="mailto:"],a[href^="tel:"]').count(), 0);
+      mark("P11 empty unrelated history");
+      await checkTotals(0, 0);
+      await visible(page.getByText(/No recorded activity yet/), "empty activity");
+      for (const scope of ["", "?scope=assigned"]) {
+        await navigate("/dashboard/my-donation-requests" + scope);
+        await visible(page.getByText("No donation requests", { exact: true }), "unrelated empty history");
+        assert.equal(await page.locator("#request-list a[href^='/donation-requests/']").count(), 0);
+      }
       const volunteerToken = await bearer(emails.volunteer);
       await applySession(emails.volunteer);
       const volunteerQueueLoad = waitForResponse(
@@ -593,6 +643,31 @@ test(
       assert.equal(finalVolunteerRequest.statusHistory.at(-1).fromStatus, "inprogress");
       assert.equal(finalVolunteerRequest.statusHistory.at(-1).toStatus, "canceled");
 
+      mark("P11 real canceled totals and history paging");
+      await applySession(emails.donor);
+      await checkTotals(0, 1);
+      await visible(page.getByText("Your donation was canceled"), "assigned cancellation");
+      assert.equal(await page.getByRole("region", { name: "Donations assigned to me" })
+        .locator("dd").last().innerText(), "1");
+      await applySession(emails.owner);
+      await checkTotals(4, 0);
+      await visible(page.locator("#request-list h3").first(), "recent cards");
+      await checkLayout();
+      assert.equal(await page.locator("#request-list h3").count(), 3);
+      for (const label of ["Fifth", "Sixth"])
+        await createViaApi(ownerToken, label + suffix.slice(0, 6), hospitals.volunteerPending);
+      await navigate("/dashboard/my-donation-requests");
+      await visible(page.getByText("Page 1 of 2 · 6 requests"), "first history page");
+      await checkLayout();
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+      await visible(page.getByText("Page 2 of 2 · 6 requests"), "second history page");
+      await visible(page.getByText(testNames.owner + " Updated", { exact: true }), "oldest request");
+      await selectStatus("canceled");
+      await visible(page.getByText("Page 1 of 1 · 3 requests"), "filtered reset");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await visible(page.getByText("Page 1 of 1 · 3 requests"), "persisted filter");
+      await page.setViewportSize({ width: 320, height: 800 });
+      await checkLayout();
       mark("checking all canceled requests remain excluded from public feeds");
       const finalPublicResponse = await apiRequest("GET", "/donation-requests");
       await expectStatus(finalPublicResponse, 200, "Final public request list");

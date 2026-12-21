@@ -73,3 +73,9 @@ The compatibility audit found every existing user stored a known blood label and
 ## P10 assignment snapshots
 
 The existing `donationRequests` document gains two strings at confirmation, `assignedDonorName` and `assignedDonorEmail`. Both are MongoDB pipeline literals, including names beginning with a dollar sign. Authorization always uses stored ObjectIds. Older assignments without snapshots use an authorized projection of name and email from the stored donor ID. Missing accounts yield unavailable values. No backfill, new collection, phone field or index is required. The existing assigned-donor history index supports the dashboard filter.
+
+## P11 activity reads
+
+No new storage or migration. Match nondeleted donationRequests by the current requesterId or assignedDonorId. Group counts independently. Sort each paginated history by createdAt or assignedAt descending respectively, then descending _id. The existing assignedDonorId index supports identity filtering but its createdAt suffix does not cover assignment ordering.
+
+The timeline projects at most one event per lifecycle stage from statusHistory.changedAt. The latest valid date for each transition wins. Use createdAt, assignedAt and resolvedAt for missing dates only. Only the creator receives creation events. Resolution needs a terminal status. Skip undated events and never substitute updatedAt. Sort newest first, break ties by request ID and limit to six.

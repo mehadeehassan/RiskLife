@@ -20,7 +20,9 @@ export default async function DashboardPage() {
             Welcome back, <span className="text-blush">{user.name}.</span>
           </h2>
           <p className="max-w-xl leading-relaxed text-white/75">
-            Your RiskLife workspace for request updates and community activity.
+            {user.role === 'donor'
+              ? 'Follow requests you created and the donations you accepted.'
+              : 'Your RiskLife workspace for request updates and community activity.'}
           </p>
           <p className="text-sm font-semibold capitalize text-blush">{user.role} account</p>
         </div>
@@ -34,7 +36,7 @@ export default async function DashboardPage() {
         />
       </Card>
       <DashboardAnalytics role={user.role} />
-      <RecentDonationRequests role={user.role} />
+      {user.role !== 'donor' && <RecentDonationRequests />}
     </div>
   );
 }

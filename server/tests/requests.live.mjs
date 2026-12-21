@@ -1,11 +1,11 @@
-/* global fetch, setTimeout */
+/* global fetch, setTimeout, AbortSignal */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { readEnv } from "../src/config/env.ts";
 import { createDatabase } from "../src/db/database.ts";
 
-test("P09 and P10 live Atlas request lifecycle, soft cancellation and exact cleanup", async (t) => {
+test("P09 to P11 live Atlas request lifecycle, soft cancellation and exact cleanup", async (t) => {
   const origin = "http://localhost:3000";
   const pool = createDatabase(readEnv());
   const db = await pool.connect();
@@ -136,6 +136,21 @@ test("P09 and P10 live Atlas request lifecycle, soft cancellation and exact clea
   assert.equal(createdBody.status, "pending");
   assert.equal(createdBody.version, 1);
 
+  async function metrics(token) {
+    const response = await fetch("http://localhost:4000/api/dashboard/metrics", {
+      headers: { authorization: "Bearer " + token }, signal: AbortSignal.timeout(10000),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  const empty = await metrics(donorToken);
+  assert.deepEqual(empty.recentActivity, []);
+  assert.equal(empty.totalRequests + empty.totalAssigned, 0);
+  const first = await metrics(ownerToken);
+  assert.equal(first.totalRequests, 1);
+  assert.equal(first.recentActivity.length, 1);
+  assert.equal(first.recentActivity[0].at, initialRow.statusHistory[0].changedAt.toISOString());
+
   const publicList = await (await fetch(base)).json();
   assert(publicList.items.some((item) => item.id === requestId.toHexString()));
   assert(!Object.hasOwn(publicList.items.find((item) => item.id === requestId.toHexString()), "address"));
@@ -258,6 +273,27 @@ test("P09 and P10 live Atlas request lifecycle, soft cancellation and exact clea
   assert.equal(resolvedRow.status, "canceled");
   assert.equal(resolvedRow.statusHistory.at(-1).fromStatus, "inprogress");
   assert.equal(resolvedRow.statusHistory.at(-1).toStatus, "canceled");
+
+  const donation = await metrics(donorToken);
+  assert.equal(donation.totalAssigned, 1);
+  assert.equal(donation.assignedDonationCounts.canceled, 1);
+  assert.equal(donation.totalRequests, 0);
+  assert.deepEqual(donation.recentActivity.map((e) => e.status), ["canceled", "inprogress"]);
+  assert(donation.recentActivity.every((event) => event.scope === "assigned" &&
+    !("changedBy" in event) && !("requesterEmail" in event) && !("contactNumber" in event)));
+  assert(donation.recentActivity[0].at > donation.recentActivity[1].at);
+  const fixture = { _id: requestId, requesterEmail: emails[0] };
+  const requests = db.collection("donationRequests");
+  await requests.updateOne(fixture, { $unset: { assignedAt: "", resolvedAt: "" } });
+  assert.deepEqual((await metrics(donorToken)).recentActivity, donation.recentActivity);
+  await requests.updateOne(fixture, {
+    $unset: { statusHistory: "" }, $set: { assignedAt: resolvedRow.assignedAt },
+  });
+  const legacy = await metrics(donorToken);
+  assert.deepEqual(legacy.recentActivity, [donation.recentActivity[1]]);
+  await requests.updateOne(fixture, { $set: {
+    resolvedAt: resolvedRow.resolvedAt, statusHistory: resolvedRow.statusHistory,
+  } });
 
   const { row: ownerPending } = await createRequest(ownerToken, "Live Owner Cancellation");
   const ownerCanceled = await fetch(base + "/" + ownerPending._id.toHexString() + "/status", {

@@ -58,6 +58,56 @@ function dailySeries(rows: DailyCount[], today: Date) {
   });
 }
 
+// There is at most one transition into each status. Prefer the actual history
+// timestamp and use the corresponding persisted date only for legacy gaps.
+function eventDate(status: RequestStatus | "$status", fallback: string) {
+  return {
+    $ifNull: [
+      { $max: { $map: {
+        input: { $cond: [{ $isArray: "$statusHistory" }, "$statusHistory", []] },
+        as: "entry",
+        in: { $cond: [
+          { $and: [
+            { $eq: ["$$entry.toStatus", status] },
+            { $eq: [{ $type: "$$entry.changedAt" }, "date"] },
+          ] },
+          "$$entry.changedAt",
+          null,
+        ] },
+      } } },
+      fallback,
+    ],
+  };
+}
+
+function recentActivity(db: Db, userId: ObjectId) {
+  const created = { $eq: ["$requesterId", userId] };
+  return db.collection("donationRequests").aggregate([
+    { $match: { deletedAt: null, $or: [{ requesterId: userId }, { assignedDonorId: userId }] } },
+    { $project: {
+      recipientName: 1,
+      scope: { $cond: [created, "created", "assigned"] },
+      events: [
+        { status: "pending", at: { $cond: [created, eventDate("pending", "$createdAt"), null] } },
+        { status: "inprogress", at: eventDate("inprogress", "$assignedAt") },
+        { status: "$status", at: { $cond: [
+          { $in: ["$status", ["done", "canceled"]] },
+          eventDate("$status", "$resolvedAt"),
+          null,
+        ] } },
+      ],
+    } },
+    { $unwind: "$events" },
+    { $match: { "events.at": { $type: "date" } } },
+    { $sort: { "events.at": -1, _id: -1 } },
+    { $limit: 6 },
+    { $project: {
+      _id: 0, id: { $toString: "$_id" }, scope: 1, recipientName: 1,
+      status: "$events.status", at: "$events.at",
+    } },
+  ]).toArray();
+}
+
 export function dashboardMetricsRouter(db: Db, guard: RequestHandler) {
   const router = Router({ caseSensitive: true, strict: true });
 
@@ -111,13 +161,15 @@ export function dashboardMetricsRouter(db: Db, guard: RequestHandler) {
         ? Promise.resolve<number | undefined>(undefined)
         : db.collection("user").countDocuments({ role: "donor", status: "active" });
 
-    const [facets, assignedRows, donorTotal] = await Promise.all([
+    const [facets, assignedRows, donorTotal, activity] = await Promise.all([
       requestFacet,
       assignedStatuses,
       activeDonors,
+      req.actor.role === "donor" ? recentActivity(db, userId) : [],
     ]);
     const facet = facets[0] ?? { statuses: [], dailyRequests: [] };
     const counts = statusCounts(facet.statuses);
+    const assigned = statusCounts(assignedRows);
     const response = {
       role: req.actor.role,
       generatedAt: now.toISOString(),
@@ -125,7 +177,11 @@ export function dashboardMetricsRouter(db: Db, guard: RequestHandler) {
       totalRequests: Object.values(counts).reduce((total, count) => total + count, 0),
       dailyRequests: dailySeries(facet.dailyRequests, now),
       ...(req.actor.role === "donor"
-        ? { assignedDonationCounts: statusCounts(assignedRows) }
+        ? {
+            assignedDonationCounts: assigned,
+            totalAssigned: assigned.inprogress + assigned.done + assigned.canceled,
+            recentActivity: activity,
+          }
         : { activeDonors: donorTotal ?? 0 }),
     };
 

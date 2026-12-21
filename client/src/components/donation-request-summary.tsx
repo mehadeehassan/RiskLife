@@ -14,13 +14,17 @@ export function DonationRequestSummary({
   item,
   choices,
   actions,
+  history,
 }: {
   item: DonationRequest;
   choices?: Choices | null;
   actions?: ReactNode;
+  history?: "Created" | "Assigned";
 }) {
   return (
-    <Card className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+    <Card className={history
+      ? "grid min-w-0 gap-4 [overflow-wrap:anywhere]"
+      : "grid gap-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"}>
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Badge className="bg-blush text-primary">{item.bloodGroup}</Badge>
@@ -57,10 +61,18 @@ export function DonationRequestSummary({
               <dd>{formatDonationSchedule(item.neededAt)}</dd>
             </div>
           </div>
+          {history && (
+            <div className="flex flex-wrap gap-x-2 border-t pt-3 sm:col-span-2">
+              <dt className="font-semibold">{history}</dt>
+              <dd>{formatDonationSchedule(history === "Created" ? item.createdAt : item.assignedAt ?? null)}</dd>
+            </div>
+          )}
         </dl>
       </div>
       {actions && (
-        <div className="flex flex-wrap items-center gap-2 border-t pt-4 sm:justify-end sm:border-t-0 sm:border-l sm:pl-5 sm:pt-0">
+        <div className={history
+          ? "flex flex-wrap items-center gap-2"
+          : "flex flex-wrap items-center gap-2 border-t pt-4 sm:justify-end sm:border-t-0 sm:border-l sm:pl-5 sm:pt-0"}>
           {actions}
         </div>
       )}

@@ -521,19 +521,32 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
       const status = req.query.status;
       if (status !== undefined && (!statuses.has(status as RequestStatus) || typeof status !== "string"))
         throw { status: 400 };
+      const assigned = req.query.scope === "assigned";
       const filter: Record<string, unknown> = {
-        [req.query.scope === "assigned" ? "assignedDonorId" : "requesterId"]: new ObjectId(req.actor.id),
+        [assigned ? "assignedDonorId" : "requesterId"]: new ObjectId(req.actor.id),
         deletedAt: null,
       };
       if (status !== undefined) filter.status = status;
       const collection = db.collection("donationRequests");
       const [items, total] = await Promise.all([
-        collection.find(filter).sort({ createdAt: -1, _id: -1 })
+        collection.find(filter, {
+          projection: {
+            recipientName: 1, bloodGroup: 1, districtId: 1, locationType: 1, upazilaId: 1,
+            cityCorporationId: 1, hospital: 1, neededAt: 1, createdAt: 1, status: 1, version: 1,
+            ...(assigned ? { requesterName: 1, assignedAt: 1 } : {}),
+          },
+        }).sort({ [assigned ? "assignedAt" : "createdAt"]: -1, _id: -1 })
           .skip((pageNumber - 1) * pageSizeValue).limit(pageSizeValue).toArray(),
         collection.countDocuments(filter),
       ]);
       res.set("Cache-Control", "no-store").json({
-        items: items.map(publicRow),
+        items: items.map((row) => ({
+          ...publicRow(row),
+          ...(assigned && {
+            assignedAt: row.assignedAt instanceof Date ? row.assignedAt.toISOString() : null,
+            requesterName: row.requesterName,
+          }),
+        })),
         page: pageNumber,
         pageSize: pageSizeValue,
         total,

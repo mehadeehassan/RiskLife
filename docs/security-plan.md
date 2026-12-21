@@ -94,3 +94,7 @@ Check scalar input types before building native MongoDB filters. On signup and p
 Check the live actor against the stored requester and assigned donor IDs for every private read, including nonpublic pending records. An admin has explicit access. A volunteer role alone grants neither party’s contact identity. Never serialize assignment emails into list, featured or management responses. Private detail uses no-store. Request contactNumber is supplied by the requester and is never attributed to the donor. A donor’s other requests are not a phone directory.
 
 Use the verified bearer for the read-only confirmation dialog and the conditional write. Reject submitted identity fields. The server derives identity again from the active account, checks the expected version and appends only one winning transition. Cancellation of the dialog performs no write. A conflict re-reads detail under the current permissions.
+
+## P11 activity privacy
+
+Both metrics and history use the active account from the live bearer guard. Only donors can use /my. The scope flag changes which stored ID is compared to that account. No caller can choose an account ID. Apply ownership before grouping, sorting, pagination and counting. Only the assigned donor’s private history includes the requester display name. Neither list returns email, phone, address or raw history. The donor timeline omits changedBy and is absent from staff metrics. Continue using P10 detail authorization for contact access. Private reads are no-store.

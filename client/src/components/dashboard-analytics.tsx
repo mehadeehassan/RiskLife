@@ -16,6 +16,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import Link from "next/link";
+import { MyDonationRequests } from "@/app/dashboard/my-donation-requests/my-requests";
+import { formatDonationSchedule } from "@/lib/donation-requests";
 import { CircleCheck, CircleX, ClipboardList, Clock3, UsersRound } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,6 +30,13 @@ import type { Actor } from "@/lib/identity";
 
 type RequestStatus = DonationRequest["status"];
 type Counts = Record<RequestStatus, number>;
+type Activity = {
+  id: string;
+  scope: "created" | "assigned";
+  recipientName: string;
+  status: RequestStatus;
+  at: string;
+};
 type CommonMetrics = {
   totalRequests: number;
   requestCounts: Counts;
@@ -34,7 +44,7 @@ type CommonMetrics = {
 };
 type Metrics = CommonMetrics &
   (
-    | { role: "donor"; assignedDonationCounts: Counts }
+    | { role: "donor"; assignedDonationCounts: Counts; totalAssigned: number; recentActivity: Activity[] }
     | { role: "admin" | "volunteer"; activeDonors: number }
   );
 type MetricsState = Metrics | { error: string } | null | undefined;
@@ -65,7 +75,13 @@ function isMetrics(value: unknown): value is Metrics {
   const metrics = value;
   const validRoleMetrics =
     metrics.role === "donor"
-      ? isCounts(metrics.assignedDonationCounts) && metrics.activeDonors === undefined
+      ? isCounts(metrics.assignedDonationCounts) && metrics.activeDonors === undefined &&
+        Number.isSafeInteger(metrics.totalAssigned) && Array.isArray(metrics.recentActivity) &&
+        metrics.recentActivity.every((event) => isRecord(event) &&
+          typeof event.id === "string" && /^[a-f0-9]{24}$/.test(event.id) &&
+          typeof event.recipientName === "string" && typeof event.at === "string" &&
+          Number.isFinite(Date.parse(event.at)) && statuses.some((s) => s === event.status) &&
+          (event.scope === "assigned" || event.scope === "created"))
       : (metrics.role === "admin" || metrics.role === "volunteer") &&
         typeof metrics.activeDonors === "number" &&
         Number.isSafeInteger(metrics.activeDonors) &&
@@ -312,28 +328,52 @@ export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
       </Card>
     );
 
-  const cards =
-    metrics.role === "donor"
-      ? [
-          { icon: ClipboardList, label: "Requests created", value: metrics.totalRequests },
-          { icon: Clock3, label: "Awaiting a donor", value: metrics.requestCounts.pending },
-          { icon: UsersRound, label: "In progress", value: metrics.requestCounts.inprogress },
-          { icon: CircleCheck, label: "Fulfilled requests", value: metrics.requestCounts.done },
-          {
-            icon: CircleCheck,
-            label: "Assigned donations",
-            value: metrics.assignedDonationCounts.inprogress + metrics.assignedDonationCounts.done,
-            detail: `${metrics.assignedDonationCounts.inprogress} in progress · ${metrics.assignedDonationCounts.done} completed`,
-          },
-        ]
-      : [
-          { icon: UsersRound, label: "Active donors", value: metrics.activeDonors },
-          { icon: ClipboardList, label: "Total requests", value: metrics.totalRequests },
-          { icon: Clock3, label: "Pending", value: metrics.requestCounts.pending },
-          { icon: UsersRound, label: "In progress", value: metrics.requestCounts.inprogress },
-          { icon: CircleCheck, label: "Completed", value: metrics.requestCounts.done },
-          { icon: CircleX, label: "Canceled", value: metrics.requestCounts.canceled },
-        ];
+  if (metrics.role === "donor") {
+    return (
+      <section aria-label="Donor activity" className="min-w-0 space-y-6">
+        <div className="grid gap-4 xl:grid-cols-2">
+          <Totals counts={metrics.requestCounts} total={metrics.totalRequests} />
+          <Totals assigned counts={metrics.assignedDonationCounts} total={metrics.totalAssigned} />
+        </div>
+        <Card>
+          <h3 className="display text-3xl">Recent activity</h3>
+          {metrics.recentActivity.length === 0 ? (
+            <p className="mt-4 text-muted-foreground">
+              No recorded activity yet. <Link className="font-semibold text-primary underline"
+                href="/donation-requests">Browse donation requests</Link>
+            </p>
+          ) : (
+            <ol className="mt-3 divide-y">
+              {metrics.recentActivity.map((event) => (
+                <li key={event.id + event.status} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <p className="text-sm text-muted-foreground">{eventLabel(event)}</p>
+                    <Link className="font-semibold hover:underline" href={`/donation-requests/${event.id}`}>
+                      {event.recipientName}
+                    </Link>
+                  </div>
+                  <time className="text-xs text-muted-foreground" dateTime={event.at}>
+                    {formatDonationSchedule(event.at)}
+                  </time>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+        <MyDonationRequests recent onChange={() => setAttempt((n) => n + 1)} />
+        <StatusCharts metrics={metrics} />
+      </section>
+    );
+  }
+
+  const cards = [
+    { icon: UsersRound, label: "Active donors", value: metrics.activeDonors },
+    { icon: ClipboardList, label: "Total requests", value: metrics.totalRequests },
+    { icon: Clock3, label: "Pending", value: metrics.requestCounts.pending },
+    { icon: UsersRound, label: "In progress", value: metrics.requestCounts.inprogress },
+    { icon: CircleCheck, label: "Completed", value: metrics.requestCounts.done },
+    { icon: CircleX, label: "Canceled", value: metrics.requestCounts.canceled },
+  ];
 
   return (
     <section aria-label="Dashboard analytics" className="mt-8 space-y-5">
@@ -344,5 +384,37 @@ export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
       </div>
       <StatusCharts metrics={metrics} />
     </section>
+  );
+}
+
+function eventLabel(event: Activity) {
+  if (event.status === "pending") return "You created a request";
+  if (event.status === "inprogress")
+    return event.scope === "assigned" ? "You accepted a donation" : "A donor accepted your request";
+  const subject = event.scope === "assigned" ? "Your donation" : "Your request";
+  return subject + (event.status === "done" ? " was completed" : " was canceled");
+}
+
+function Totals({ counts, total, assigned = false }: { counts: Counts; total: number; assigned?: boolean }) {
+  const title = assigned ? "Donations assigned to me" : "Requests created by me";
+  const path = "/dashboard/my-donation-requests" + (assigned ? "?scope=assigned" : "");
+  return (
+    <Card role="region" aria-label={title} className={assigned ? "min-w-0 bg-blush" : "min-w-0"}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-base font-semibold">{title}</h3>
+        <strong className="display text-4xl text-primary">{total}</strong>
+      </div>
+      <dl className="my-5 grid grid-cols-2 gap-4 border-y py-4">
+        {statuses.filter((s) => !assigned || s !== "pending").map((s) => (
+          <div key={s}>
+            <dt className="text-sm text-muted-foreground">{statusNames[s]}</dt>
+            <dd className="text-2xl font-semibold tabular-nums">{counts[s]}</dd>
+          </div>
+        ))}
+      </dl>
+      <Link className="font-semibold text-primary underline underline-offset-4" href={path}>
+        {assigned ? "View donations" : "View requests"}
+      </Link>
+    </Card>
   );
 }

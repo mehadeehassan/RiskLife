@@ -642,3 +642,38 @@ test("soft cancellation is authorized, versioned, retained and terminal", async 
   assert.equal(hardDelete.status, 404);
   assert(rows.some((row) => row._id.equals(pending._id)));
 });
+
+test("donor history validates pagination, scope, filters and strips contacts", async (t) => {
+  rows.length = 0;
+  const { base, actors } = await setup(t);
+  const history = (query, actor = actors.donor) => fetch(base + "/my?" + query, {
+    headers: { authorization: "Bearer " + actor.id },
+  });
+  for (const query of ["page=0", "page=1.5", "pageSize=51", "limit=-1", "status=other",
+    "page=1&page=2", "scope=created", "requesterId=" + actors.stranger.id]) {
+    assert.equal((await history(query)).status, 400);
+  }
+  for (const actor of [actors.volunteer, actors.admin])
+    assert.equal((await history("", actor)).status, 403);
+  for (const status of ["done", "pending", "done"]) {
+    rows.push({
+      _id: new ObjectId(), requesterId: new ObjectId(actors.donor.id),
+      assignedDonorId: status === "done" ? new ObjectId(actors.otherDonor.id) : null,
+      status, deletedAt: null, assignedAt: new Date(), requesterName: actors.donor.name,
+      requesterEmail: actors.donor.email, assignedDonorEmail: actors.otherDonor.email,
+      contactNumber: "private",
+    });
+  }
+  const created = await (await history("status=done&page=2&pageSize=1")).json();
+  assert.deepEqual([created.page, created.pageSize, created.total, created.items.length], [2, 1, 2, 1]);
+  assert.equal(created.items[0].status, "done");
+  const assigned = await (await history("scope=assigned", actors.otherDonor)).json();
+  assert.equal(assigned.total, 2);
+  assert(assigned.items.every((item) => item.assignedAt && item.requesterName === actors.donor.name));
+  for (const item of [...created.items, ...assigned.items]) {
+    for (const key of ["contactNumber", "requesterEmail", "assignedDonorEmail", "assignedDonorId"])
+      assert(!Object.hasOwn(item, key));
+  }
+  for (const query of ["", "scope=assigned"])
+    assert.equal((await (await history(query, actors.stranger)).json()).total, 0);
+});

@@ -8,11 +8,10 @@ import { DonationRequestSummary } from "@/components/donation-request-summary";
 import { RequestRowsSkeleton } from "@/components/loading-skeletons";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
-import type { Actor } from "@/lib/identity";
 import type { DonationRequest } from "@/lib/donation-requests";
 import { useMasterData } from "@/lib/master-data";
 
-export function RecentDonationRequests({ role }: { role: Actor["role"] }) {
+export function RecentDonationRequests() {
   const { data: choices, notice } = useMasterData();
   const [items, setItems] = useState<DonationRequest[] | null>();
   const [attempt, setAttempt] = useState(0);
@@ -23,10 +22,7 @@ export function RecentDonationRequests({ role }: { role: Actor["role"] }) {
       try {
         const session = await authClient.token();
         if (!session.data?.token) throw new Error();
-        const path =
-          role === "donor"
-            ? "/donation-requests/my?page=1&pageSize=3"
-            : "/donation-requests/management?page=1&pageSize=3";
+        const path = "/donation-requests/management?page=1&pageSize=3";
         const response = await fetch(apiBase + path, {
           headers: { Authorization: "Bearer " + session.data.token },
           cache: "no-store",
@@ -42,21 +38,17 @@ export function RecentDonationRequests({ role }: { role: Actor["role"] }) {
     }
     void load();
     return () => controller.abort();
-  }, [attempt, role]);
+  }, [attempt]);
   return (
     <section className="mt-10">
       <div className="mb-5 flex items-end justify-between gap-4">
         <div>
-          <p className="eyebrow">{role === "donor" ? "Your activity" : "Community activity"}</p>
+          <p className="eyebrow">Community activity</p>
           <h2 className="display mt-2 text-3xl">Recent requests</h2>
         </div>
         <Link
           className={buttonVariants({ variant: "outline", size: "sm" })}
-          href={
-            role === "donor"
-              ? "/dashboard/my-donation-requests"
-              : "/dashboard/all-blood-donation-request"
-          }
+          href="/dashboard/all-blood-donation-request"
         >
           View all
         </Link>
@@ -75,9 +67,7 @@ export function RecentDonationRequests({ role }: { role: Actor["role"] }) {
         <Card role="status">
           <p className="font-semibold">No donation requests yet</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            {role === "donor"
-              ? "Create a request when someone needs blood."
-              : "Requests from the community will appear here."}
+            Requests from the community will appear here.
           </p>
         </Card>
       )}

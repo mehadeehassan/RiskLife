@@ -109,12 +109,12 @@ P09 implementation status: request create/list/detail/my/history/edit/soft-cance
 ## P11 — Donor workspace
 
 - **Requirements** R23 R24 R25 R26
-- **Objective and scope** Reuse request controls in recent, full and assigned tables. Add filters and pagination.
+- **Objective and scope** Separate created and assigned totals, show six recent events and reuse request controls in recent and full history.
 - **Dependencies** P10
-- **Expected files or modules** dashboard/page.tsx, dashboard/my-donation-requests, C/components/request-table, S/modules/requests
-- **Acceptance** Personal rows only, latest three when present, all four filters and accessible paging.
+- **Expected files or modules** C/app/dashboard, C/components/dashboard-analytics, C/components/donation-request-summary, S/modules/dashboard and S/modules/requests
+- **Acceptance** Personal rows only, latest three created requests when present, four status filters and accessible paging. Keep participant contact details behind the authorized P10 detail link.
 - **Verification** Test zero, one, four and multiple pages, stable order, hidden contact data and cross-account isolation.
-- **Git milestone** `show scoped donor activity and paginated history`
+- **Git milestone** `build donor dashboard and donation activity history`
 
 ## P12 — Public donor directory
 
