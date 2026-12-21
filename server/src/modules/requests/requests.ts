@@ -440,7 +440,7 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
       }
       const collection = db.collection("donationRequests");
       const [items, total] = await Promise.all([
-        collection.find(filter, { projection: { requesterId: 0, requesterName: 0, requesterEmail: 0, address: 0, message: 0 } })
+        collection.find(filter, { projection: { requesterId: 0, requesterName: 0, requesterEmail: 0, contactNumber: 0, assignedDonorName: 0, assignedDonorEmail: 0, address: 0, message: 0 } })
           .sort({ createdAt: -1, _id: -1 })
           .skip((pageNumber - 1) * pageSizeValue)
           .limit(pageSizeValue)
@@ -514,13 +514,15 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
       if (!req.actor) return res.sendStatus(401);
       const pageNumber = page(req.query.page, 1, 10000);
       const pageSizeValue = pageSize(req.query.pageSize);
-      if (Object.keys(req.query).some((key) => !["page", "pageSize", "status"].includes(key)))
+      if (Object.keys(req.query).some((key) => !["page", "pageSize", "status", "scope"].includes(key)))
+        throw { status: 400 };
+      if (req.query.scope !== undefined && req.query.scope !== "assigned")
         throw { status: 400 };
       const status = req.query.status;
       if (status !== undefined && (!statuses.has(status as RequestStatus) || typeof status !== "string"))
         throw { status: 400 };
       const filter: Record<string, unknown> = {
-        requesterId: new ObjectId(req.actor.id),
+        [req.query.scope === "assigned" ? "assignedDonorId" : "requesterId"]: new ObjectId(req.actor.id),
         deletedAt: null,
       };
       if (status !== undefined) filter.status = status;
@@ -561,7 +563,7 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
     res.set("Cache-Control", "no-store").json({
       items: items.map((row) => ({
         ...publicRow(row),
-        requesterName: row.requesterName,
+        ...(req.actor?.role === "admin" && { requesterName: row.requesterName }),
         address: row.address,
         message: row.message,
         ...(req.actor?.role === "admin" && typeof row.contactNumber === "string"
@@ -582,43 +584,46 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
       const _id = id(param(req.params.id));
       const row = await db.collection("donationRequests").findOne({ _id, deletedAt: null });
       if (!row) return res.status(404).json({ error: "Donation request not found." });
-      if (row.status === "pending" && row.visibility === "public") {
-        if (!req.actor) {
-          return res.set("Cache-Control", "no-store").json(publicRow(row));
-        }
-        const actorId = new ObjectId(req.actor.id);
-        const permitted =
-          req.actor.role === "admin" ||
-          req.actor.role === "volunteer" ||
-          row.requesterId?.equals(actorId);
-        if (!permitted) {
-          return res.set("Cache-Control", "no-store").json(publicRow(row));
-        }
+      const actor = req.actor;
+      const owner = !!actor && row.requesterId?.equals(actor.id);
+      const assigned = !!actor && row.assignedDonorId?.equals(actor.id);
+      const admin = actor?.role === "admin";
+      const publicPending = row.status === "pending" && row.visibility === "public";
+      const canClaim = publicPending && !owner && !row.assignedDonorId &&
+        row.neededAt > new Date() && (admin || actor?.role === "donor");
+      res.set("Cache-Control", "no-store");
+      if (!owner && !assigned && !admin && actor?.role !== "volunteer") {
+        if (publicPending) return res.json({ ...publicRow(row), canClaim });
+        return res.status(actor ? 403 : 401).json({ error: "Request unavailable." });
       }
-      if (!req.actor) return res.status(401).json({ error: "Unauthorized" });
-      const actorId = new ObjectId(req.actor.id);
-      if (row.status !== "pending") {
-        const permitted =
-          req.actor.role === "admin" ||
-          req.actor.role === "volunteer" ||
-          row.requesterId?.equals(actorId) ||
-          row.assignedDonorId?.equals(actorId);
-        if (!permitted) return res.status(403).json({ error: "Forbidden" });
+
+      // Staff visibility alone never grants volunteer access to either identity.
+      const canViewContact = owner || assigned || admin;
+      let donor;
+      if ((owner || admin) && row.assignedDonorId instanceof ObjectId) {
+        // Pre-P10 assignments stored only an ID. Never look up a client-supplied user.
+        donor = row.assignedDonorName && row.assignedDonorEmail
+          ? { name: row.assignedDonorName, email: row.assignedDonorEmail }
+          : await db.collection("user").findOne(
+              { _id: row.assignedDonorId },
+              { projection: { name: 1, email: 1, _id: 0 } },
+            );
       }
-      const canViewContact =
-        req.actor.role === "admin" ||
-        row.requesterId?.equals(actorId) ||
-        row.assignedDonorId?.equals(actorId);
-      res.set("Cache-Control", "no-store").json({
+      res.json({
         ...publicRow(row),
-        requesterName: row.requesterName,
-        requesterEmail: row.requesterEmail,
+        canClaim,
         address: row.address,
         message: row.message,
-        ...(canViewContact && typeof row.contactNumber === "string"
-          ? { contactNumber: row.contactNumber }
-          : {}),
-        assignedDonorId: row.assignedDonorId?.toHexString() ?? null,
+        ...(canViewContact && {
+          requesterName: row.requesterName,
+          requesterEmail: row.requesterEmail,
+          contactNumber: row.contactNumber,
+          assignedDonorId: row.assignedDonorId?.toHexString() ?? null,
+          ...((owner || admin) && row.assignedDonorId && {
+            assignedDonorName: donor?.name ?? null,
+            assignedDonorEmail: donor?.email ?? null,
+          }),
+        }),
       });
     } catch (error) {
       if (typeof error === "object" && error) safeError(res, error);
@@ -676,7 +681,15 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
           version: expected,
         },
         statusUpdate(
-          { status: "inprogress", assignedDonorId: actorId, assignedAt: now, updatedAt: now },
+          {
+            status: "inprogress",
+            assignedDonorId: actorId,
+            // Pipeline updates interpret strings starting with $ as field paths.
+            assignedDonorName: { $literal: req.actor.name },
+            assignedDonorEmail: { $literal: req.actor.email },
+            assignedAt: now,
+            updatedAt: now,
+          },
           { fromStatus: "pending", toStatus: "inprogress", changedAt: now, changedBy: actorId },
         ),
         { returnDocument: "after" },

@@ -7,7 +7,7 @@ import { createDatabase } from "../../server/src/db/database.ts";
 import { readEnv } from "../../server/src/config/env.ts";
 
 test(
-  "P09 authenticated browser donor, admin and volunteer workflows",
+  "P09 and P10 authenticated browser donor, admin and volunteer workflows",
   { timeout: 9 * 60 * 1000 },
   async () => {
     const origin = "http://localhost:3000";
@@ -15,6 +15,7 @@ test(
     const timeout = 20_000;
     const suffix = randomUUID();
     const emails = {
+      unrelated: `p10-unrelated-${suffix}@example.invalid`,
       owner: `p09-browser-owner-${suffix}@example.invalid`,
       donor: `p09-browser-donor-${suffix}@example.invalid`,
       admin: `p09-browser-admin-${suffix}@example.invalid`,
@@ -448,14 +449,56 @@ test(
         hospitals.volunteerInProgress,
       );
       assert(volunteerInProgress);
-      const claimByDonor = await apiRequest(
-        "POST",
-        `/donation-requests/${volunteerInProgress._id.toHexString()}/confirm`,
-        donorToken,
-        {},
-        { "content-type": "application/json", "if-match": "1" },
-      );
-      await expectStatus(claimByDonor, 200, "Donor claim before volunteer resolution");
+      mark("P10 donor confirmation and participant privacy");
+      const detailPath = `/donation-requests/${volunteerInProgress._id}`;
+      await page.context().clearCookies();
+      const login = await page.request.post(origin + "/api/auth/sign-in/email", {
+        timeout, headers: { origin }, data: { email: emails.donor, password },
+      });
+      assert.equal(login.status(), 200);
+      await page.setViewportSize({ width: 360, height: 800 });
+      await navigate(detailPath);
+      const donate = page.getByRole("button", { name: "I can donate" });
+      await donate.click();
+      const dialog = page.getByRole("dialog");
+      for (const [label, value] of [["Donor name", "P09 Browser Donor"], ["Donor email", emails.donor]]) {
+        const field = dialog.getByLabel(label);
+        assert(await field.inputValue() === value);
+        assert.equal(await field.isEditable(), false);
+      }
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      const readAssignment = () => db.collection("donationRequests").findOne({ _id: volunteerInProgress._id });
+      assert.equal((await readAssignment()).status, "pending");
+      await donate.click();
+      const [confirmed] = await Promise.all([
+        waitForResponse((r) => r.url().endsWith(detailPath + "/confirm") && r.request().method() === "POST", "claim"),
+        dialog.getByRole("button", { name: "Confirm Donation" }).click(),
+      ]);
+      assert.equal(confirmed.status(), 200);
+      await visible(page.getByText("Donation confirmed."), "claim feedback");
+      await visible(page.getByText("In progress", { exact: true }), "in progress");
+      await visible(page.getByText(emails.owner, { exact: true }), "requester email");
+      await visible(page.locator('a[href="tel:' + volunteerInProgress.contactNumber + '"]'), "requester phone");
+      const saved = await readAssignment();
+      assert.equal(saved.status, "inprogress");
+      assert(saved.assignedDonorEmail === emails.donor && saved.assignedDonorName === "P09 Browser Donor");
+      assert(saved.assignedDonorId.equals((await users.findOne({ email: emails.donor }))._id));
+      await navigate("/dashboard/my-donation-requests");
+      await page.getByRole("button", { name: "Assigned to me" }).click();
+      await visible(page.getByText(testNames.volunteerInProgress, { exact: true }), "assigned history");
+      await applySession(emails.owner);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await navigate("/dashboard/my-donation-requests");
+      await page.locator('a[href="' + detailPath + '"]').click();
+      await visible(page.getByText(emails.donor, { exact: true }), "assigned email");
+      await visible(page.getByText("P09 Browser Donor", { exact: true }), "assigned name");
+      await visible(page.getByText("Unavailable", { exact: true }), "no donor phone");
+      await signup(emails.unrelated, "P10 Unrelated");
+      await applySession(emails.unrelated);
+      await navigate(detailPath);
+      await visible(page.getByText("This request is no longer available to you."), "unrelated denial");
+      assert.equal(await page.locator('a[href^="mailto:"],a[href^="tel:"]').count(), 0);
       const volunteerToken = await bearer(emails.volunteer);
       await applySession(emails.volunteer);
       const volunteerQueueLoad = waitForResponse(

@@ -5,7 +5,7 @@ import test from "node:test";
 import { readEnv } from "../src/config/env.ts";
 import { createDatabase } from "../src/db/database.ts";
 
-test("P09 live Atlas request lifecycle, soft cancellation and exact cleanup", async (t) => {
+test("P09 and P10 live Atlas request lifecycle, soft cancellation and exact cleanup", async (t) => {
   const origin = "http://localhost:3000";
   const pool = createDatabase(readEnv());
   const db = await pool.connect();
@@ -15,6 +15,7 @@ test("P09 live Atlas request lifecycle, soft cancellation and exact cleanup", as
     "p09-donor-" + randomUUID() + "@example.invalid",
     "p09-admin-" + randomUUID() + "@example.invalid",
     "p09-volunteer-" + randomUUID() + "@example.invalid",
+    "p10-competitor-" + randomUUID() + "@example.invalid",
   ];
   const password = randomUUID();
   t.after(async () => {
@@ -265,6 +266,29 @@ test("P09 live Atlas request lifecycle, soft cancellation and exact cleanup", as
     body: JSON.stringify({ status: "canceled" }),
   });
   assert.equal(ownerCanceled.status, 200);
+
+  const competitor = await signup(emails[4]);
+  const { row: race } = await createRequest(ownerToken, "P10 Concurrent Claim");
+  const raceUrl = base + "/" + race._id;
+  const attempts = await Promise.all([donorToken, competitor].map((token) =>
+    fetch(raceUrl + "/confirm", {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json", "if-match": "1" },
+      body: "{}",
+    }),
+  ));
+  assert.deepEqual(attempts.map((r) => r.status).sort(), [200, 409]);
+  const saved = await db.collection("donationRequests").findOne({ _id: race._id });
+  assert.equal(saved.version, 2);
+  assert.equal(saved.statusHistory.length, 2);
+  assert(saved.assignedDonorEmail === emails[attempts[0].status === 200 ? 1 : 4]);
+  const loser = attempts[0].status === 200 ? competitor : donorToken;
+  const denied = await fetch(raceUrl, { headers: { authorization: "Bearer " + loser } });
+  assert.equal(denied.status, 403);
+  const staffDetail = await fetch(raceUrl, { headers: { authorization: "Bearer " + volunteerToken } });
+  assert.equal(staffDetail.status, 200);
+  const staff = await staffDetail.json();
+  assert(!staff.assignedDonorEmail && !staff.requesterEmail && !staff.contactNumber);
 
   const { row: otherOwnerPending } = await createRequest(donorToken, "Live Other Owner Request");
   const crossOwnerCancel = await fetch(base + "/" + otherOwnerPending._id.toHexString() + "/status", {

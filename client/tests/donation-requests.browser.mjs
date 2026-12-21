@@ -138,10 +138,9 @@ test("public request list, filters, detail conflict and responsive layout", asyn
       `detail page overflow at ${width}px`,
     );
   }
-  await page.getByRole("button", { name: "I can donate" }).click();
-  await page.getByRole("heading", { name: "Confirm your donation" }).waitFor();
-  await page.getByRole("button", { name: "Cancel" }).click();
-  assert.equal(await page.getByRole("heading", { name: "Confirm your donation" }).count(), 0);
+  assert.equal(await page.getByRole("link", { name: "Log in to donate" }).getAttribute("href"),
+    "/login?next=/donation-requests/507f1f77bcf86cd799439011");
+  assert.equal(await page.getByRole("dialog").count(), 0);
   assert.deepEqual(errors, []);
 });
 
@@ -184,4 +183,39 @@ test("request list Back to Home supports direct entry and same-origin history", 
   await page.getByRole("heading", { name: "Every type matters." }).waitFor();
   assert.equal(new URL(page.url()).pathname, "/");
   assert.equal(await page.evaluate(() => history.length), historyBeforeBack.length);
+});
+
+test("a competing claim closes the dialog and refreshes stale access", async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 750 } });
+  page.setDefaultTimeout(12000);
+  const id = "507f1f77bcf86cd799439011";
+  const path = "/donation-requests/" + id;
+  let submissions = 0;
+  await page.route("**/api/auth/token", (route) => route.fulfill({ json: { token: "test-only" } }));
+  await page.route("**/api/auth/me", (route) => route.fulfill({
+    json: { id: "fixture", name: "Fixture", email: "fixture@example.invalid", role: "donor", status: "active" },
+  }));
+  await page.route("**/api" + path, (route) => submissions
+    ? route.fulfill({ status: 403, json: {} })
+    : route.fulfill({ json: {
+        id, status: "pending", canClaim: true, version: 3, districtId: "1", upazilaId: "1",
+        hospital: "Hospital", recipientName: "Recipient", bloodGroup: "A+",
+      } }));
+  await page.route("**/api" + path + "/confirm", (route) => {
+    submissions++;
+    assert.deepEqual(route.request().postDataJSON(), {});
+    assert.equal(route.request().headers()["if-match"], "3");
+    return route.fulfill({ status: 409, json: { code: "CLAIM_CONFLICT" } });
+  });
+  await page.goto("http://localhost:3000" + path, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "I can donate" }).click();
+  await page.getByRole("dialog").waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.getByRole("button", { name: "Confirm Donation" }).click();
+  await page.getByText(/already claimed.*no longer available/).waitFor();
+  assert.equal(submissions, 1);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "I can donate" }).count(), 0);
 });

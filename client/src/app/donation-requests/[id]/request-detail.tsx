@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Building2, CalendarDays, MapPin, Navigation2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DonationRequestDetailSkeleton } from "@/components/loading-skeletons";
 import { RequestStatusBadge } from "@/components/request-status-badge";
-import { apiBase } from "@/lib/identity";
+import Link from "next/link";
+import { Input } from "@/components/ui/fields";
+import { apiBase, verifyBearer } from "@/lib/identity";
 import { authClient } from "@/lib/auth-client";
 import { requestLocationLabel, formatDonationSchedule, type DonationRequest } from "@/lib/donation-requests";
 import { useMasterData } from "@/lib/master-data";
@@ -17,7 +19,9 @@ export function DonationRequestDetail({ id }: { id: string }) {
   const [item, setItem] = useState<DonationRequest | null>();
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<{ name: string; email: string; token: string } | null>(null);
+  const [notice, setNotice] = useState("");
+  const [guest, setGuest] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -41,7 +45,9 @@ export function DonationRequestDetail({ id }: { id: string }) {
           cache: "no-store",
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         });
+        if (response.status === 403) throw new Error("This request is no longer available to you.");
         if (!response.ok) throw new Error(response.status === 404 ? "Request not found." : "Couldn’t load this request.");
+        if (!controller.signal.aborted) setGuest(!headers);
         if (!controller.signal.aborted) setItem(await response.json());
       } catch (failure) {
         if (!controller.signal.aborted) {
@@ -54,33 +60,59 @@ export function DonationRequestDetail({ id }: { id: string }) {
     return () => controller.abort();
   }, [id, attempt]);
 
-  async function claim() {
+  async function openConfirmation() {
+    if (working) return;
     setWorking(true);
     setError("");
+    setNotice("");
     try {
-      const session = await authClient.token();
-      if (!session.data?.token) throw new Error("Please log in again.");
-      const response = await fetch(apiBase + "/donation-requests/" + id + "/confirm", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + session.data.token, "Content-Type": "application/json", "If-Match": String(item?.version ?? 0) },
-        body: "{}",
-        cache: "no-store",
-      });
-      if (response.status === 409) throw new Error("This request was already claimed.");
-      if (response.status === 401) throw new Error("Please log in again.");
-      if (response.status === 403) throw new Error("You cannot claim this request.");
-      if (!response.ok) throw new Error("Couldn’t confirm the donation. Please try again.");
-      setConfirming(false);
-      setAttempt((current) => current + 1);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Couldn’t confirm the donation.");
+      const { data } = await authClient.token();
+      if (!data?.token) return setError("Please log in again.");
+      const identity = await verifyBearer(data.token);
+      if (identity.state !== "active") return setError("Couldn’t verify your account. Please log in again.");
+      const { name, email } = identity.user;
+      setConfirming({ name, email, token: data.token });
+    } catch {
+      setError("Couldn’t verify your account. Please try again.");
     } finally {
       setWorking(false);
     }
   }
 
+  async function claim() {
+    if (working || !confirming || !item) return;
+    setWorking(true);
+    setError("");
+    try {
+      // Submit with the same verified session shown in this dialog.
+      const response = await fetch(apiBase + "/donation-requests/" + id + "/confirm", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + confirming.token,
+          "Content-Type": "application/json",
+          "If-Match": String(item.version),
+        },
+        body: "{}",
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (response.status === 401) return setError("Session expired. Reopen the dialog or log in again.");
+      if (response.status === 403) return setError("You cannot claim this request.");
+      if (!response.ok && response.status !== 409) throw new Error();
+      setNotice(response.ok ? "Donation confirmed." : "This request changed or was already claimed.");
+      setItem(undefined);
+      setAttempt((current) => current + 1);
+    } catch {
+      setError("Couldn’t verify confirmation. Refresh the request before trying again.");
+    } finally {
+      setConfirming(null);
+      setWorking(false);
+    }
+  }
+
   if (item === undefined) return <DonationRequestDetailSkeleton />;
-  if (item === null) return <Card role="alert">{error}</Card>;
+  if (item === null) return <Card role="alert">{notice} {error}</Card>;
   const location = choices ? requestLocationLabel(item, choices) : "";
   const destination = [item.hospital, item.address, location].filter(Boolean).join(", ");
   const directionsUrl = destination
@@ -88,6 +120,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
     : null;
   return (
     <div className="space-y-5">
+      {notice && <p role="status" className="font-semibold">{notice}</p>}
       <Card className="overflow-hidden border-t-4 border-t-primary">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
@@ -153,22 +186,24 @@ export function DonationRequestDetail({ id }: { id: string }) {
           <p className="mt-4 leading-relaxed text-muted-foreground break-words">{item.message}</p>
         </Card>
       )}
-      {item.contactNumber && (
-        <Card>
-          <h2 className="display text-2xl sm:text-3xl">Contact</h2>
-          <p className="mt-3">
-            <span className="font-semibold">Contact number: </span>
-            <a className="text-primary underline underline-offset-4" href={`tel:${item.contactNumber}`}>
-              {item.contactNumber}
-            </a>
-          </p>
-        </Card>
+      {item.assignedDonorName !== undefined && (
+        <Contact title="Assigned donor" name={item.assignedDonorName} email={item.assignedDonorEmail} />
       )}
-      {item.status === "pending" && (
+      {item.requesterEmail && (
+        <Contact title="Requester contact" name={item.requesterName}
+          email={item.requesterEmail} phone={item.contactNumber} />
+      )}
+      {item.status === "pending" && (guest || item.canClaim) && (
         <div className="flex justify-end">
-          <Button size="lg" onClick={() => setConfirming(true)}>
-            I can donate
-          </Button>
+          {guest ? (
+            <Link className={buttonVariants()} href={`/login?next=/donation-requests/${id}`}>
+              Log in to donate
+            </Link>
+          ) : (
+            <Button size="lg" disabled={working} onClick={openConfirmation}>
+              {working && !confirming ? "Verifying…" : "I can donate"}
+            </Button>
+          )}
         </div>
       )}
       {error && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{error}</p>}
@@ -178,7 +213,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
         aria-describedby="confirm-donation-description"
         onCancel={(event) => {
           event.preventDefault();
-          if (!working) setConfirming(false);
+          if (!working) setConfirming(null);
         }}
         className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-lg rounded-3xl border bg-card p-6 text-foreground shadow-floating backdrop:bg-foreground/40 sm:p-8"
       >
@@ -188,19 +223,50 @@ export function DonationRequestDetail({ id }: { id: string }) {
         <p id="confirm-donation-description" className="mt-3 leading-relaxed text-muted-foreground">
           Confirm only if you can help with this blood donation request.
         </p>
+        {confirming && (
+          <div className="mt-5 space-y-4 text-sm font-semibold">
+            <label className="block">Donor name<Input readOnly value={confirming.name} /></label>
+            <label className="block">Donor email<Input readOnly value={confirming.email} /></label>
+            <p className="font-normal">The requester will see your name and email after you confirm.</p>
+          </div>
+        )}
         <div className="mt-7 flex flex-wrap justify-end gap-2">
           <Button
             variant="ghost"
             disabled={working}
-            onClick={() => setConfirming(false)}
+            onClick={() => setConfirming(null)}
           >
             Cancel
           </Button>
           <Button disabled={working} onClick={claim}>
-            {working ? "Confirming…" : "Confirm donation"}
+            {working ? "Confirming…" : "Confirm Donation"}
           </Button>
         </div>
       </dialog>
     </div>
+  );
+}
+
+function Contact({ title, name, email, phone }: {
+  title: string;
+  name?: string | null;
+  email?: string | null;
+  phone?: string;
+}) {
+  return (
+    <Card className="[overflow-wrap:anywhere]">
+      <h2 className="display text-2xl sm:text-3xl">{title}</h2>
+      <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2"><dt className="eyebrow">Name</dt><dd>{name || "Unavailable"}</dd></div>
+        <div>
+          <dt className="eyebrow">Email</dt>
+          <dd>{email ? <a className="text-primary underline" href={`mailto:${email}`}>{email}</a> : "Unavailable"}</dd>
+        </div>
+        <div>
+          <dt className="eyebrow">Phone</dt>
+          <dd>{phone ? <a className="text-primary underline" href={`tel:${phone}`}>{phone}</a> : "Unavailable"}</dd>
+        </div>
+      </dl>
+    </Card>
   );
 }

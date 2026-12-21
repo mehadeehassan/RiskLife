@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import { dashboardPath } from "../src/lib/dashboard-path.ts";
 import { authFailure, verifyBearer } from "../src/lib/identity.ts";
 
-test("only local dashboard destinations survive login", () => {
+test("only approved local destinations survive login", () => {
+  const detail = "/donation-requests/507f1f77bcf86cd799439011";
+  assert.equal(dashboardPath(detail), detail);
   for (const path of [
+    detail + "/../login",
+    detail + "?next=//outside.invalid",
     "https://outside.invalid",
     "//outside.invalid",
     "/dashboard/../login",

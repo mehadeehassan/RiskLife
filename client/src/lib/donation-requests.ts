@@ -20,6 +20,10 @@ export type DonationRequest = {
   status: "pending" | "inprogress" | "done" | "canceled";
   version: number;
   createdAt: string | null;
+  canClaim?: boolean;
+  assignedDonorId?: string | null;
+  assignedDonorName?: string | null;
+  assignedDonorEmail?: string | null;
   requesterName?: string;
   requesterEmail?: string;
 };

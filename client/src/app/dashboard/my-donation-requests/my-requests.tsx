@@ -25,6 +25,7 @@ const filters = [
 export function MyDonationRequests() {
   const { data: choices, notice: masterDataNotice } = useMasterData();
   const [items, setItems] = useState<DonationRequest[] | null>();
+  const [assigned, setAssigned] = useState(false);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
@@ -44,6 +45,7 @@ export function MyDonationRequests() {
           page: String(page),
           pageSize: String(pageSize),
         });
+        if (assigned) params.set("scope", "assigned");
         if (status) params.set("status", status);
         const response = await fetch(apiBase + "/donation-requests/my?" + params, {
           headers: { Authorization: "Bearer " + session.data.token },
@@ -63,7 +65,7 @@ export function MyDonationRequests() {
     }
     void load();
     return () => controller.abort();
-  }, [status, page, attempt]);
+  }, [assigned, status, page, attempt]);
 
   async function cancel(item: DonationRequest) {
     if (
@@ -109,6 +111,21 @@ export function MyDonationRequests() {
 
   return (
     <div className="mt-7">
+      <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Request history">
+        {[false, true].map((value) => (
+          <Button key={String(value)} variant={assigned === value ? "primary" : "outline"}
+            aria-pressed={assigned === value}
+            onClick={() => {
+              setAssigned(value);
+              setPage(1);
+              setStatus("");
+              setActionError("");
+              setNotice("");
+            }}>
+            {value ? "Assigned to me" : "Requested by me"}
+          </Button>
+        ))}
+      </div>
       <div>
         <h3 className="text-sm font-semibold">Filter by status</h3>
         <div
@@ -116,7 +133,7 @@ export function MyDonationRequests() {
           aria-label="Filter requests by status"
           className="mt-3 flex gap-2 overflow-x-auto pb-2"
         >
-          {filters.map((filter) => (
+          {filters.filter((filter) => !assigned || filter.value !== "pending").map((filter) => (
             <Button
               key={filter.value}
               size="sm"
@@ -153,9 +170,9 @@ export function MyDonationRequests() {
               {status ? `No ${filters.find((filter) => filter.value === status)?.label.toLowerCase()} requests` : "No donation requests"}
             </h3>
             <p className="mt-2 text-sm text-muted-foreground">
-              {status ? "Choose another status to see more of your history." : "Create a request when someone needs blood."}
+              {status ? "Choose another status to see more of your history." : assigned ? "Confirmed donations will appear here." : "Create a request when someone needs blood."}
             </p>
-            {!status && (
+            {!status && !assigned && (
               <Link
                 className={cn(buttonVariants(), "mt-4")}
                 href="/dashboard/create-donation-request"
@@ -178,9 +195,9 @@ export function MyDonationRequests() {
                   aria-label={`View ${item.recipientName}'s request`}
                 >
                   <Eye aria-hidden="true" />
-                  View
+                  {item.status === "inprogress" ? (assigned ? "Requester contact" : "Donor contact") : "View"}
                 </Link>
-                {item.status === "pending" && (
+                {!assigned && item.status === "pending" && (
                   <>
                     <Link
                       className={buttonVariants({ variant: "secondary", size: "sm" })}

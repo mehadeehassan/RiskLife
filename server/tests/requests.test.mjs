@@ -70,7 +70,9 @@ const db = {
             const values = Object.fromEntries(
               Object.entries(fields).filter(([key]) => key !== "version" && key !== "statusHistory"),
             );
-            Object.assign(row, values);
+            for (const [key, value] of Object.entries(values)) {
+              row[key] = value?.$literal ?? value;
+            }
             row.version += 1;
             row.statusHistory = [...(Array.isArray(row.statusHistory) ? row.statusHistory : []), historyEvent];
           } else {
@@ -388,32 +390,65 @@ test("ownership, status authorization and atomic claim", async (t) => {
   assert.equal(status.status, 409);
 });
 
-test("only one simultaneous claim update can win", async () => {
+test("one claim wins, snapshots the actor and limits contact access to participants and admin", async (t) => {
   rows.length = 0;
+  const { base, actors } = await setup(t);
+  const owner = actors.donor;
   const row = {
-    _id: new ObjectId(),
-    requesterId: new ObjectId(),
-    status: "pending",
-    visibility: "public",
-    deletedAt: null,
-    assignedDonorId: null,
-    neededAt: new Date(Date.now() + 86400000),
-    version: 1,
+    _id: new ObjectId(), requesterId: new ObjectId(owner.id),
+    requesterName: owner.name, requesterEmail: owner.email,
+    assignedDonorId: null, deletedAt: null, status: "pending", version: 1,
+    visibility: "private", neededAt: new Date(Date.now() + 86400000),
   };
   rows.push(row);
-  const collection = db.collection("donationRequests");
-  const actorA = new ObjectId();
-  const actorB = new ObjectId();
-  const now = new Date();
-  async function claim(actor) {
-    return collection.findOneAndUpdate(
-      { _id: row._id, status: "pending", assignedDonorId: null, requesterId: { $ne: actor }, neededAt: { $gt: now }, version: 1 },
-      { $set: { status: "inprogress", assignedDonorId: actor, assignedAt: now }, $inc: { version: 1 } },
-    );
-  }
-  const results = await Promise.all([claim(actorA), claim(actorB)]);
-  assert.equal(results.filter(Boolean).length, 1);
+  const path = base + "/" + row._id;
+  const headers = (actor) => actor ? { authorization: "Bearer " + actor.id } : {};
+  const detail = (actor) => fetch(path, { headers: headers(actor) });
+  const claim = (actor, body = {}) => fetch(path + "/confirm", {
+    method: "POST", body: JSON.stringify(body),
+    headers: { ...headers(actor), "content-type": "application/json", "if-match": "1" },
+  });
+  assert.equal((await detail(actors.stranger)).status, 403);
+  row.visibility = "public";
+  assert.equal((await claim()).status, 401);
+  assert.equal((await claim(owner)).status, 403);
+  assert.equal((await claim(actors.volunteer)).status, 403);
+  actors.stranger.status = "blocked";
+  assert.equal((await claim(actors.stranger)).status, 403);
+  actors.stranger.status = "active";
+  assert.equal((await claim(actors.otherDonor, { assignedDonorEmail: owner.email })).status, 400);
+  assert.equal(row.version, 1);
+  const donors = [actors.otherDonor, actors.stranger];
+  const responses = await Promise.all(donors.map((actor) => claim(actor)));
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+  const index = responses.findIndex((r) => r.status === 200);
+  const winner = donors[index];
+  assert.equal((await responses[1-index].json()).code, "CLAIM_CONFLICT");
   assert.equal(row.status, "inprogress");
+  assert.equal(row.version, 2);
+  assert.equal(row.statusHistory.length, 1);
+  assert(row.statusHistory[0].changedBy.equals(winner.id));
+  assert(row.assignedDonorId.equals(winner.id));
+  assert.equal(row.assignedDonorName, winner.name);
+  assert.equal(row.assignedDonorEmail, winner.email);
+  for (const actor of [owner, actors.admin]) {
+    const body = await (await detail(actor)).json();
+    assert.equal(body.assignedDonorEmail, winner.email);
+    assert.equal(body.assignedDonorName, winner.name);
+  }
+  const assigned = await (await detail(winner)).json();
+  assert.equal(assigned.requesterEmail, owner.email);
+  assert.equal(assigned.requesterName, owner.name);
+  assert.equal(assigned.contactNumber, undefined);
+  assert.equal((await detail(donors[1-index])).status, 403);
+  assert.equal((await detail()).status, 401);
+  const volunteer = await (await detail(actors.volunteer)).json();
+  for (const field of ["requesterName", "requesterEmail", "assignedDonorName", "assignedDonorEmail",
+    "assignedDonorId", "contactNumber"]) assert(!Object.hasOwn(volunteer, field));
+  const history = (actor) => fetch(base + "/my?scope=assigned", { headers: headers(actor) });
+  assert.equal((await (await history(winner)).json()).total, 1);
+  assert.equal((await (await history(donors[1-index])).json()).total, 0);
+  assert.equal((await fetch(base + "/my?scope=other", { headers: headers(owner) })).status, 400);
 });
 
 test("status lifecycle rejects pending transitions and permits only inprogress resolution", async (t) => {
