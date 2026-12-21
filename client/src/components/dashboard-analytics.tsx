@@ -46,7 +46,7 @@ type CommonMetrics = {
 type Metrics = CommonMetrics &
   (
     | { role: "donor"; assignedDonationCounts: Counts; totalAssigned: number; recentActivity: Activity[] }
-    | { role: "admin" | "volunteer"; activeDonors: number }
+    | { role: "admin" | "volunteer"; activeDonors: number; totalPaidMinor: number; fundingEnvironment: string }
   );
 type MetricsState = Metrics | { error: string } | null | undefined;
 
@@ -84,6 +84,7 @@ function isMetrics(value: unknown): value is Metrics {
           Number.isFinite(Date.parse(event.at)) && statuses.some((s) => s === event.status) &&
           (event.scope === "assigned" || event.scope === "created"))
       : (metrics.role === "admin" || metrics.role === "volunteer") &&
+        Number.isSafeInteger(metrics.totalPaidMinor) &&
         typeof metrics.activeDonors === "number" &&
         Number.isSafeInteger(metrics.activeDonors) &&
         metrics.activeDonors >= 0 &&
@@ -380,6 +381,10 @@ export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
 
   return (
     <section aria-label="Dashboard analytics" className="mt-8 space-y-5">
+      <Card className="flex flex-wrap items-center justify-between gap-2">
+        <span>Verified funding · {metrics.fundingEnvironment}</span>
+        <strong className="text-xl tabular-nums">BDT {(metrics.totalPaidMinor / 100).toFixed(2)}</strong>
+      </Card>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {cards.map((card) => (
           <MetricCard key={card.label} {...card} />

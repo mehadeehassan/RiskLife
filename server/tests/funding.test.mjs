@@ -77,7 +77,9 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
     body: JSON.stringify(body),
   });
   const get = (path, role = "donor") => globalThis.fetch(base + path, { headers: { authorization: role } });
-  return { rows, calls, actors, post, get, indexes, base };
+  const restore = (role = "donor", key = "fixture-operation-01") =>
+    globalThis.fetch(base + "/checkout", { headers: { authorization: role, "Idempotency-Key": key } });
+  return { rows, calls, actors, post, get, indexes, base, restore };
 }
 
 test("BDT decimal boundaries and sandbox-only configuration", () => {
@@ -176,7 +178,8 @@ test("timeout, bad hosts and failed gateway responses never credit or reinitiate
   for (const [send, status] of [
     [() => { throw Object.assign(new Error("private"), { name: "TimeoutError" }); }, 504],
     [() => new Response("private", { status: 500 }), 502],
-    [() => Response.json({ status: "FAILED", failedreason: "private" }), 502],
+    [() => Response.json({ ...gateway, status: "FAILED", failedreason: "private" }), 502],
+    [() => Response.json({ status: "FAILED" }), 502],
     [() => Response.json({ ...gateway, GatewayPageURL: "https://sandbox.sslcommerz.com.invalid/" }), 502],
     [() => Response.json({ ...gateway, sessionkey: null }), 502],
   ]) {
@@ -203,4 +206,70 @@ test("browser returns are fixed redirects only, including forged success, failur
     assert.equal(response.headers.get("location"), "http://localhost:3000/funding?outcome=" + outcome + "&tranId=" + tranId);
     assert.equal(rows[0].state, "pending");
   }
+});
+
+test("only the owner can recover the original session and expired URLs never reopen", async (t) => {
+  const { restore, post, rows, calls } = await fixture(t);
+  assert.equal((await restore("")).status, 401);
+  assert.equal((await restore("admin", "short")).status, 400);
+  const first = await (await post()).json();
+  assert.equal((await restore("volunteer")).status, 404);
+  assert.deepEqual(await (await restore()).json(), first);
+  rows[0].checkoutAt = new Date(Date.now() - 900001);
+  for (const response of [await post(), await restore()]) {
+    assert.equal(response.status, 202);
+    const result = await response.json();
+    assert.equal(result.code, "CHECKOUT_EXPIRED");
+    assert.equal(result.checkoutUrl, undefined);
+    assert.equal(result.tranId, first.tranId);
+  }
+  assert.equal(rows[0].state, "pending");
+  assert.equal(calls.length, 1);
+});
+
+test("explicit rejection ends only initiation, retry uses a fresh reference and a single new session", async (t) => {
+  let count = 0;
+  const { restore, post, rows, calls } = await fixture(t, () => Response.json(
+    count++ === 0 ? { status: "FAILED", failedreason: "private", sessionkey: "", GatewayPageURL: "" } : gateway,
+  ));
+  const first = await post();
+  assert.equal(first.status, 422);
+  const rejection = await first.json();
+  assert.equal(rejection.code, "CHECKOUT_REJECTED");
+  assert.equal(rejection.state, "pending");
+  assert.doesNotMatch(JSON.stringify(rejection), /private/);
+  assert.deepEqual(await (await restore()).json(), rejection);
+  assert.deepEqual(await (await post()).json(), rejection);
+  assert.equal(calls.length, 1);
+  const retry = () => post(input, "donor", "fixture-replacement-01");
+  const results = await Promise.all([retry(), retry()]);
+  assert.equal(results.filter((response) => response.status === 201).length, 1);
+  assert.equal(calls.length, 2);
+  assert.equal(rows.length, 2);
+  assert.notEqual(rows[0].tranId, rows[1].tranId);
+  assert.equal(rows[0].checkoutStage, "rejected");
+  assert.equal(rows[1].checkoutStage, "ready");
+  assert.equal((await retry()).status, 200);
+  assert.equal(calls.length, 2);
+});
+
+test("ambiguous timeout and legacy pending without session remain frozen across retries", async (t) => {
+  const { post, restore, calls, rows } = await fixture(t, () => {
+    throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+  });
+  assert.equal((await post()).status, 504);
+  assert.equal(rows[0].checkoutStage, "unknown");
+  const original = rows[0].tranId;
+  for (const legacy of [false, true]) {
+    if (legacy) delete rows[0].checkoutStage;
+    for (const response of await Promise.all([post(), post(), restore()])) {
+      const data = await response.json();
+      assert.equal(data.tranId, original);
+      assert.equal(data.code, "CHECKOUT_UNCONFIRMED");
+      assert.equal(data.state, "pending");
+      assert.equal(data.checkoutUrl, undefined);
+    }
+  }
+  assert.equal(rows.length, 1);
+  assert.equal(calls.length, 1);
 });

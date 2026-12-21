@@ -71,7 +71,7 @@ async function start() {
         usersRouter(db, guard, settings.secret),
         requestsRouter(db, guard),
         masterRouter(db),
-        dashboardMetricsRouter(db, guard),
+        dashboardMetricsRouter(db, guard, funding?.environment),
         donorsRouter(db),
         fundingRouter(db, guard, funding, env.clientOrigin),
       ),

@@ -1,18 +1,21 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { Router, json, urlencoded, type RequestHandler } from "express";
+import { Router, json, urlencoded, type Response, type RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import { ObjectId, type Db, type Document } from "mongodb";
 import type { FundingSettings } from "../../config/env.ts";
 import { authorize } from "../../middleware/auth.ts";
-import { checkoutInput, startCheckout } from "./checkout.ts";
+import { checkoutInput, checkoutUrlFor, startCheckout } from "./checkout.ts";
 
-const environment = "sandbox";
-const transaction = /^[a-f0-9]{30}$/;
-const projection = { _id: 0, tranId: 1, amountMinor: 1, currency: 1, state: 1, createdAt: 1, updatedAt: 1 };
+import { merchant, paidFilter, reconcile, totalPaidMinor, transaction } from "./verification.ts";
+const keyPattern = /^[A-Za-z0-9_-]{16,100}$/;
+const projection = { paidAt: 1, verifiedAt: 1, checkoutStage: 1, _id: 0, tranId: 1, amountMinor: 1, currency: 1, state: 1, createdAt: 1, updatedAt: 1 };
 
 export async function ensureFundingIndexes(db: Db) {
   await db.collection("funding").createIndexes([
     { key: { tranId: 1 }, unique: true },
+    { key: { environment: 1, valId: 1 }, unique: true, partialFilterExpression: { valId: { $type: "string" } } },
+    { key: { environment: 1, bankTranId: 1 }, unique: true, partialFilterExpression: { bankTranId: { $type: "string" } } },
+    { key: { environment: 1, state: 1, paidAt: -1, _id: -1 } },
     { key: { payerId: 1, idempotencyKey: 1 }, unique: true },
     { key: { payerId: 1, environment: 1, createdAt: -1, _id: -1 } },
   ]);
@@ -20,7 +23,26 @@ export async function ensureFundingIndexes(db: Db) {
 
 function receipt(row: Document) {
   const { tranId, amountMinor, currency, state, createdAt, updatedAt } = row;
-  return { tranId, amountMinor, currency, state, createdAt, updatedAt };
+  return { tranId, amountMinor, currency, state, createdAt, updatedAt,
+    ...(row.verifiedAt && { verifiedAt: row.verifiedAt, paidAt: row.paidAt }),
+    ...(row.checkoutStage === "rejected" && { checkoutStage: "rejected" }),
+  };
+}
+
+// Never infer non-creation from a missing URL, an old record or a browser return.
+function replay(row: Document, res: Response, settings: FundingSettings) {
+  const summary = receipt(row);
+  if (row.state !== "pending") return res.json(summary);
+  if (row.checkoutStage === "rejected" && !row.sessionKey && !row.checkoutUrl)
+    return res.status(422).json({ ...summary, code: "CHECKOUT_REJECTED" });
+  const url = checkoutUrlFor(row.checkoutUrl, settings.gateway);
+  if (url && row.sessionKey) {
+    const started = row.checkoutAt ?? row.createdAt;
+    if (started instanceof Date && Date.now() < started.getTime() + 15 * 60 * 1000)
+      return res.json({ ...summary, environment: settings.environment, checkoutUrl: url });
+    return res.status(202).json({ ...summary, code: "CHECKOUT_EXPIRED" });
+  }
+  return res.status(202).json({ ...summary, code: "CHECKOUT_UNCONFIRMED" });
 }
 
 export function fundingRouter(
@@ -31,24 +53,47 @@ export function fundingRouter(
   send: typeof fetch = fetch,
 ) {
   const router = Router({ caseSensitive: true, strict: true });
+  const environment = settings?.environment ?? "sandbox";
   const funding = db.collection("funding");
   router.use((_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
 
-  // Browser POSTs carry no authority. Never update payment state on this path.
-  router.post("/return/:outcome", urlencoded({ extended: false, limit: "16kb" }), (req, res) => {
+  const form = urlencoded({ extended: false, limit: "16kb", parameterLimit: 100, inflate: false });
+  router.post("/ipn", form, async (req, res) => {
+    const status = await reconcile(db, settings, send, req.body, "ipn");
+    if (status === 503) res.set("Retry-After", "30");
+    res.status(status).json(status === 200 ? { received: true } : { error: "Notification not accepted." });
+  });
+
+  router.post("/return/:outcome", form, async (req, res) => {
     const outcome = req.params.outcome;
     if (!["success", "fail", "cancel"].includes(outcome)) return res.sendStatus(404);
     const page = new URL("/funding", clientOrigin);
     page.searchParams.set("outcome", outcome);
     const id = req.body?.tran_id;
-    if (typeof id === "string" && transaction.test(id)) page.searchParams.set("tranId", id);
+    if (typeof id === "string" && transaction.test(id)) {
+      await reconcile(db, settings, send, req.body, "return");
+      page.searchParams.set("tranId", id);
+    }
     res.redirect(303, page.href);
   });
 
   router.use(guard, authorize("donor", "volunteer", "admin"));
+  // Restore without persisting billing details in the browser or contacting SSLCommerz.
+  router.get("/checkout", async (req, res) => {
+    if (!req.actor) return res.sendStatus(401);
+    const idempotencyKey = req.get("Idempotency-Key");
+    if (!idempotencyKey || !keyPattern.test(idempotencyKey))
+      return res.status(400).json({ error: "Invalid checkout key." });
+    if (!settings) return res.status(503).json({ error: "Sandbox checkout is not configured." });
+    const row = await funding.findOne({
+      payerId: new ObjectId(req.actor.id), environment, idempotencyKey,
+    });
+    if (!row) return res.status(404).json({ error: "Checkout not found." });
+    return replay(row, res, settings);
+  });
   const limitCheckout = rateLimit({
     windowMs: 60_000, limit: 20, keyGenerator: (req) => req.actor!.id,
     message: { error: "Too many checkout requests. Try again later." },
@@ -56,7 +101,7 @@ export function fundingRouter(
   router.post("/", limitCheckout, json({ limit: "4kb", inflate: false }), async (req, res) => {
     if (!req.actor) return res.sendStatus(401);
     const idempotencyKey = req.get("Idempotency-Key");
-    if (!idempotencyKey || !/^[A-Za-z0-9_-]{16,100}$/.test(idempotencyKey))
+    if (!idempotencyKey || !keyPattern.test(idempotencyKey))
       return res.status(400).json({ error: "Supply a valid Idempotency-Key." });
     const input = checkoutInput(req.body, req.actor);
     if (!input) return res.status(422).json({ error: "Invalid BDT amount or payer information." });
@@ -68,9 +113,9 @@ export function fundingRouter(
       .update(JSON.stringify([environment, settings.storeId, payerId, input])).digest("hex");
     const now = new Date();
     const attempt = {
-      payerId, payerName: input.name, payerEmail: input.email, tranId, environment,
+      merchant: merchant(settings), payerId, payerName: input.name, payerEmail: input.email, tranId, environment,
       idempotencyKey, requestFingerprint, amountMinor: input.amountMinor, currency: input.currency,
-      state: "pending", createdAt: now, updatedAt: now,
+      state: "pending", checkoutStage: "starting", createdAt: now, updatedAt: now,
     };
     // Only the successful insert can initiate. A crash or timeout never permits a second POST.
     try {
@@ -80,47 +125,70 @@ export function fundingRouter(
       const existing = await funding.findOne({ payerId, idempotencyKey });
       if (!existing || existing.requestFingerprint !== requestFingerprint)
         return res.status(409).json({ error: "This key belongs to a different checkout." });
-      const reusable = existing.state === "pending" && existing.checkoutUrl &&
-        Date.now() - existing.createdAt.getTime() < 15 * 60 * 1000;
-      return res.status(reusable ? 200 : 202).json({
-        ...receipt(existing), ...(reusable && { checkoutUrl: existing.checkoutUrl }),
-      });
+      return replay(existing, res, settings);
     }
 
+    const reservation = { payerId, tranId, state: "pending", checkoutStage: "starting" };
     let session;
     try {
       session = await startCheckout(settings, input, tranId, send);
     } catch (error) {
       const timeout = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
+      await funding.updateOne(reservation, {
+        $set: { checkoutStage: "unknown", updatedAt: new Date() },
+      }, { writeConcern: { w: "majority" } });
       return res.status(timeout ? 504 : 502).json({
+        code: "CHECKOUT_UNCONFIRMED",
         error: "Checkout could not be confirmed. Check your history before trying again.",
         tranId, state: "pending",
       });
     }
     const updatedAt = new Date();
     const saved = await funding.updateOne(
-      { payerId, tranId, state: "pending" },
-      { $set: { ...session, updatedAt } },
+      reservation,
+      { $set: session
+        ? { ...session, checkoutStage: "ready", checkoutAt: updatedAt, updatedAt }
+        : { checkoutStage: "rejected", updatedAt } },
       { writeConcern: { w: "majority" } },
     );
     if (!saved.matchedCount) return res.status(409).json({ error: "Checkout changed. Check your history." });
-    res.status(201).json({ ...receipt(attempt), updatedAt, checkoutUrl: session.checkoutUrl });
+    if (!session) return replay({ ...attempt, checkoutStage: "rejected", updatedAt }, res, settings);
+    res.status(201).json({ ...receipt(attempt), updatedAt, environment, checkoutUrl: session.checkoutUrl });
   });
 
-  router.get("/my", async (req, res) => {
+  router.post("/:tranId/reconcile", limitCheckout, async (req, res) => {
+    if (!req.actor) return res.sendStatus(401);
+    if (req.headers["transfer-encoding"] || Number(req.headers["content-length"] ?? 0) !== 0 ||
+        Object.keys(req.query).length) return res.status(400).json({ error: "No input allowed." });
+    const status = await reconcile(db, settings, send, { tran_id: req.params.tranId }, "owner", new ObjectId(req.actor.id));
+    res.status(status).json(status === 200 ? { checked: true } : { error: "Could not confirm transaction." });
+  });
+
+  router.get(["/", "/my"], async (req, res) => {
     if (!req.actor) return res.sendStatus(401);
     const { page = "1", pageSize = "10" } = req.query;
     if (Object.keys(req.query).some((key) => !["page", "pageSize"].includes(key)) ||
         typeof page !== "string" || !/^[1-9]\d{0,4}$/.test(page) ||
         typeof pageSize !== "string" || !/^[1-9]\d?$/.test(pageSize) || Number(pageSize) > 50)
       return res.status(400).json({ error: "Invalid funding page." });
+    if (req.path === "/") {
+      const filter = paidFilter(environment);
+      const [rows, total, totalMinor] = await Promise.all([
+        funding.find(filter, { projection: { _id: 0, payerName: 1, amountMinor: 1, paidAt: 1 } })
+          .sort({ paidAt: -1, _id: -1 }).skip((Number(page) - 1) * Number(pageSize)).limit(Number(pageSize)).toArray(),
+        funding.countDocuments(filter),
+        totalPaidMinor(db, environment),
+      ]);
+      return res.json({ environment, totalPaidMinor: totalMinor, total, page: Number(page), pageSize: Number(pageSize),
+        items: rows.map(({ payerName, amountMinor, paidAt }) => ({ payerName, amountMinor, paidAt })) });
+    }
     const filter = { payerId: new ObjectId(req.actor.id), environment };
     const [rows, total] = await Promise.all([
       funding.find(filter, { projection }).sort({ createdAt: -1, _id: -1 })
         .skip((Number(page) - 1) * Number(pageSize)).limit(Number(pageSize)).toArray(),
       funding.countDocuments(filter),
     ]);
-    res.json({ items: rows.map(receipt), page: Number(page), pageSize: Number(pageSize), total });
+    res.json({ environment, items: rows.map(receipt), page: Number(page), pageSize: Number(pageSize), total });
   });
 
   router.get("/:tranId", async (req, res) => {

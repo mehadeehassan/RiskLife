@@ -7,14 +7,11 @@ export const metadata = { title: "Funding", robots: { index: false } };
 export default async function FundingPage({ searchParams }: PageProps<"/funding">) {
   const user = await requireDashboardUser();
   const { outcome, tranId } = await searchParams;
-  const notice = outcome === "success" ? "Checkout returned. Payment is awaiting verification."
-    : outcome === "fail" ? "Checkout reported a failure. No payment has been verified."
-    : outcome === "cancel" ? "Checkout was canceled. No payment has been verified."
-    : null;
+  const notice = outcome === "success" || outcome === "fail" || outcome === "cancel" ? outcome : null;
   const reference = notice && typeof tranId === "string" && /^[a-f0-9]{30}$/.test(tranId) ? tranId : null;
   return (
     <DashboardShell user={user}>
-      <Funding phone={user.phoneNumber ?? ""} notice={notice} reference={reference} />
+      <Funding key={user.id} account={user.id} phone={user.phoneNumber ?? ""} notice={notice} reference={reference} />
     </DashboardShell>
   );
 }

@@ -55,6 +55,7 @@ The P08 featured feed and P09 public listing require explicit `visibility: "publ
 | POST | `/funding/ipn` | Server notification (planned P16) | Provider validation | Gateway | Form fields incl. tran_id, val_id, status, signature | 200 acknowledged or retryable 503 | Verify before credit, reject forged events, idempotent |
 | POST | `/funding/return/:outcome` | Browser return | Untrusted form | Gateway via browser | success, fail or cancel path, form identifiers | 303 to /funding with outcome and optional tranId | No database mutation or verification. |
 | GET | `/funding` | Member ledger (planned P16) | JWT | Member | Paging | Paid name, amount, paidAt | Current environment, no receipt IDs or raw gateway data |
+| GET | `/funding/checkout` | Recover existing checkout | JWT | Member | Idempotency-Key header | Owner-only replay or recovery code below | Scoped to payer and sandbox, never initiates, 404 when missing |
 | GET | `/funding/my` | My attempts | JWT | Member | page 1–99999, pageSize 1–50 | Paged sandbox receipts, newest first | Always scoped to current payer |
 | GET | `/funding/:tranId` | Receipt state | JWT | Member | Transaction ID | Own sandbox receipt | Query by payer and transaction, otherwise 404 |
 | GET | `/dashboard/metrics` | Dashboard analytics | JWT | D,A,V | None | Role-scoped request status totals, 30 Dhaka-day request buckets; staff also receive activeDonors, donors receive assignedDonationCounts, totalAssigned and recentActivity | No-store; donor request counts are limited to their own requests; staff see aggregate totals only. No payment metrics until verified funding is implemented. |
@@ -65,7 +66,19 @@ The P08 featured feed and P09 public listing require explicit `visibility: "publ
 
 Send a new random UUID in `Idempotency-Key` (16–100 ASCII letters, digits, hyphens or underscores). POST JSON to `/api/funding` with exactly `amount` (decimal string from 10 to 500000 BDT, up to two decimal places), `currency` ("BDT"), `phone` (Bangladesh mobile), `address` and `city` (1–50 characters), and `postcode` (four digits, nonzero first digit). The server supplies Bangladesh and the verified account name and email (each up to 50 characters). Rate limit 20 submissions per active account per minute per process.
 
-A receipt contains `tranId`, `amountMinor` (poisha), `currency`, `state`, `createdAt` and `updatedAt`. The payer may replay the same canonical input with the same key for the original sandbox URL for up to 15 minutes from reservation. A 202 without a URL means the existing attempt has no reusable checkout. Do not automatically initiate again. Missing configuration returns 503, gateway or malformed response 502, timeout 504. A reserved attempt remains pending even if its outcome is unknown. No order, IPN or redirect credits funds in P15.
+A receipt contains `tranId`, `amountMinor` (poisha), `currency`, `state`, `createdAt` and `updatedAt`. A rejected initiation also exposes `checkoutStage: "rejected"`. The initial payment state is always pending. A reused POST key with different normalized inputs returns 409. Only the reservation winner calls the gateway.
+
+| Outcome | Client handling |
+|---|---|
+| 201 new session or 200 replay with checkoutUrl | Open only the approved sandbox origin after explicit action. Check again on resume. |
+| 202 CHECKOUT_EXPIRED | The 15-minute application replay window ended. Keep the record and key. Do not open the old URL or replace the session. |
+| 202 CHECKOUT_UNCONFIRMED | A request is in flight, ambiguous or missing session evidence. Check again using GET. Seek operator review if unresolved. |
+| 422 CHECKOUT_REJECTED | Explicit gateway initiation rejection without session evidence. The old key is closed to initiation. Only an explicit new attempt may use a fresh key and transaction reference. Ordinary 422 validation errors are different. |
+| 502 invalid or uncertain response, 504 timeout | Keep the key. Query the existing attempt. No automatic gateway retry. |
+| 404 on checkout recovery | Re-enter original billing details to retry the same POST with the original key. No automatic key rotation. |
+| 503 unavailable | Check sandbox configuration before retrying. |
+
+GET /funding/checkout and repeated POSTs never issue a second gateway session for the same payer/key. Neither endpoint verifies payment. History and individual receipt responses exclude gateway URLs, session keys, billing details and fingerprints.
 
 The public form POST accepts `success`, `fail` and `cancel` paths. Only a well-formed 30-character lowercase hex `tran_id` can accompany the fixed redirect. The protected UI reads the payer's actual record. Browser return text is untrusted. [Sandbox setup](environment-variables.md) and [future settlement](security-plan.md).
 

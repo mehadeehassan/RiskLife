@@ -1,3 +1,4 @@
+import { totalPaidMinor } from "../funding/verification.ts";
 import { Router, type RequestHandler } from "express";
 import { ObjectId, type Db, type Document } from "mongodb";
 import { authorize } from "../../middleware/auth.ts";
@@ -110,7 +111,7 @@ function recentActivity(db: Db, userId: ObjectId) {
   ]).toArray();
 }
 
-export function dashboardMetricsRouter(db: Db, guard: RequestHandler) {
+export function dashboardMetricsRouter(db: Db, guard: RequestHandler, environment = "sandbox") {
   const router = Router({ caseSensitive: true, strict: true });
 
   router.get("/metrics", guard, authorize("donor", "admin", "volunteer"), async (req, res) => {
@@ -184,7 +185,7 @@ export function dashboardMetricsRouter(db: Db, guard: RequestHandler) {
             totalAssigned: assigned.inprogress + assigned.done + assigned.canceled,
             recentActivity: activity,
           }
-        : { activeDonors: donorTotal ?? 0 }),
+        : { activeDonors: donorTotal ?? 0, totalPaidMinor: await totalPaidMinor(db, environment), fundingEnvironment: environment }),
     };
 
     res.set("Cache-Control", "no-store").json(response);

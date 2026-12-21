@@ -135,3 +135,11 @@ Use one visual language across public, auth and dashboard routes without repeati
 ### P15 sandbox boundary
 
 The member menu and dashboard link to `/funding`. Express reserves a pending attempt using the current actor before sending form data to the [SSLCommerz v4 hosted endpoint](https://developer.sslcommerz.com/doc/v4/). It stores the session identifier privately before returning an HTTPS sandbox checkout URL. Browser returns lead back to the guarded page and refresh owner history. A return URL cannot authorize a state change. Settlement, IPN, member ledger and paid-only totals remain pending. Keep checkout out of live use.
+
+#### Funding recovery and UI
+
+Support RiskLife uses a preset or custom BDT amount, billing form, wine checkout summary and a separate history with mobile transaction cards. Validation stays inline. A global toast reports actionable API errors. Return notices describe only browser outcomes. History badges read the authenticated API.
+
+Before sending billing JSON, save a UUID, canonical amount and SHA-256 digest of the key and normalized payload in a per-account sandbox sessionStorage slot. Never persist phone, address, contact identity, URLs or gateway credentials in the browser. The digest checks accidental edits locally. Server HMAC and unique indexes remain authoritative. Storage denial or corrupt data pauses checkout. A reload restores the amount and queries the authenticated checkout endpoint without making a payment request. A missing record permits only a same-key, same-input retry. Tab closure or clearing site data loses local recovery metadata. Check owner history before initiating again.
+
+A saved checkout is rechecked before resuming. Expiry is a local replay limit, not proof of gateway cancellation. Timeout, transport errors, malformed or contradictory responses and incomplete legacy records require read-only recovery or manual review. An explicit FAILED initiation with a nonempty reason and no session key or checkout URL ends that initiation. Only that rejection or a server-reported terminal payment enables the explicit Start another attempt action. Return parameters never clear the operation. [Recovery contract](api-specification.md#p15-hosted-checkout).
