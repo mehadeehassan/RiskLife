@@ -87,14 +87,14 @@ For each prompt run lint, typecheck and diff checks, plus the listed tests. Buil
 ## P09 — Request creation and maintenance
 
 - **Requirements** R17 R18
-- **Objective and scope** Capture recipient, place, time and reason. Add pending-only edit and confirmed deletion.
+- **Objective and scope** Capture recipient, place, time and reason. Add pending-only edit and confirmed soft cancellation.
 - **Dependencies** P07
 - **Expected files or modules** dashboard/create-donation-request, dashboard/requests/[id]/edit, C/components/request-form, S/modules/requests
 - **Acceptance** Derived requester and pending state. Only authorized pending records change.
-- **Verification** Field and timezone tests, blocked actor, forged requester, stale versions, dismiss and confirm delete.
+- **Verification** Field and timezone tests, blocked actor, forged requester, stale versions, dismissed and confirmed cancellation, terminal-state history.
 - **Git milestone** `manage pending blood requests with ownership checks`
 
-P09 implementation status: request create/list/detail/my/history/edit/delete/claim/status and staff queue are implemented and verified for the P09 scope. P10 public/discovery lifecycle remains pending.
+P09 implementation status: request create/list/detail/my/history/edit/soft-cancel/claim/status and staff queue are implemented and verified for the P09 scope. P10 public/discovery lifecycle remains pending.
 
 ## P10 — Discovery and donation lifecycle
 

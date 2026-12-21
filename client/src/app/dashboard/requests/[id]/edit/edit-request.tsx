@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Input, Textarea } from "@/components/ui/fields";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
-import type { DonationRequest } from "@/lib/donation-requests";
+import { donationRequestStatusLabel, type DonationRequest } from "@/lib/donation-requests";
 
 export function EditDonationRequest({ id }: { id: string }) {
   const router = useRouter();
@@ -59,24 +59,41 @@ export function EditDonationRequest({ id }: { id: string }) {
     }
   }
 
-  async function removeRequest() {
-    if (!item || working || !window.confirm("Delete this pending donation request?")) return;
+  async function cancelRequest() {
+    if (
+      !item ||
+      working ||
+      !window.confirm(
+        "Cancel this pending donation request? It will remain in your request history, and this action cannot be undone. It will not be permanently deleted.",
+      )
+    )
+      return;
     setWorking(true);
     setError("");
     try {
       const session = await authClient.token();
       const token = session.data?.token;
       if (!token) throw new Error("Please log in again.");
-      const response = await fetch(apiBase + "/donation-requests/" + id, {
-        method: "DELETE",
-        headers: { Authorization: "Bearer " + token, "If-Match": String(item.version) },
+      const response = await fetch(apiBase + "/donation-requests/" + id + "/status", {
+        method: "PATCH",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+          "If-Match": String(item.version),
+        },
         cache: "no-store",
+        body: JSON.stringify({ status: "canceled" }),
       });
-      if (!response.ok) throw new Error("Couldn’t delete the request.");
+      if (!response.ok)
+        throw new Error(
+          response.status === 409
+            ? "The request changed. Refresh and try again."
+            : "Couldn’t cancel the request.",
+        );
       router.push("/dashboard/my-donation-requests");
       router.refresh();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Couldn’t delete the request.");
+      setError(failure instanceof Error ? failure.message : "Couldn’t cancel the request.");
     } finally {
       setWorking(false);
     }
@@ -84,6 +101,13 @@ export function EditDonationRequest({ id }: { id: string }) {
 
   if (item === undefined) return <Card role="status">Loading request…</Card>;
   if (item === null) return <Card role="alert">This request cannot be edited.</Card>;
+  if (item.status !== "pending")
+    return (
+      <Card role="status">
+        <p className="font-semibold">{donationRequestStatusLabel(item.status)}</p>
+        <p className="mt-2 text-sm text-muted-foreground">Only pending requests can be edited or canceled here.</p>
+      </Card>
+    );
   return (
     <Card className="mt-6">
       <form onSubmit={patch} aria-busy={working}>
@@ -96,7 +120,9 @@ export function EditDonationRequest({ id }: { id: string }) {
         {error && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{error}</p>}
         <div className="mt-6 flex flex-wrap gap-2">
           <Button type="submit" disabled={working}>{working ? "Saving…" : "Save changes"}</Button>
-          <Button type="button" variant="destructive" disabled={working} onClick={removeRequest}>Delete request</Button>
+          <Button type="button" variant="destructive" disabled={working} onClick={cancelRequest}>
+            {working ? "Processing…" : "Cancel request"}
+          </Button>
         </div>
       </form>
     </Card>

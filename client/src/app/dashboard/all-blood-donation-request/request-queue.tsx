@@ -8,13 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { NativeSelect } from "@/components/ui/fields";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
-import type { DonationRequest } from "@/lib/donation-requests";
+import { donationRequestStatusLabel, type DonationRequest } from "@/lib/donation-requests";
 
-export function StaffRequestQueue() {
+export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
   const [items, setItems] = useState<DonationRequest[] | null>();
   const [status, setStatus] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [working, setWorking] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [notice, setNotice] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -42,7 +44,16 @@ export function StaffRequestQueue() {
   }, [status, attempt]);
 
   async function resolve(item: DonationRequest, nextStatus: "done" | "canceled") {
+    if (
+      nextStatus === "canceled" &&
+      !window.confirm(
+        "Cancel this donation request? It will remain in the database and its owner's history. It will not be permanently deleted.",
+      )
+    )
+      return;
     setWorking(item.id);
+    setActionError("");
+    setNotice("");
     try {
       const session = await authClient.token();
       if (!session.data?.token) throw new Error();
@@ -52,10 +63,16 @@ export function StaffRequestQueue() {
         cache: "no-store",
         body: JSON.stringify({ status: nextStatus }),
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok)
+        throw new Error(
+          response.status === 409
+            ? "The request changed. Refresh the queue and try again."
+            : "Couldn’t update the request.",
+        );
+      setNotice(nextStatus === "canceled" ? "Request canceled." : "Request marked done.");
       setAttempt(attempt + 1);
-    } catch {
-      setItems(null);
+    } catch (failure) {
+      setActionError(failure instanceof Error ? failure.message : "Couldn’t update the request.");
     } finally {
       setWorking("");
     }
@@ -73,6 +90,8 @@ export function StaffRequestQueue() {
           <option value="canceled">Canceled</option>
         </NativeSelect>
       </label>
+      {actionError && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{actionError}</p>}
+      {notice && <p role="status" className="mt-4 text-sm font-medium">{notice}</p>}
       <div className="mt-5 grid gap-4">
         {items === undefined && <Card role="status">Loading request queue…</Card>}
         {items === null && <Card role="alert" className="flex items-center justify-between">Couldn’t load requests.<Button variant="outline" onClick={() => setAttempt(attempt + 1)}>Retry</Button></Card>}
@@ -85,11 +104,18 @@ export function StaffRequestQueue() {
               <p className="mt-1 text-sm text-muted-foreground">{item.hospital}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge>{item.status}</Badge>
+              <Badge>{donationRequestStatusLabel(item.status)}</Badge>
+              {role === "admin" && item.status === "pending" && (
+                <Button size="sm" variant="destructive" disabled={working === item.id} onClick={() => resolve(item, "canceled")}>
+                  {working === item.id ? "Processing…" : "Cancel request"}
+                </Button>
+              )}
               {item.status === "inprogress" && (
                 <>
                   <Button size="sm" variant="outline" disabled={working === item.id} onClick={() => resolve(item, "done")}>Mark done</Button>
-                  <Button size="sm" variant="destructive" disabled={working === item.id} onClick={() => resolve(item, "canceled")}>Cancel</Button>
+                  <Button size="sm" variant="destructive" disabled={working === item.id} onClick={() => resolve(item, "canceled")}>
+                    {working === item.id ? "Processing…" : "Cancel request"}
+                  </Button>
                 </>
               )}
               <Link className="text-sm font-semibold text-primary underline" href={`/donation-requests/${item.id}`}>View</Link>

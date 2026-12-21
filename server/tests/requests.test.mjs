@@ -9,21 +9,30 @@ import { fixtureDb } from "./master-fixture.mjs";
 
 const rows = [];
 
+function matches(row, query) {
+  return Object.entries(query).every(([key, expected]) => {
+    if (key === "$or") return expected.some((part) => matches(row, part));
+    const actual = row[key];
+    if (expected && typeof expected === "object" && !(expected instanceof ObjectId) && !(expected instanceof Date)) {
+      if (Object.hasOwn(expected, "$ne")) {
+        const value = expected.$ne;
+        return actual instanceof ObjectId && value instanceof ObjectId
+          ? !actual.equals(value)
+          : actual !== value;
+      }
+      if (Object.hasOwn(expected, "$gt")) return actual > expected.$gt;
+    }
+    if (actual instanceof ObjectId && expected instanceof ObjectId) return actual.equals(expected);
+    return actual === expected;
+  });
+}
+
 const db = {
   collection(name) {
     if (name === "donationRequests") {
       return {
         find(query) {
-          let list = rows.filter((row) =>
-            Object.entries(query).every(([key, value]) => {
-              if (key === "status" || key === "visibility" || key === "deletedAt")
-                return row[key] === value;
-              if (key === "requesterId") return row.requesterId?.equals(value);
-              if (key === "bloodGroup" || key === "districtId" || key === "upazilaId")
-                return row[key] === value;
-              return true;
-            }),
-          );
+          let list = rows.filter((row) => matches(row, query));
           const cursor = {
             sort() {
               return cursor;
@@ -41,14 +50,10 @@ const db = {
           return cursor;
         },
         findOne(query) {
-          return rows.find((row) => row._id.equals(query._id));
+          return rows.find((row) => matches(row, query));
         },
         countDocuments(query) {
-          return rows.filter((row) =>
-            Object.entries(query).every(([key, value]) =>
-              key === "requesterId" ? row.requesterId?.equals(value) : row[key] === value,
-            ),
-          ).length;
+          return rows.filter((row) => matches(row, query)).length;
         },
         insertOne(row) {
           const withId = { ...row, _id: new ObjectId() };
@@ -56,10 +61,22 @@ const db = {
           return { insertedId: withId._id };
         },
         findOneAndUpdate(query, update) {
-          const row = rows.find((item) => item._id.equals(query._id));
-          if (!row || row.status !== query.status || row.version !== query.version) return null;
-          Object.assign(row, update.$set);
-          row.version += update.$inc.version;
+          const row = rows.find((item) => matches(item, query));
+          if (!row) return null;
+          if (Array.isArray(update)) {
+            const fields = update[0].$set;
+            const historyEvent = fields.statusHistory.$concatArrays[1][0];
+            const values = Object.fromEntries(
+              Object.entries(fields).filter(([key]) => key !== "version" && key !== "statusHistory"),
+            );
+            Object.assign(row, values);
+            row.version += 1;
+            row.statusHistory = [...(Array.isArray(row.statusHistory) ? row.statusHistory : []), historyEvent];
+          } else {
+            Object.assign(row, update.$set);
+            for (const [key, value] of Object.entries(update.$inc ?? {})) row[key] += value;
+            for (const [key, value] of Object.entries(update.$push ?? {})) (row[key] ??= []).push(value);
+          }
           return row;
         },
         deleteOne(query) {
@@ -162,6 +179,8 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   const detail = await created.json();
   assert.equal(detail.status, "pending");
   assert.equal(detail.requesterName, "Test Donor");
+  assert.equal(rows.at(-1).statusHistory[0].fromStatus, null);
+  assert.equal(rows.at(-1).statusHistory[0].toStatus, "pending");
   const listing = await (await fetch(base)).json();
   assert.equal(listing.items.length, 1);
   assert.equal(listing.items[0].address, undefined);
@@ -279,13 +298,13 @@ test("status lifecycle rejects pending transitions and permits only inprogress r
     updatedAt: now,
   };
   rows.push(pending);
-  for (const status of ["done", "canceled"]) {
+  for (const [status, expected] of [["done", 409], ["canceled", 200]]) {
     const response = await fetch(base + "/" + pending._id.toHexString() + "/status", {
       method: "PATCH",
       headers: { "content-type": "application/json", authorization: "Bearer " + actors.admin.id, "if-match": "1" },
       body: JSON.stringify({ status }),
     });
-    assert.equal(response.status, 409);
+    assert.equal(response.status, expected);
   }
 
   pending.status = "inprogress";
@@ -315,4 +334,131 @@ test("status lifecycle rejects pending transitions and permits only inprogress r
     body: JSON.stringify({ status: "done" }),
   });
   assert.equal(donorDenied.status, 401);
+});
+
+test("soft cancellation is authorized, versioned, retained and terminal", async (t) => {
+  rows.length = 0;
+  const { base, actors } = await setup(t);
+  const now = new Date();
+  function addRequest(requesterId, overrides = {}) {
+    const row = {
+      _id: new ObjectId(),
+      requesterId,
+      requesterName: "Original requester",
+      requesterEmail: "original@example.invalid",
+      recipientName: "Original recipient",
+      districtId: "1",
+      upazilaId: "1",
+      hospital: "Original hospital",
+      address: "Original private address",
+      bloodGroup: "A+",
+      neededAt: new Date(now.getTime() + 86400000),
+      message: "Original private message",
+      status: "pending",
+      visibility: "public",
+      assignedDonorId: null,
+      version: 1,
+      deletedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      ...overrides,
+    };
+    rows.push(row);
+    return row;
+  }
+  async function changeStatus(row, actor, status, expectedVersion = row.version) {
+    return fetch(base + "/" + row._id.toHexString() + "/status", {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + actor.id,
+        "if-match": String(expectedVersion),
+      },
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  const ownerId = new ObjectId(actors.donor.id);
+  const pending = addRequest(ownerId);
+  const canceled = await changeStatus(pending, actors.donor, "canceled");
+  assert.equal(canceled.status, 200);
+  assert.equal(pending.status, "canceled");
+  assert.equal(pending.version, 2);
+  assert.equal(pending.recipientName, "Original recipient");
+  assert.equal(pending.address, "Original private address");
+  assert.equal(pending.message, "Original private message");
+  assert.equal(pending.statusHistory.length, 1);
+  assert.equal(pending.statusHistory[0].fromStatus, "pending");
+  assert.equal(pending.statusHistory[0].toStatus, "canceled");
+
+  const otherPending = addRequest(new ObjectId());
+  const otherOwner = await changeStatus(otherPending, actors.donor, "canceled");
+  assert.equal(otherOwner.status, 403);
+  assert.equal(otherPending.status, "pending");
+
+  const adminPending = addRequest(new ObjectId());
+  assert.equal((await changeStatus(adminPending, actors.admin, "canceled")).status, 200);
+
+  const volunteerPending = addRequest(new ObjectId());
+  assert.equal((await changeStatus(volunteerPending, actors.volunteer, "canceled")).status, 403);
+  assert.equal(volunteerPending.status, "pending");
+
+  const adminInProgress = addRequest(new ObjectId(), {
+    status: "inprogress",
+    assignedDonorId: ownerId,
+  });
+  assert.equal((await changeStatus(adminInProgress, actors.admin, "canceled")).status, 200);
+
+  const assignedDonorInProgress = addRequest(new ObjectId(), {
+    status: "inprogress",
+    assignedDonorId: ownerId,
+  });
+  assert.equal((await changeStatus(assignedDonorInProgress, actors.donor, "canceled")).status, 200);
+
+  const requesterInProgress = addRequest(ownerId, {
+    status: "inprogress",
+    assignedDonorId: new ObjectId(),
+  });
+  assert.equal((await changeStatus(requesterInProgress, actors.donor, "canceled")).status, 200);
+
+  const terminal = addRequest(ownerId, { status: "canceled" });
+  assert.equal((await changeStatus(terminal, actors.donor, "done")).status, 409);
+  assert.equal((await changeStatus(terminal, actors.admin, "canceled")).status, 409);
+  const terminalClaim = await fetch(base + "/" + terminal._id.toHexString() + "/confirm", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer " + actors.admin.id,
+      "if-match": "1",
+    },
+    body: "{}",
+  });
+  assert.equal(terminalClaim.status, 409);
+
+  const concurrent = addRequest(ownerId);
+  const results = await Promise.all([
+    changeStatus(concurrent, actors.donor, "canceled"),
+    changeStatus(concurrent, actors.donor, "canceled"),
+  ]);
+  assert.deepEqual(results.map((response) => response.status).sort(), [200, 409]);
+  assert.equal(concurrent.version, 2);
+  assert.equal(concurrent.statusHistory.length, 1);
+
+  const publicList = await (await fetch(base)).json();
+  assert(!publicList.items.some((item) => item.id === pending._id.toHexString()));
+  const featured = await (await fetch(base + "/featured")).json();
+  assert(!featured.items.some((item) => item.id === pending._id.toHexString()));
+  const ownHistory = await fetch(base + "/my?page=1&pageSize=50", {
+    headers: { authorization: "Bearer " + actors.donor.id },
+  });
+  assert.equal(ownHistory.status, 200);
+  const historyBody = await ownHistory.json();
+  assert(historyBody.items.some((item) => item.id === pending._id.toHexString() && item.status === "canceled"));
+
+  const hardDelete = await fetch(base + "/" + pending._id.toHexString(), {
+    method: "DELETE",
+    headers: { authorization: "Bearer " + actors.donor.id, "if-match": "2" },
+  });
+  assert.equal(hardDelete.status, 404);
+  assert(rows.some((row) => row._id.equals(pending._id)));
 });

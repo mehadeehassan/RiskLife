@@ -1,11 +1,11 @@
-/* global fetch */
+/* global fetch, setTimeout */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { readEnv } from "../src/config/env.ts";
 import { createDatabase } from "../src/db/database.ts";
 
-test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) => {
+test("P09 live Atlas request lifecycle, soft cancellation and exact cleanup", async (t) => {
   const origin = "http://localhost:3000";
   const pool = createDatabase(readEnv());
   const db = await pool.connect();
@@ -17,10 +17,11 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
     "p09-volunteer-" + randomUUID() + "@example.invalid",
   ];
   const password = randomUUID();
-  let requestId;
   t.after(async () => {
     try {
-      if (requestId) await db.collection("donationRequests").deleteMany({ _id: requestId });
+      await db.collection("donationRequests").deleteMany({
+        requesterEmail: { $in: emails },
+      });
       for (const email of emails) {
         const fixture = await users.findOne({ email });
         if (fixture) {
@@ -35,27 +36,36 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
   });
 
   async function signup(email) {
-    const response = await fetch(origin + "/api/auth/sign-up/email", {
-      method: "POST",
-      redirect: "manual",
-      headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify({
-        name: "P09 Live Test",
-        email,
-        password,
-        districtId: "1",
-        upazilaId: "1",
-        bloodGroup: "A+",
-      }),
-    });
-    assert.equal(response.status, 201);
-    const cookie = response.headers
-      .getSetCookie()
-      .map((line) => line.split(";")[0])
-      .join("; ");
-    const tokenResponse = await fetch(origin + "/api/auth/token", { headers: { cookie } });
-    assert.equal(tokenResponse.status, 200);
-    return (await tokenResponse.json()).token;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await fetch(origin + "/api/auth/sign-up/email", {
+        method: "POST",
+        redirect: "manual",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "P09 Live Test",
+          email,
+          password,
+          districtId: "1",
+          upazilaId: "1",
+          bloodGroup: "A+",
+        }),
+      });
+      if (response.status === 429 && attempt === 0) {
+        const retryAfter = Number(response.headers.get("retry-after"));
+        const delay = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 60;
+        await new Promise((resolve) => setTimeout(resolve, delay * 1000 + 1000));
+        continue;
+      }
+      assert.equal(response.status, 201);
+      const cookie = response.headers
+        .getSetCookie()
+        .map((line) => line.split(";")[0])
+        .join("; ");
+      const tokenResponse = await fetch(origin + "/api/auth/token", { headers: { cookie } });
+      assert.equal(tokenResponse.status, 200);
+      return (await tokenResponse.json()).token;
+    }
+    throw new Error("Signup did not complete after the rate-limit window.");
   }
 
   const ownerToken = await signup(emails[0]);
@@ -79,6 +89,26 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
     donationTime: "12:00",
     message: "Private live test message",
   };
+  async function createRequest(token, recipientName) {
+    const response = await fetch(base, {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ ...body, recipientName }),
+    });
+    assert.equal(response.status, 201);
+    const result = await response.json();
+    const row = await db.collection("donationRequests").findOne({
+      requesterEmail: emails.find((email) => email === ownerEmailFor(token)),
+      recipientName,
+    });
+    assert(row);
+    return { result, row };
+  }
+  function ownerEmailFor(token) {
+    if (token === ownerToken) return emails[0];
+    if (token === donorToken) return emails[1];
+    throw new Error("Unexpected test actor");
+  }
   for (const token of [adminToken, volunteerToken]) {
     const denied = await fetch(base, {
       method: "POST",
@@ -87,15 +117,8 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
     });
     assert.equal(denied.status, 403);
   }
-  const created = await fetch(base, {
-    method: "POST",
-    headers: { authorization: "Bearer " + ownerToken, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  assert.equal(created.status, 201);
-  const createdBody = await created.json();
-  requestId = await db.collection("donationRequests").findOne({ requesterName: "P09 Live Test", recipientName: "Live Test Recipient" }).then((row) => row?._id);
-  assert(requestId);
+  const { result: createdBody, row: initialRow } = await createRequest(ownerToken, "Live Test Recipient");
+  const requestId = initialRow._id;
   assert.equal(createdBody.status, "pending");
   assert.equal(createdBody.version, 1);
 
@@ -103,7 +126,7 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
   assert(publicList.items.some((item) => item.id === requestId.toHexString()));
   assert(!Object.hasOwn(publicList.items.find((item) => item.id === requestId.toHexString()), "address"));
   assert(!Object.hasOwn(publicList.items.find((item) => item.id === requestId.toHexString()), "message"));
-  for (const status of ["done", "canceled"]) {
+  for (const status of ["done"]) {
     const pendingResolve = await fetch(base + "/" + requestId.toHexString() + "/status", {
       method: "PATCH",
       headers: { authorization: "Bearer " + adminToken, "content-type": "application/json", "if-match": "1" },
@@ -148,4 +171,84 @@ test("P09 live Atlas create, edit, atomic claim and exact cleanup", async (t) =>
     body: JSON.stringify({ status: "canceled" }),
   });
   assert.equal(resolved.status, 200);
+  const resolvedRow = await db.collection("donationRequests").findOne({ _id: requestId });
+  assert.equal(resolvedRow.status, "canceled");
+  assert.equal(resolvedRow.statusHistory.at(-1).fromStatus, "inprogress");
+  assert.equal(resolvedRow.statusHistory.at(-1).toStatus, "canceled");
+
+  const { row: ownerPending } = await createRequest(ownerToken, "Live Owner Cancellation");
+  const ownerCanceled = await fetch(base + "/" + ownerPending._id.toHexString() + "/status", {
+    method: "PATCH",
+    headers: { authorization: "Bearer " + ownerToken, "content-type": "application/json", "if-match": "1" },
+    body: JSON.stringify({ status: "canceled" }),
+  });
+  assert.equal(ownerCanceled.status, 200);
+
+  const { row: otherOwnerPending } = await createRequest(donorToken, "Live Other Owner Request");
+  const crossOwnerCancel = await fetch(base + "/" + otherOwnerPending._id.toHexString() + "/status", {
+    method: "PATCH",
+    headers: { authorization: "Bearer " + ownerToken, "content-type": "application/json", "if-match": "1" },
+    body: JSON.stringify({ status: "canceled" }),
+  });
+  assert.equal(crossOwnerCancel.status, 403);
+  const adminPendingCancel = await fetch(base + "/" + otherOwnerPending._id.toHexString() + "/status", {
+    method: "PATCH",
+    headers: { authorization: "Bearer " + adminToken, "content-type": "application/json", "if-match": "1" },
+    body: JSON.stringify({ status: "canceled" }),
+  });
+  assert.equal(adminPendingCancel.status, 200);
+
+  const { row: volunteerPending } = await createRequest(ownerToken, "Live Volunteer Denial");
+  const volunteerPendingCancel = await fetch(base + "/" + volunteerPending._id.toHexString() + "/status", {
+    method: "PATCH",
+    headers: { authorization: "Bearer " + volunteerToken, "content-type": "application/json", "if-match": "1" },
+    body: JSON.stringify({ status: "canceled" }),
+  });
+  assert.equal(volunteerPendingCancel.status, 403);
+
+  const { row: adminClaimedRequest } = await createRequest(donorToken, "Live Admin In Progress Cancellation");
+  const adminClaim = await fetch(base + "/" + adminClaimedRequest._id.toHexString() + "/confirm", {
+    method: "POST",
+    headers: { authorization: "Bearer " + adminToken, "content-type": "application/json", "if-match": "1" },
+    body: "{}",
+  });
+  assert.equal(adminClaim.status, 200);
+  const adminInProgressCancel = await fetch(base + "/" + adminClaimedRequest._id.toHexString() + "/status", {
+    method: "PATCH",
+    headers: { authorization: "Bearer " + adminToken, "content-type": "application/json", "if-match": "2" },
+    body: JSON.stringify({ status: "canceled" }),
+  });
+  assert.equal(adminInProgressCancel.status, 200);
+
+  const { row: concurrentPending } = await createRequest(ownerToken, "Live Concurrent Cancellation");
+  const concurrentResponses = await Promise.all([
+    fetch(base + "/" + concurrentPending._id.toHexString() + "/status", {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + ownerToken, "content-type": "application/json", "if-match": "1" },
+      body: JSON.stringify({ status: "canceled" }),
+    }),
+    fetch(base + "/" + concurrentPending._id.toHexString() + "/status", {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + ownerToken, "content-type": "application/json", "if-match": "1" },
+      body: JSON.stringify({ status: "canceled" }),
+    }),
+  ]);
+  assert.deepEqual(concurrentResponses.map((response) => response.status).sort(), [200, 409]);
+
+  const publicListAfterCancel = await (await fetch(base)).json();
+  for (const canceledId of [ownerPending._id, otherOwnerPending._id, concurrentPending._id])
+    assert(!publicListAfterCancel.items.some((item) => item.id === canceledId.toHexString()));
+  const ownHistory = await fetch(base + "/my?page=1&pageSize=50&status=canceled", {
+    headers: { authorization: "Bearer " + ownerToken },
+  });
+  assert.equal(ownHistory.status, 200);
+  assert((await ownHistory.json()).items.some((item) => item.id === ownerPending._id.toHexString()));
+  const deleted = await fetch(base + "/" + ownerPending._id.toHexString(), {
+    method: "DELETE",
+    headers: { authorization: "Bearer " + ownerToken, "if-match": "2" },
+  });
+  assert.equal(deleted.status, 404);
+  const retained = await db.collection("donationRequests").findOne({ _id: ownerPending._id });
+  assert.equal(retained.status, "canceled");
+  assert.equal(retained.statusHistory.at(-1).toStatus, "canceled");
 });

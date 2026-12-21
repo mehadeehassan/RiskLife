@@ -102,7 +102,9 @@ Run `node --env-file=server/.env --test client/tests/profile.live.mjs` with the 
 
 ### Donation requests (P09)
 
-Active donors can create and manage pending requests at `/dashboard/create-donation-request` and `/dashboard/my-donation-requests`. Public pending records are listed at `/donation-requests`, with details at `/donation-requests/:id`. Donor owners and admins can edit or delete pending records only; assigned participants and staff can resolve in-progress records. Admins and volunteers cannot create requests in P09. Volunteer users can view/filter and resolve status but cannot edit or delete requests.
+Active donors can create and manage requests at `/dashboard/create-donation-request` and `/dashboard/my-donation-requests`. Public pending records are listed at `/donation-requests`, with details at `/donation-requests/:id`. Owners and admins can edit pending requests. Owners or admins can cancel pending requests; admins can also cancel in-progress requests. Assigned donors, requesters, admins and volunteers retain the existing in-progress resolution permissions. Cancellation preserves the request and its status history; the application API does not permanently delete requests. Canceled requests remain in the owner's history but are excluded from public listings. Admins and volunteers cannot create requests; volunteers can view/filter and resolve in-progress requests but cannot cancel pending requests, edit, claim or delete requests.
+
+Run `node --test server/tests/requests.test.mjs` for offline lifecycle checks. In an isolated development environment with both apps and Atlas running, `node --env-file=server/.env --test server/tests/requests.live.mjs` verifies backend transitions and cleanup of its disposable users and requests. `node --env-file=server/.env --test client/tests/p09-authenticated.live.mjs` exercises the authenticated donor, admin and volunteer browser flows and removes its unique test records. Do not run these live tests against production; signup throttling may require waiting for the configured retry window.
 
 ## Project layout
 

@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { NativeSelect } from "@/components/ui/fields";
 import { apiBase } from "@/lib/identity";
 import { authClient } from "@/lib/auth-client";
-import type { DonationRequest } from "@/lib/donation-requests";
+import { donationRequestStatusLabel, type DonationRequest } from "@/lib/donation-requests";
 
 export function MyDonationRequests() {
   const [items, setItems] = useState<DonationRequest[] | null>();
@@ -64,9 +64,9 @@ export function MyDonationRequests() {
               <p className="mt-1 text-sm text-muted-foreground">{item.hospital}</p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge>{item.status}</Badge>
+              <Badge>{donationRequestStatusLabel(item.status)}</Badge>
               {item.status === "pending" && <Link className="text-sm font-semibold text-primary underline" href={`/dashboard/requests/${item.id}/edit`}>Edit</Link>}
-              <Link className="text-sm font-semibold text-primary underline" href={`/donation-requests/${item.id}`}>View</Link>
+              {item.status !== "canceled" && <Link className="text-sm font-semibold text-primary underline" href={`/donation-requests/${item.id}`}>View</Link>}
             </div>
           </Card>
         ))}

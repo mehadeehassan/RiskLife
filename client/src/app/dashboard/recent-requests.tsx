@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
-import type { DonationRequest } from "@/lib/donation-requests";
+import { donationRequestStatusLabel, type DonationRequest } from "@/lib/donation-requests";
 
 export function RecentDonationRequests() {
   const [items, setItems] = useState<DonationRequest[] | null>();
@@ -50,7 +50,7 @@ export function RecentDonationRequests() {
             <Card key={item.id}>
               <div className="flex items-start justify-between gap-3">
                 <p className="font-display text-4xl text-primary">{item.bloodGroup}</p>
-                <Badge>{item.status}</Badge>
+                <Badge>{donationRequestStatusLabel(item.status)}</Badge>
               </div>
               <p className="mt-3 font-semibold">{item.recipientName}</p>
               <Link className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={`/donation-requests/${item.id}`}>View details</Link>

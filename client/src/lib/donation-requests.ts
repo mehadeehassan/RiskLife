@@ -20,6 +20,12 @@ export type DonationRequest = {
   requesterEmail?: string;
 };
 
+export function donationRequestStatusLabel(status: DonationRequest["status"]) {
+  return status === "inprogress"
+    ? "In progress"
+    : status.charAt(0).toUpperCase() + status.slice(1);
+}
+
 export async function bearer() {
   const session = await authClient.token();
   if (!session.data?.token) throw new Error("SIGN_IN_REQUIRED");

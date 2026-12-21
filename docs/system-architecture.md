@@ -32,7 +32,7 @@ Under `client/src/app`, route groups do not change URLs. Keep the root layout fo
 | `(private)` | `/donation-requests/[id]` | Sign-in required. Pending detail for members, subsequent access scoped to participants or staff. |
 | `(private)` | `/funding`, `/funding/result` | Members, receipt fetched by owner after the provider return. |
 | `(private)/dashboard` | `/dashboard`, `/dashboard/profile` | Sidebar layout, role-specific home, shared profile. |
-| Same dashboard | `/dashboard/my-donation-requests`, `/dashboard/create-donation-request`, `/dashboard/requests/[id]/edit` | Donor history and create/edit/delete pending records owned by the donor. Authorized admin edit/delete remains separate. |
+| Same dashboard | `/dashboard/my-donation-requests`, `/dashboard/create-donation-request`, `/dashboard/requests/[id]/edit` | Donor history and create/edit/cancel pending records owned by the donor. Admin may manage eligible pending requests. |
 | Same dashboard | `/dashboard/all-blood-donation-request` | Admin and volunteer queue with different controls. |
 | Same dashboard | `/dashboard/all-users`, `/dashboard/content` | Admin only. |
 
@@ -93,7 +93,7 @@ Order exact-origin CORS and preflight, request IDs and limits, Better Auth handl
 - Use active donor as the sole registration default. Bootstrap the first admin through a controlled database operation. Detailed volunteer restrictions override the broad role overview. Volunteers retain ordinary profile, funding, education and read access.
 - An active donor or admin can volunteer personally on another person's pending request. An admin cannot invent an assignment. Volunteers can view and filter requests and resolve an in-progress assignment. They cannot claim, create, edit or delete requests, even after promotion from donor.
 - The donor home requires requester controls and the approved flow grants the assigned donor completion rights. Allow either participant plus authorized staff to resolve an assigned request. Preserve participant resolution rights after promotion via details. Restrict volunteer actions to status changes. Show controls only for valid actions.
-- Permit owner and admin edits/deletion on pending records only to preserve confirmed arrangements. If an arrangement falls through, cancel it and create a new request if still needed. Final records remain history. No new status for deletion.
+- Permit owner and admin edits on pending records only to preserve confirmed arrangements. Owners or admins may cancel pending requests; admin can cancel in-progress requests. Preserve the existing assigned donor, requester, admin and volunteer permissions for in-progress resolution. Cancellation is terminal, keeps the full request and status history, and never invokes physical deletion. Public feeds remain pending-only; owner history includes canceled rows.
 - Use a single admin-editable home feature for the general content obligation. No blog workflow is specified. Contact prepares an email through the visitor's email app with a visible fallback address and phone. Never claim delivery. Confirm real public contacts and whether a hosted inbox is expected.
 - Use SSLCommerz exclusively. Share contributor name, amount and date with signed-in members as required. Keep payment receipts private. Dashboard counts mean all donor-role users, all nondeleted requests and verified BDT only. Mandatory status visualization is separate from optional time-series charts.
 
@@ -101,13 +101,14 @@ Order exact-origin CORS and preflight, request IDs and limits, Better Auth handl
 stateDiagram-v2
   [*] --> pending: create
   pending --> inprogress: atomic personal confirmation
+  pending --> canceled: owner or admin cancellation
   inprogress --> done: authorized completion
-  inprogress --> canceled: authorized cancellation
+  inprogress --> canceled: existing authorized cancellation
   done --> [*]
   canceled --> [*]
 ```
 
-Only the three arrows between named states are updates. No direct pending cancellation, reopening, reassignment or arbitrary status patch. Reject stale actions with 409. See [write conditions](database-design.md).
+Only the four arrows between named states are updates. Canceled and done are terminal; no reopening, reassignment or arbitrary status patch. Reject stale actions with 409. See [write conditions](database-design.md).
 
 ## Master data and visual direction (P08.5)
 

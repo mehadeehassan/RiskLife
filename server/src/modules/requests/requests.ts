@@ -5,6 +5,13 @@ import { activeChoices, validArea, validGroup } from "../master-data/master-data
 
 export type RequestStatus = "pending" | "inprogress" | "done" | "canceled";
 
+type StatusHistoryEntry = {
+  fromStatus: RequestStatus | null;
+  toStatus: RequestStatus;
+  changedAt: Date;
+  changedBy: ObjectId;
+};
+
 const statuses = new Set<RequestStatus>(["pending", "inprogress", "done", "canceled"]);
 const objectId = /^[a-f0-9]{24}$/;
 
@@ -153,6 +160,21 @@ function safeError(res: Parameters<RequestHandler>[1], error: unknown) {
   throw error;
 }
 
+function statusUpdate(fields: Document, event: StatusHistoryEntry): Document[] {
+  return [{
+    $set: {
+      ...fields,
+      version: { $add: ["$version", 1] },
+      statusHistory: {
+        $concatArrays: [
+          { $cond: [{ $isArray: "$statusHistory" }, "$statusHistory", []] },
+          [event],
+        ],
+      },
+    },
+  }];
+}
+
 export async function ensureRequestIndexes(db: Db) {
   const collection = db.collection("donationRequests");
   await Promise.all([
@@ -289,6 +311,14 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
         assignedAt: null,
         resolvedAt: null,
         resolvedBy: null,
+        statusHistory: [
+          {
+            fromStatus: null,
+            toStatus: "pending",
+            changedAt: now,
+            changedBy: new ObjectId(req.actor.id),
+          },
+        ],
         deletedAt: null,
         version: 1,
         createdAt: now,
@@ -445,32 +475,6 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
     }
   });
 
-  router.delete("/:id", guard, authorize("donor", "admin"), async (req, res) => {
-    try {
-      if (!req.actor) return res.sendStatus(401);
-      const _id = id(param(req.params.id));
-      const expected = version(req);
-      const row = await db.collection("donationRequests").findOne({ _id, deletedAt: null });
-      if (!row) return res.status(404).json({ error: "Donation request not found." });
-      const owner = row.requesterId instanceof ObjectId && row.requesterId.equals(new ObjectId(req.actor.id));
-      if (req.actor.role !== "admin" && !owner) return res.status(403).json({ error: "Forbidden" });
-      if (row.status !== "pending") return res.status(409).json({ error: "Only pending requests can be deleted." });
-      if (row.version !== expected) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
-      const deleted = await db.collection("donationRequests").deleteOne({
-        _id,
-        status: "pending",
-        requesterId: row.requesterId,
-        deletedAt: null,
-        version: expected,
-      });
-      if (!deleted.deletedCount) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
-      res.status(204).end();
-    } catch (error) {
-      if (typeof error === "object" && error) safeError(res, error);
-      else throw error;
-    }
-  });
-
   router.post("/:id/confirm", guard, authorize("donor", "admin"), parse, async (req, res) => {
     try {
       if (!req.actor) return res.sendStatus(401);
@@ -490,10 +494,10 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
           neededAt: { $gt: now },
           version: expected,
         },
-        {
-          $set: { status: "inprogress", assignedDonorId: actorId, assignedAt: now, updatedAt: now },
-          $inc: { version: 1 },
-        },
+        statusUpdate(
+          { status: "inprogress", assignedDonorId: actorId, assignedAt: now, updatedAt: now },
+          { fromStatus: "pending", toStatus: "inprogress", changedAt: now, changedBy: actorId },
+        ),
         { returnDocument: "after" },
       );
       if (!claimed) {
@@ -521,17 +525,39 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
         throw { status: 400 };
       const row = await db.collection("donationRequests").findOne({ _id, deletedAt: null });
       if (!row) return res.status(404).json({ error: "Donation request not found." });
-      if (row.status !== "inprogress") return res.status(409).json({ error: "Only in-progress requests can be resolved." });
       if (row.version !== expected) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
       const actorId = new ObjectId(req.actor.id);
       const assigned = row.assignedDonorId instanceof ObjectId && row.assignedDonorId.equals(actorId);
       const requester = row.requesterId instanceof ObjectId && row.requesterId.equals(actorId);
       const staff = req.actor.role === "admin" || req.actor.role === "volunteer";
-      if (!assigned && !requester && !staff) return res.status(403).json({ error: "Forbidden" });
+      if (row.status === "pending") {
+        if (status !== "canceled")
+          return res.status(409).json({ error: "Pending requests can only be canceled." });
+        if (req.actor.role !== "admin" && !(req.actor.role === "donor" && requester))
+          return res.status(403).json({ error: "Forbidden" });
+      } else if (row.status === "inprogress") {
+        if (!assigned && !requester && !staff) return res.status(403).json({ error: "Forbidden" });
+      } else {
+        return res.status(409).json({ error: "This request can no longer be changed." });
+      }
       const now = new Date();
+      const filter: Document = {
+        _id,
+        status: row.status,
+        deletedAt: null,
+        version: expected,
+      };
+      if (row.status === "pending" && req.actor.role !== "admin") {
+        filter.requesterId = actorId;
+      } else if (row.status === "inprogress" && !staff) {
+        filter.$or = [{ requesterId: actorId }, { assignedDonorId: actorId }];
+      }
       const updated = await db.collection("donationRequests").findOneAndUpdate(
-        { _id, status: "inprogress", deletedAt: null, version: expected },
-        { $set: { status, resolvedAt: now, resolvedBy: actorId, updatedAt: now }, $inc: { version: 1 } },
+        filter,
+        statusUpdate(
+          { status, resolvedAt: now, resolvedBy: actorId, updatedAt: now },
+          { fromStatus: row.status, toStatus: status, changedAt: now, changedBy: actorId },
+        ),
         { returnDocument: "after" },
       );
       if (!updated) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });

@@ -23,7 +23,7 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R15 | §5 contact form and phone, useful themed footer, current X mark for social link | All | Validated email handoff, phone and real links | No simulated delivery | Core | P08 |
 | R16 | §1–2 admin content management, scope unspecified | Admin | Edit featured title and copy | Persist a single public feature | Decision | P08 |
 | R17 | §4.1 `/dashboard/create-donation-request` | Active donor | Read-only requester name/email, recipient name, district, upazila, hospital, full address, group, date, time, reason, submit. No status input | Derive requester and pending, reject blocked users and admins unless a later approved exception applies | Core | P09 |
-| R18 | §4.1 edit on separate page with update action, delete via confirmation | Active donor owner or admin, pending only | Shared edit and confirmation UI | Scoped versioned writes | Core | P09 |
+| R18 | §4.1 edit on separate page with update action, cancel via confirmation | Active donor owner or admin, pending only | Shared edit and cancellation confirmation UI | Scoped versioned edits and soft cancellation | Core | P09 |
 | R19 | §6 public pending requests only | All | Recipient, location, group, date, time, View | Limited pending projection | Core | P10 |
 | R20 | §7 private details with all creation fields, guest to login then return | Members | Full detail page | Enforce visibility by state | Core | P10 |
 | R21 | §7 Donate opens modal with locked donor name/email and Confirm | Donor, admin | Show result or stale claim | Atomic pending → inprogress, bind authenticated donor | Core | P10 |
@@ -54,4 +54,4 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 
 R44–R45 are audited at release. Start accumulating genuine changes and maintaining the README immediately. The brief suggests ChatGPT for early fixtures. Use synthetic, reviewed samples in development only. The resource lists and explanation video are aids, not extra product pages.
 
-P09 implementation adds R17 and R18 through `/dashboard/create-donation-request`, `/dashboard/my-donation-requests`, `/dashboard/requests/:id/edit`, public `/donation-requests`, request detail, conditional claim and role-aware status resolution. P10 discovery/lifecycle details outside P09 remain pending.
+P09 implementation adds R17 and R18 through `/dashboard/create-donation-request`, `/dashboard/my-donation-requests`, `/dashboard/requests/:id/edit`, public `/donation-requests`, request detail, conditional claim and role-aware status resolution. Cancellation is a terminal soft status, not deletion. P10 discovery/lifecycle details outside P09 remain pending.

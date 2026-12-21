@@ -31,7 +31,7 @@ The Next.js handlers forward both registration POSTs to Express with the browser
 
 ## Donation requests
 
-The P08 feed has a narrower contract than planned listings. Require explicit `visibility: "public"`, `status: "pending"` and no deletion date. Missing visibility is private. Return only reference location codes, never database IDs. Only publicDescription can supply description. Never substitute the private message, address, recipient or requester. The future write flow must approve public text and visibility explicitly. No creation route or collection initialization in P08.
+The P08 featured feed and P09 public listing require explicit `visibility: "public"`, `status: "pending"` and `deletedAt: null`. Missing visibility is private. Return only reference location codes, never database IDs. Only publicDescription can supply description. Never substitute the private message, address, recipient or requester. P09 creates requests with reviewed fields and explicit public visibility.
 
 `RequestFields` = recipientName, districtId, upazilaId, hospital, address, bloodGroup, donationDate (YYYY-MM-DD), donationTime (HH:mm), message. API combines local date/time into neededAt and returns a displayable ISO instant. Summary includes ID, recipient name, group, district, upazila, neededAt, status and version. Private rows add assigned name and email only while inprogress. Detail adds remaining creation fields and requester name/email. Keep contact data out of public responses.
 
@@ -40,13 +40,12 @@ The P08 feed has a narrower contract than planned listings. Require explicit `vi
 | GET | `/donation-requests/featured` | Homepage (P08) | Public | All | No query parameters | `{items}` with bloodGroup, districtId, upazilaId, ISO neededAt, optional hospital and description | At most six public pending rows, newest creation first, no IDs or personal details. 400 for query parameters. Empty array if none. |
 | GET | `/donation-requests` | Public listing | Public | All | page, pageSize, optional bloodGroup, districtId, upazilaId | Paged public summaries | Force status pending, public visibility and no deleted record. Bounded page size, validated master-data filters and private field projection. |
 | GET | `/donation-requests/my` | Own history | JWT | D | page, pageSize, optional status | Paged own summaries | Requester ID comes only from the live actor. |
-| GET | `/donation-requests/management` | Staff queue | JWT | A,V | page, pageSize, optional status | Paged private summaries | Admin or volunteer read only; volunteer cannot mutate details or delete. |
+| GET | `/donation-requests/management` | Staff queue | JWT | A,V | page, pageSize, optional status | Paged private summaries | Admin or volunteer can read/filter. Volunteers cannot create, edit, claim, cancel pending requests or permanently delete. |
 | GET | `/donation-requests/:id` | View | Public or JWT | All / members | ID | Public pending summary or authorized private detail | Invalid ID returns 400. Pending public data stays public; participant, owner or staff detail requires live authorization. |
 | POST | `/donation-requests` | Create | JWT | D | recipientName, districtId, upazilaId, hospital, address, bloodGroup, donationDate, donationTime, message | 201 detail | Active donor becomes requester. Admin and volunteer creation is denied. Unknown fields and requester/status fields are rejected. |
 | PATCH | `/donation-requests/:id` | Edit | JWT | D,A | allowlisted request fields, If-Match version | Saved summary | Pending only. Owner or admin. Merged record revalidated. |
-| DELETE | `/donation-requests/:id` | Remove | JWT | D,A | If-Match version | 204 | Pending only. Owner or admin. |
 | POST | `/donation-requests/:id/confirm` | Accept donation | JWT | D,A | If-Match version, empty body | In-progress detail | Conditional pending/public/future/other-owner/expected-version atomic claim. Other owner returns 403; stale or already claimed returns 409. |
-| PATCH | `/donation-requests/:id/status` | Resolve | JWT | D,A,V | `{status}`, If-Match version | Final detail | Only inprogress to done/canceled by assigned donor, requester, admin or volunteer. Pending cannot be resolved directly. |
+| PATCH | `/donation-requests/:id/status` | Cancel or resolve | JWT | D,A,V | `{status}`, If-Match version | Updated detail | pending→canceled by owner or admin; inprogress→done/canceled by assigned donor, requester, admin or volunteer. Canceled is terminal. Changes are atomic and versioned; there is no application DELETE route. |
 
 ## Funding, statistics and education
 
