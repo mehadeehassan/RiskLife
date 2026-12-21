@@ -9,6 +9,7 @@ export function createApp(
   auth?: express.Router,
   uploads?: express.Router,
   users?: express.Router,
+  requests?: express.Router,
 ) {
   const app = express();
 
@@ -17,6 +18,7 @@ export function createApp(
   if (auth) app.use("/api/auth", auth);
   if (uploads) app.use("/api/uploads", uploads);
   if (users) app.use("/api/users", users);
+  if (requests) app.use("/api/donation-requests", requests);
   app.use(express.json());
 
   app.use("/api", healthRouter(ping));

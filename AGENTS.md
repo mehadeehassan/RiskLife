@@ -23,7 +23,7 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 
 ## Project progress
 
-**Latest completed prompt** P06 · Login, logout and protected dashboard. **Current phase** P07 profile management implemented with live ImgBB verification pending. **Overall** 6 of 20 fully verified, P07 partially verified, P08–P20 pending. Setup P00 is outside the count.
+**Latest completed prompt** P06 · Login, logout and protected dashboard. **Current phase** P08 public homepage and upload diagnostics implemented. Live ImgBB verification remains pending. **Overall** 6 of 20 fully verified, P07 and P08 partially verified, P09–P20 pending. Setup P00 is outside the count.
 
 **Partially verified** The assignment transcription has been reviewed. Issuer equivalence and acceptance of monorepo submission links remain unconfirmed. These are submission risks, not evidence of implemented product functionality.
 
@@ -114,7 +114,18 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 - **Git** Previous manual milestone `16354ca3ef3cbaf87fd71e752c0e522af706ed96` — `Implement user authentication and dashboard features`. Suggested P07 subject `support controlled member profile updates`. All changes left unstaged for manual review. No commit or push.
 - **Remaining work** A real profile photo upload returned 502. Direct connections to api.imgbb.com repeatedly timed out. Retest live provider delivery when connectivity returns. Old or abandoned public images are not deleted. No P08 work started.
 
-## Environment inventory through P07
+### P08 — Public homepage and ImgBB investigation (partially verified, uncommitted)
+
+- **Frontend** Replaced the starter in client/src/app/page.tsx with verified session navigation, existing donor illustration, request and membership actions, blood groups, donation guidance and footer. Retained the development preview via ?preview=design. Added components/home/navigation.tsx and featured.tsx, reused ui/button.tsx variants. In client/src/lib, forward.ts relays correlation IDs and distinguishes proxy errors, use-avatar.ts gives safe retry feedback. Registration and dashboard profile forms wrap long references.
+- **API and database** server/src/app.ts and server.ts mount modules/requests/featured.ts for GET /api/donation-requests/featured. Read-only, no query parameters, explicit public pending nondeleted records only, newest six. Project reference codes, blood group, neededAt and bounded public text only. No contact data, private messages or MongoDB IDs. Atlas had no donationRequests collection. No records seeded or schema/index created. Future writers must approve visibility and publicDescription. See [API](docs/api-specification.md), [architecture](docs/system-architecture.md), [security](docs/security-plan.md) and README.
+- **Upload and environment** server/src/modules/uploads/avatar.ts now uses a 512 × 512 WebP crop for both flows and retains current proof isolation and limits. No dependency or environment changes. IMGBB_API_KEY loaded server-side. DNS matched two independent resolvers, outbound HTTPS to a control host succeeded, TCP to api.imgbb.com timed out before TLS or an HTTP reply. Express previously turned every provider exception into 502. It now logs safe timed stages and maps connection timeout to 504, separate from response, configuration, validation and proxy failures. Kept existing deadlines and avoided duplicate POST retries.
+- **Live outcome** Code Fixed, Provider Unavailable from this runtime. A valid synthetic multipart upload through Next and Express returned 504 AVATAR_CONNECT_TIMEOUT after 10569 ms. No provider status or verified new URL. The first live browser probe stalled reading the response body and was stopped. Temporary user cleanup confirmed. No evidence of a global provider outage. Retest provider upload, image retrieval and reload after network access returns. No old images removed.
+- **Verification** Passed npm run lint, npm run typecheck, npm run build, git diff --check and `node --test client/tests/*.test.mjs server/tests/*.test.mjs` (30 including server/tests/featured.test.mjs, profile.test.mjs and registration.test.mjs). Fixed the test console reference and made intercepted homepage responses stable across repeated development renders. `node --test client/tests/*.browser.mjs` passed 3 including client/tests/home.browser.mjs at 320, 360, 390, 768, 1024 and 1440 px. Real feed returned empty, query override returned 400. Populated feed, ordering, privacy and error tests used fixtures.
+- **Integration** Passed `node --env-file=server/.env --test client/tests/profile.live.mjs` and `node --env-file=server/.env --test server/tests/session.live.mjs` with real Atlas, registration, login, session checks, authenticated homepage, profile saves and logout. ImgBB success and failure were simulated in the profile suite. Verified timeout feedback and preservation of the existing avatar. Test records cleaned up.
+- **Git** Previous manual milestone `37e7380b14c4d6d24cbedd789d2fdcab211beaf0` — `user profile management and avatar upload functionality`. Suggested P08 subject `publish RiskLife homepage and diagnose avatar upload failures`. Developer review pending. No staging, commit or push.
+- **Remaining work** Live provider verification, future request publication and detail/search routes, verified contact details and roadmap content controls remain pending. No P09 work started.
+
+## Environment inventory through P08
 
 P00 introduced the names below. P01–P06 added none. P04 activates the authentication settings below. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
 

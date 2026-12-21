@@ -195,7 +195,7 @@ export function RegistrationForm() {
           role="alert"
           tabIndex={-1}
           ref={message}
-          className="mt-4 text-sm font-medium text-destructive empty:hidden"
+          className="mt-4 text-sm font-medium break-words text-destructive empty:hidden"
         >
           {error}
         </p>

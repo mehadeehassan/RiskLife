@@ -1,10 +1,10 @@
 # RiskLife
 
-RiskLife is a blood donation management platform. The frontend preview runs independently. The Express API requires a named MongoDB database and checks connectivity before listening.
+RiskLife is a blood donation management platform. The homepage reads public requests from Express. The Express API requires a named MongoDB database and checks connectivity before listening.
 
-## Frontend preview
+## Public homepage
 
-Run `npm run dev:client` and open [the development root](http://localhost:3000). Try the copyable color tokens, button variants, status badges, blood groups and linked Bangladesh selectors. Reset clears the local examples. The production root retains the static RiskLife page.
+Run `npm run dev` and visit [RiskLife](http://localhost:3000). The page checks the current session and loads [featured requests](http://localhost:4000/api/donation-requests/featured) independently. An empty list is expected until public requests are published. A connection error offers a retry. The component [design preview](http://localhost:3000/?preview=design) remains development-only.
 
 Use [semantic Tailwind tokens](client/src/app/globals.css) and the [shared controls](client/src/components/ui) for new screens. See the [Bangladesh data notes](client/src/data/README.md) for provenance and lookups. Run `node --test client/tests/locations.test.mjs` from the root for the offline reference checks.
 
@@ -76,6 +76,8 @@ See the [environment plan](docs/environment-variables.md) for deployment overrid
 ### Donor registration and photos
 
 After configuring Atlas and Better Auth, run `npm run dev` and visit `/register`. A photo is optional. To enable it, create an [ImgBB API key](https://api.imgbb.com/), set `IMGBB_API_KEY` in `server/.env` and restart Express. Use JPEG, PNG or WebP up to 2 MiB and 4096 pixels per side. Photos are publicly hosted. An upload may remain on ImgBB if signup fails.
+
+For a failed upload, match the browser’s X-Request-ID with the server log. P08 traced the old generic 502 to a connection timeout before an HTTP response from ImgBB. A 504 with `AVATAR_CONNECT_TIMEOUT` means the API runtime could not connect. Check DNS and outbound TCP 443 to api.imgbb.com from the Express host, then verify TLS and retry with a disposable image. A 503 with `AVATAR_NOT_CONFIGURED` means the server key is missing. Do not put credentials in troubleshooting commands.
 
 Registration signs the donor in and redirects to `/`. Visit [Log in](http://localhost:3000/login) or [Dashboard](http://localhost:3000/dashboard). Signed-in users visiting login or registration go to their dashboard. Package the monorepo's `client/src/data/blood-groups.json` and `client/src/data/upazilas.json` alongside the server at their existing paths for runtime validation.
 

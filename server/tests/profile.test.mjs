@@ -41,12 +41,11 @@ async function setup(t) {
     next();
   };
   const image = "https://i.ibb.co/test/photo.webp";
-  let calls = 0;
   const send = async (_, { body }) => {
     const metadata = await sharp(Buffer.from(await body.get("image").arrayBuffer())).metadata();
     assert.deepEqual(
       [metadata.width, metadata.height, metadata.format, metadata.exif],
-      ++calls === 1 ? [16, 8, "webp", undefined] : [512, 512, "webp", undefined],
+      [512, 512, "webp", undefined],
     );
     return Response.json({ success: true, data: { url: image } });
   };

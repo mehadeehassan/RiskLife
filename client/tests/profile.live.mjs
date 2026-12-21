@@ -68,6 +68,13 @@ test("profile access, preview, validation, persistence, responsive shell and log
   assert.equal(signup.status(), 201);
   const fixture = await users.findOne({ email });
   assert(fixture);
+  await page.goto(origin, { waitUntil: "networkidle" });
+  await page.locator("header").getByText("Dashboard").waitFor();
+  await button("Log out").waitFor();
+  assert.equal(
+    await page.locator("header a[href='/register'], header a[href='/login']").count(),
+    0,
+  );
   const settings = readAuthEnv();
   const token = (await (await api.get(origin + "/api/auth/token")).json()).token;
   const patch = (data, authorized = true) =>
@@ -142,7 +149,14 @@ test("profile access, preview, validation, persistence, responsive shell and log
   await file.setInputFiles(photo);
   // Run the actual upload router locally with the provider response stubbed.
   const hosted = "https://i.ibb.co/fixture/photo.webp";
-  const send = async () => globalThis.Response.json({ success: true, data: { url: hosted } });
+  let offline = false;
+  const send = async () => {
+    if (offline)
+      throw new TypeError("unreachable", {
+        cause: Object.assign(new Error(), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+      });
+    return globalThis.Response.json({ success: true, data: { url: hosted } });
+  };
   const guard = authenticate(db, settings);
   const uploadsRouter = avatarRouter(origin, settings.secret, "fixture", send, (req, res, next) => {
     return guard(req, res, () =>
@@ -185,6 +199,19 @@ test("profile access, preview, validation, persistence, responsive shell and log
   await page.getByText("Profile saved.").waitFor();
   assert.equal(uploads, 1);
   await page.setViewportSize({ width: 320, height: 720 });
+  offline = true;
+  await button("Edit profile").click();
+  await file.setInputFiles(photo);
+  await button("Save changes").click();
+  await page.getByText(/photo service connection timed out/).waitFor();
+  assert(
+    await page.evaluate(
+      () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+    ),
+  );
+  assert.equal((await users.findOne({ email })).image, saved.image);
+  await button("Cancel").click();
+  assert.equal(await page.locator("main img").getAttribute("src"), saved.image);
   await button("Open navigation").click();
   await button("Log out").click();
   await page.locator('input[name="email"]').waitFor();

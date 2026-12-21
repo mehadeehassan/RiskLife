@@ -226,7 +226,7 @@ export function Profile({ user }: { user: Actor }) {
               </label>
               <DonorFields user={user} />
               {error && (
-                <p role="alert" className="text-sm font-medium text-destructive">
+                <p role="alert" className="text-sm font-medium break-words text-destructive">
                   {error}
                 </p>
               )}

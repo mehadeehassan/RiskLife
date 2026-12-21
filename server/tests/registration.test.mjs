@@ -156,3 +156,53 @@ test("JPEG and WebP supported, oversized dimensions and spoofed MIME rejected", 
   const separate = await fixture(t, () => assert.fail());
   assert.equal((await separate.upload(oversized)).status, 400);
 });
+
+test("upload failures classify timeouts, HTTP errors and malformed replies without leaking secrets", async (t) => {
+  const logs = [];
+  t.mock.method(globalThis.console, "warn", (line) => logs.push(JSON.parse(line)));
+  for (const [send, status, category, upstream] of [
+    [
+      async () => {
+        throw new TypeError(key, {
+          cause: Object.assign(new Error(secret), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+        });
+      },
+      504,
+      "connect_timeout",
+      null,
+    ],
+    [
+      async () => {
+        throw Object.assign(new Error(key), { name: "TimeoutError" });
+      },
+      504,
+      "provider_timeout",
+      null,
+    ],
+    [async () => new Response(key, { status: 403 }), 502, "provider_http", 403],
+    [async () => new Response(key, { status: 503 }), 503, "provider_http", 503],
+    [async () => new Response("not json"), 502, "invalid_response", 200],
+  ]) {
+    const { upload } = await fixture(t, send);
+    const response = await upload(png);
+    assert.equal(response.status, status);
+    const body = await response.json();
+    assert.equal(body.code, "AVATAR_" + category.toUpperCase());
+    const log = logs.at(-1);
+    assert.equal(log.category, category);
+    assert.equal(log.requestId, response.headers.get("x-request-id"));
+    assert.equal(log.upstreamStatus, upstream);
+    assert(log.elapsedMs >= 0);
+    for (const value of [key, secret]) assert(!JSON.stringify([body, log]).includes(value));
+  }
+});
+
+test("expired upload proof cannot authorize a signup", async (t) => {
+  const { upload, register } = await fixture(t, async () =>
+    Response.json({ success: true, data: { url: photo } }),
+  );
+  const cookie = (await upload(png)).headers.get("set-cookie").split(";")[0];
+  const future = Date.now() + 601000;
+  t.mock.method(Date, "now", () => future);
+  assert.equal((await register({ ...valid, image: photo }, cookie)).status, 400);
+});

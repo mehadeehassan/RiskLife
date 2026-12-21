@@ -1,0 +1,66 @@
+import { Router } from "express";
+import type { Db } from "mongodb";
+import { validArea, validGroup } from "../users/validation.ts";
+
+// Never use private message, address or identity fields as public copy.
+function publicText(value: unknown, max: number) {
+  if (
+    typeof value !== "string" ||
+    value.length > max ||
+    /@|https?:|\p{Cc}|[a-f\d]{24}|(?:\p{N}[\s().+-]*){7}/iu.test(value)
+  )
+    return;
+  return value.trim() || undefined;
+}
+
+export function featuredRouter(db: Db) {
+  const router = Router();
+  router.get("/featured", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (Object.keys(req.query).length)
+      return res.status(400).json({ error: "This feed does not accept filters." });
+
+    const rows = await db
+      .collection("donationRequests")
+      .find(
+        { status: "pending", visibility: "public", deletedAt: null },
+        {
+          projection: {
+            _id: 0,
+            bloodGroup: 1,
+            districtId: 1,
+            upazilaId: 1,
+            neededAt: 1,
+            hospital: 1,
+            publicDescription: 1,
+          },
+        },
+      )
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(6)
+      .toArray();
+    const items = rows.flatMap(
+      ({ bloodGroup, districtId, upazilaId, neededAt, hospital, publicDescription }) => {
+        if (
+          !validGroup(bloodGroup) ||
+          !validArea(districtId, upazilaId) ||
+          !(neededAt instanceof Date) ||
+          !Number.isFinite(neededAt.getTime())
+        )
+          return [];
+        return [
+          {
+            bloodGroup,
+            districtId,
+            upazilaId,
+            neededAt: neededAt.toISOString(),
+            hospital: publicText(hospital, 120),
+            description: publicText(publicDescription, 200),
+          },
+        ];
+      },
+    );
+    return res.json({ items });
+  });
+  return router;
+}

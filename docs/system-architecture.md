@@ -2,7 +2,7 @@
 
 ## Baseline and boundaries
 
-Node 24 runs npm workspaces `client` and `server` with one lockfile. The Next.js development preview runs independently on 3000. Express defaults to 4000. P03 implements configuration, MongoDB connectivity and probes. P04 adds identity, token issuance and guards. P05 and P06 add registration, login, logout and the protected dashboard shell. P07 adds member profile editing. Other business modules remain planned.
+Node 24 runs npm workspaces `client` and `server` with one lockfile. The Next.js frontend runs independently on 3000. Express defaults to 4000. P03 implements configuration, MongoDB connectivity and probes. P04 adds identity, token issuance and guards. P05 and P06 add registration, login, logout and the protected dashboard shell. P07 adds member profile editing. P08 adds the public homepage and a read-only request feed. Other business modules remain planned.
 
 `server/src/server.ts` validates settings, creates one native MongoClient and awaits a shared connection promise and initial ping before listening. The database module in `server/src/db/database.ts` exposes `getDb()` after initialization. Selection and connection timeouts are five seconds each. Pings use a three-second timeout. Startup failure closes the client and exits unsuccessfully. During service, `GET /api/health` tests Express and `GET /api/ready` pings the pool on each request. SIGINT and SIGTERM stop admission, allow five seconds for HTTP requests to drain and close the pool once. Collection and index creation and conflict tests belong with the modules that introduce them.
 
@@ -75,6 +75,12 @@ The proxy passes the current dashboard path and query to the server guard. Only 
 The visible dashboard rechecks identity every minute and on tab visibility changes. A changed account, changed role or failed check triggers server revalidation. Logout uses Better Auth and a full-page replacement to discard client state. BroadcastChannel signals other dashboard tabs. Restoring a cached page triggers a reload.
 
 P07 extends the verified /auth/me projection for profile reads. The editor gets a fresh short-lived bearer for each save and reuses it for an optional /uploads/avatar request and PATCH /users/me through same-origin Next handlers. A successful save refreshes the server-rendered page and shell. The editor keeps temporary drafts only.
+
+## Public homepage (P08)
+
+Next renders the navigation from getIdentity. Active members see dashboard and logout. The illustrated hero links to the requests section and registration or the member profile. Blood groups are informational. The browser requests the public feed without credentials, renders Bangladesh local time and distinguishes loading, empty, error with retry and populated cards. There is no request writer yet. The MongoDB read uses the planned donationRequests collection without creating or seeding it.
+
+Search, details and funding links await their routes. Real contacts are unavailable. The original roadmap’s admin content controls remain planned separately from this prompt’s public homepage and upload repair.
 
 ## Express organization
 

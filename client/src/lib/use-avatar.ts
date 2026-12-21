@@ -40,15 +40,22 @@ export function useAvatar() {
       body,
       headers: token ? { Authorization: "Bearer " + token } : undefined,
     });
-    if (!response.ok)
-      return {
-        status: response.status,
-        error:
-          response.status === 429
-            ? "Too many uploads. Wait a minute before retrying."
-            : "Photo upload failed. Check the image or remove it to continue.",
-      };
-    const { url } = await response.json();
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const id = response.headers.get("x-request-id");
+      let error = "Photo upload failed. Check the image or remove it to continue.";
+      if (response.status === 429) error = "Too many uploads. Wait a minute before retrying.";
+      if (response.status === 503 || response.status === 504) {
+        error =
+          data?.code === "AVATAR_CONNECT_TIMEOUT"
+            ? "The photo service connection timed out."
+            : "Photo uploads are temporarily unavailable.";
+        error += " Retry later or cancel the selected photo.";
+      }
+      if (id && response.status >= 500) error += " Reference: " + id;
+      return { status: response.status, error };
+    }
+    const url = data?.url;
     if (typeof url !== "string") return { error: "Could not upload your photo." };
     uploaded.current = { url, until: Date.now() + 9 * 60 * 1000 };
     return { url };
