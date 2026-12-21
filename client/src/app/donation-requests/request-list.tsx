@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Eye } from "lucide-react";
 import { DonationRequestSummary } from "@/components/donation-request-summary";
+import { RequestRowsSkeleton } from "@/components/loading-skeletons";
 import { Card } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/fields";
@@ -175,7 +176,7 @@ export function DonationRequestList() {
         </section>
       ) : notice}
       <div className="mt-6 grid gap-4">
-        {items === undefined && <Card role="status">Loading donation requests…</Card>}
+        {items === undefined && <RequestRowsSkeleton count={4} />}
         {items === null && (
           <Card role="alert" className="flex items-center justify-between gap-4">
             Couldn’t load donation requests.

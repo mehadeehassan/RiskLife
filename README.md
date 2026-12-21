@@ -18,7 +18,7 @@ With Express running against the same seeded development database, run `node --e
 
 ## Implementation plan
 
-Start with the [requirements matrix](docs/requirements-matrix.md) and [20-prompt roadmap](docs/development-roadmap.md). The proposed [architecture](docs/system-architecture.md), [data model](docs/database-design.md), [API](docs/api-specification.md), [security controls](docs/security-plan.md) and [environment settings](docs/environment-variables.md) describe future work.
+Start with the [requirements matrix](docs/requirements-matrix.md) and [20-prompt roadmap](docs/development-roadmap.md). The [architecture](docs/system-architecture.md), [data model](docs/database-design.md), [API](docs/api-specification.md), [security controls](docs/security-plan.md) and [environment settings](docs/environment-variables.md) document implemented decisions and remaining phases.
 
 ## Quick start
 
@@ -94,11 +94,17 @@ Run `node --test client/tests/*.test.mjs server/tests/*.test.mjs` for offline ch
 
 ### Dashboard access and tests
 
-The login form supports a browser-session cookie or persistent sign-in via Remember me. Active donors, volunteers and admins share the dashboard shell. Open [Profile](http://localhost:3000/dashboard/profile) to edit your name, photo, blood group and location. Email, role and status are read-only. Replacing a photo does not delete the old public image. The password reset label is disabled and overview sections are upcoming. Use Log out in the sidebar to end the session across dashboard tabs.
+The login form supports a browser-session cookie or persistent sign-in via Remember me. Active donors, volunteers and admins share the dashboard shell. Open [Profile](http://localhost:3000/dashboard/profile) to edit your name, photo, blood group and location. Email, role and status are read-only. Replacing a photo does not delete the old public image. Password reset is unavailable. Use Log out in the sidebar to end the session across dashboard tabs.
 
 Run `node --test client/tests/*.browser.mjs` with both apps running on ports 3000 and 4000, master data seeded and Playwright Chromium installed. Requests for form submission are intercepted. For a live check, run both apps against the same development Atlas database, then run `node --env-file=server/.env --test server/tests/session.live.mjs` from the root. This creates a unique temporary donor, tests login, reload, logout, expiry and revocation and removes its records. Never target production. Space repeated runs to respect the authentication rate limits.
 
 Run `node --env-file=server/.env --test client/tests/profile.live.mjs` with the same development setup to exercise profile editing in Chromium. It changes only a temporary account across all three roles and cleans up its records. It uses the real upload router with a simulated ImgBB response and intercepts one failed save to check retry behavior.
+
+### Dashboard analytics
+
+The dashboard uses `GET /api/dashboard/metrics`, which requires the active JWT and returns `Cache-Control: no-store`. Donor metrics cover only that donor's requests plus requests assigned to them; admin and volunteer metrics contain aggregate request status counts and active donor totals. A 30-day daily request series is bucketed and labeled in `Asia/Dhaka`. Recharts presents the live API data with status bar/pie charts and an activity line chart. No sample values or funding totals are shown; funding figures will require verified payment records. Dashboard, request list, and request detail loading use reusable responsive skeletons.
+
+Run `node --test server/tests/dashboard.test.mjs` for offline scope and authorization checks. It uses a simulated database and does not require Atlas.
 
 ### Donation requests (P09)
 

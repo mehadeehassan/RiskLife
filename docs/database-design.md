@@ -1,6 +1,6 @@
 # MongoDB design
 
-P03 implements connectivity and P04 adds authentication storage. Business collections remain planned. Use the native `mongodb` driver directly and through the [Better Auth adapter](https://better-auth.com/docs/adapters/mongo). One Atlas database named by the path of `MONGODB_URI`. No ODM.
+P03 implements connectivity, P04 adds authentication storage, P08.5 adds master data and P09 adds donation-request storage. Funding and other later business collections remain planned. Use the native `mongodb` driver directly and through the [Better Auth adapter](https://better-auth.com/docs/adapters/mongo). One Atlas database named by the path of `MONGODB_URI`. No ODM.
 
 ## Ownership and lifecycle
 
@@ -39,6 +39,8 @@ P09 stores `locationType` (`upazila` or `cityCorporation`) with exactly one matc
 Fingerprint the canonical nonpersonal checkout terms (payer ID, amount, currency and environment). Use positive bounded integers for amountMinor, exact decimal parsing with at most two fractional digits, no floating-point equality. Funding states are `initiated`, `pending`, `review`, `failed`, `canceled`, `paid` and separate from request statuses. Keep immutable amount, payer, environment and transaction identity. Expire or clear transient checkout URLs after use. Avoid storing form address or phone after provider submission. Never count a sandbox record in live aggregates.
 
 Use request schemas plus MongoDB collection validators for business field types, enums, required fields, nonnegative versions and cross-field invariants. Check references and district membership in services. Do not impose custom validators that break adapter upgrades. Additional location, roles, donors, payment totals, chart aggregates, chatbot history and notification collections are unnecessary. District codes are static strings. Compute dashboard counts and sums on read. Keep audit events in restricted structured logs without medical or payment details.
+
+P09.5 dashboard analytics are computed read-only from `donationRequests` and `user`. They do not persist summaries, introduce collections, or count unverified funding.
 
 ## Writes and race conditions
 

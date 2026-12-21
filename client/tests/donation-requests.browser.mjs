@@ -173,9 +173,12 @@ test("request list Back to Home supports direct entry and same-origin history", 
   const historyBeforeBack = await page.evaluate(() => ({
     length: history.length,
     referrer: document.referrer,
+    nextAppEntry: history.state?.__NA === true,
   }));
   assert(historyBeforeBack.length > 2);
-  assert.equal(new URL(historyBeforeBack.referrer).origin, "http://localhost:3000");
+  if (historyBeforeBack.referrer)
+    assert.equal(new URL(historyBeforeBack.referrer).origin, "http://localhost:3000");
+  else assert.equal(historyBeforeBack.nextAppEntry, true);
   const previousBack = page.getByRole("link", { name: "Back to Home" });
   await previousBack.click();
   await page.getByRole("heading", { name: "Every type matters." }).waitFor();

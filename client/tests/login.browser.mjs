@@ -20,6 +20,19 @@ test("guest redirect, login validation, service errors and safe return", async (
         () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
       ),
     );
+    const image = page.locator('img[src*="community.webp"]:visible').first();
+    const presentation = await image.evaluate((element) => {
+      const { width: imageWidth, height: imageHeight } = element.getBoundingClientRect();
+      return {
+        imageWidth,
+        imageHeight,
+        objectFit: element.classList.contains("object-contain") ? "contain" : "",
+        loaded: element.naturalWidth > 0,
+      };
+    });
+    assert(presentation.loaded, `login illustration did not load at ${width}px`);
+    assert.equal(presentation.objectFit, "contain");
+    assert(Math.abs(presentation.imageWidth - presentation.imageHeight) < 2);
   }
   const submit = page.getByRole("button", { name: "Log in", exact: true });
   const email = page.locator("[name=email]");

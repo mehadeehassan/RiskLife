@@ -5,6 +5,7 @@ import { Building2, CalendarDays, MapPin, Navigation2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { DonationRequestDetailSkeleton } from "@/components/loading-skeletons";
 import { RequestStatusBadge } from "@/components/request-status-badge";
 import { apiBase } from "@/lib/identity";
 import { authClient } from "@/lib/auth-client";
@@ -78,7 +79,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
     }
   }
 
-  if (item === undefined) return <Card role="status">Loading request…</Card>;
+  if (item === undefined) return <DonationRequestDetailSkeleton />;
   if (item === null) return <Card role="alert">{error}</Card>;
   const location = choices ? requestLocationLabel(item, choices) : "";
   const destination = [item.hospital, item.address, location].filter(Boolean).join(", ");

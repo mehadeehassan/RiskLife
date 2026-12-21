@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, Eye, XCircle } from "lucide-react";
 import { DonationRequestSummary } from "@/components/donation-request-summary";
+import { RequestRowsSkeleton } from "@/components/loading-skeletons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useMasterData } from "@/lib/master-data";
@@ -135,7 +136,7 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
       {actionError && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{actionError}</p>}
       {notice && <p role="status" className="mt-4 text-sm font-medium text-success">{notice}</p>}
       <div className="mt-5 grid gap-4">
-        {items === undefined && <Card role="status">Loading request queue…</Card>}
+        {items === undefined && <RequestRowsSkeleton />}
         {items === null && (
           <Card role="alert" className="flex flex-wrap items-center justify-between gap-4">
             Couldn’t load requests.

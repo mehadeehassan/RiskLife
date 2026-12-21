@@ -56,7 +56,7 @@ The P08 featured feed and P09 public listing require explicit `visibility: "publ
 | POST | `/funding/return/:outcome` | Browser return | Untrusted form | Gateway via browser | success, fail or cancel path, form identifiers | 303 to fixed result page | Never credit from outcome. Same verification path as IPN. |
 | GET | `/funding` | Member ledger | JWT | Member | Paging | Paid name, amount, paidAt | Current environment, no receipt IDs or raw gateway data |
 | GET | `/funding/:tranId` | Receipt state | JWT | Member | Transaction ID | Own state, amount, currency, paidAt | Query by payer and transaction, otherwise 404 |
-| GET | `/dashboard/stats` | Staff home | JWT | A,V | None | donorCount, requestCount, byStatus, totalPaidMinor, currency | Server aggregates only, current environment |
+| GET | `/dashboard/metrics` | Dashboard analytics | JWT | D,A,V | None | Role-scoped request status totals, 30 Dhaka-day request buckets; staff also receive activeDonors, donors receive assignedDonationCounts | No-store; donor request counts are limited to their own requests; staff see aggregate totals only. No payment metrics until verified funding is implemented. |
 | GET | `/dashboard/request-trends` | Optional graph | JWT | A | period=day/week/month, from, to | Ordered bucket/count pairs | Bounded range, local calendar, fill gaps |
 | POST | `/chat` | Donation education | Public | All | message | Answer and clinician notice | Rate and size limits, no records or model selection |
 

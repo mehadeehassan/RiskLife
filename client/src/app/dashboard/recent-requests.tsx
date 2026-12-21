@@ -3,13 +3,17 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { DonationRequestSummary } from "@/components/donation-request-summary";
+import { RequestRowsSkeleton } from "@/components/loading-skeletons";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
-import { donationRequestStatusLabel, type DonationRequest } from "@/lib/donation-requests";
+import type { Actor } from "@/lib/identity";
+import type { DonationRequest } from "@/lib/donation-requests";
+import { useMasterData } from "@/lib/master-data";
 
-export function RecentDonationRequests() {
+export function RecentDonationRequests({ role }: { role: Actor["role"] }) {
+  const { data: choices, notice } = useMasterData();
   const [items, setItems] = useState<DonationRequest[] | null>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -19,7 +23,11 @@ export function RecentDonationRequests() {
       try {
         const session = await authClient.token();
         if (!session.data?.token) throw new Error();
-        const response = await fetch(apiBase + "/donation-requests/my?page=1&pageSize=3", {
+        const path =
+          role === "donor"
+            ? "/donation-requests/my?page=1&pageSize=3"
+            : "/donation-requests/management?page=1&pageSize=3";
+        const response = await fetch(apiBase + path, {
           headers: { Authorization: "Bearer " + session.data.token },
           cache: "no-store",
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
@@ -34,27 +42,62 @@ export function RecentDonationRequests() {
     }
     void load();
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, role]);
   return (
     <section className="mt-10">
       <div className="mb-5 flex items-end justify-between gap-4">
-        <h2 className="display text-3xl">Recent requests</h2>
-        <Link className="text-sm font-semibold text-primary underline underline-offset-4" href="/dashboard/my-donation-requests">View all</Link>
+        <div>
+          <p className="eyebrow">{role === "donor" ? "Your activity" : "Community activity"}</p>
+          <h2 className="display mt-2 text-3xl">Recent requests</h2>
+        </div>
+        <Link
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          href={
+            role === "donor"
+              ? "/dashboard/my-donation-requests"
+              : "/dashboard/all-blood-donation-request"
+          }
+        >
+          View all
+        </Link>
       </div>
-      {items === undefined && <Card role="status">Loading recent requests…</Card>}
-      {items === null && <Card role="alert" className="flex items-center justify-between">Couldn’t load recent requests.<Button variant="outline" onClick={() => setAttempt(attempt + 1)}>Retry</Button></Card>}
-      {items?.length === 0 && <Card role="status"><p className="font-semibold">No donation requests yet</p><p className="mt-2 text-sm text-muted-foreground">Create one when someone needs blood.</p></Card>}
+      {notice}
+      {items === undefined && <RequestRowsSkeleton count={3} />}
+      {items === null && (
+        <Card role="alert" className="flex flex-wrap items-center justify-between gap-4">
+          Couldn’t load recent requests.
+          <Button variant="outline" onClick={() => setAttempt((current) => current + 1)}>
+            Retry
+          </Button>
+        </Card>
+      )}
+      {items?.length === 0 && (
+        <Card role="status">
+          <p className="font-semibold">No donation requests yet</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {role === "donor"
+              ? "Create a request when someone needs blood."
+              : "Requests from the community will appear here."}
+          </p>
+        </Card>
+      )}
       {items && items.length > 0 && (
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4">
           {items.slice(0, 3).map((item) => (
-            <Card key={item.id}>
-              <div className="flex items-start justify-between gap-3">
-                <p className="font-display text-4xl text-primary">{item.bloodGroup}</p>
-                <Badge>{donationRequestStatusLabel(item.status)}</Badge>
-              </div>
-              <p className="mt-3 font-semibold">{item.recipientName}</p>
-              <Link className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={`/donation-requests/${item.id}`}>View details</Link>
-            </Card>
+            <DonationRequestSummary
+              key={item.id}
+              item={item}
+              choices={choices}
+              actions={
+                <Link
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                  href={`/donation-requests/${item.id}`}
+                  aria-label={`View ${item.recipientName}'s request`}
+                >
+                  View details
+                </Link>
+              }
+            />
           ))}
         </div>
       )}

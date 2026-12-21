@@ -9,6 +9,7 @@ import { ConfigurationError, readAuthEnv, readEnv } from "./config/env.ts";
 import { ensureAuthIndexes } from "./auth/auth.ts";
 import { authRouter } from "./auth/routes.ts";
 import { createDatabase } from "./db/database.ts";
+import { dashboardMetricsRouter } from "./modules/dashboard/metrics.ts";
 
 async function start() {
   const env = readEnv();
@@ -62,6 +63,7 @@ async function start() {
         usersRouter(db, guard, settings.secret),
         requestsRouter(db, guard),
         masterRouter(db),
+        dashboardMetricsRouter(db, guard),
       ),
     );
   } catch {
