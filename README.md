@@ -83,9 +83,11 @@ Run `node --test client/tests/*.test.mjs server/tests/*.test.mjs` for offline ch
 
 ### Dashboard access and tests
 
-The login form supports a browser-session cookie or persistent sign-in via Remember me. Active donors, volunteers and admins share the dashboard shell. Only Dashboard is linked. The password reset label is disabled and overview sections are upcoming. Use Log out in the sidebar to end the session across dashboard tabs.
+The login form supports a browser-session cookie or persistent sign-in via Remember me. Active donors, volunteers and admins share the dashboard shell. Open [Profile](http://localhost:3000/dashboard/profile) to edit your name, photo, blood group and location. Email, role and status are read-only. Replacing a photo does not delete the old public image. The password reset label is disabled and overview sections are upcoming. Use Log out in the sidebar to end the session across dashboard tabs.
 
 Run `node --test client/tests/*.browser.mjs` with Next running on port 3000 and Playwright Chromium installed. Requests for form submission are intercepted. For a live check, run both apps against the same development Atlas database, then run `node --env-file=server/.env --test server/tests/session.live.mjs` from the root. This creates a unique temporary donor, tests login, reload, logout, expiry and revocation and removes its records. Never target production. Space repeated runs to respect the authentication rate limits.
+
+Run `node --env-file=server/.env --test client/tests/profile.live.mjs` with the same development setup to exercise profile editing in Chromium. It changes only a temporary account across all three roles and cleans up its records. It uses the real upload router with a simulated ImgBB response and intercepts one failed save to check retry behavior.
 
 ## Project layout
 

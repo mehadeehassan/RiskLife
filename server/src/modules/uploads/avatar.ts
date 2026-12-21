@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { raw, Router } from "express";
+import { raw, Router, type RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import sharp from "sharp";
 
@@ -8,19 +8,27 @@ const lifetime = 10 * 60 * 1000;
 export const proofCookie = "risklife-avatar";
 export const proofPath = "/api/auth/sign-up/email";
 
-function signature(secret: string, image: string, expires: number) {
-  return createHmac("sha256", secret).update(`avatar-v1:${expires}:${image}`).digest("hex");
+export const profileProofPath = "/api/users/me";
+
+function signature(secret: string, image: string, expires: number, actorId?: string) {
+  const scope = actorId ? "profile-v1:" + actorId : "avatar-v1";
+  return createHmac("sha256", secret).update(`${scope}:${expires}:${image}`).digest("hex");
 }
 
-export function verifiedAvatar(cookie: string | undefined, image: string, secret: string) {
+export function verifiedAvatar(
+  cookie: string | undefined,
+  image: string,
+  secret: string,
+  actorId?: string,
+) {
   const value = cookie?.split(/;\s*/).find((part) => part.startsWith(proofCookie + "="));
   const match = value?.slice(proofCookie.length + 1).match(/^(\d+)\.([0-9a-f]{64})$/);
   if (!match || Number(match[1]) <= Date.now()) return false;
-  const expected = signature(secret, image, Number(match[1]));
+  const expected = signature(secret, image, Number(match[1]), actorId);
   return timingSafeEqual(Buffer.from(match[2]), Buffer.from(expected));
 }
 
-async function decodePhoto(body: Buffer, contentType: string) {
+async function decodePhoto(body: Buffer, contentType: string, square: boolean) {
   const data = await new Response(new Uint8Array(body), {
     headers: { "Content-Type": contentType },
   }).formData();
@@ -48,12 +56,18 @@ async function decodePhoto(body: Buffer, contentType: string) {
     return;
   return photo
     .rotate()
-    .resize(512, 512, { fit: "inside", withoutEnlargement: true })
+    .resize(512, 512, square ? { fit: "cover" } : { fit: "inside", withoutEnlargement: true })
     .webp()
     .toBuffer();
 }
 
-export function avatarRouter(clientOrigin: string, secret: string, key?: string, send = fetch) {
+export function avatarRouter(
+  clientOrigin: string,
+  secret: string,
+  key?: string,
+  send = fetch,
+  guard?: RequestHandler,
+) {
   const router = Router();
   router.post(
     "/avatar",
@@ -62,13 +76,18 @@ export function avatarRouter(clientOrigin: string, secret: string, key?: string,
       limit: 3,
       message: { error: "Too many uploads. Try again shortly." },
     }),
+    (req, res, next) => {
+      if (!req.headersDistinct.authorization) return next();
+      if (!guard) return res.status(401).json({ error: "Unauthorized" });
+      return guard(req, res, next);
+    },
     raw({ type: "multipart/form-data", limit: limit + 16384, inflate: false }),
     async (req, res) => {
       res.set("Cache-Control", "no-store");
       if (req.get("origin") !== clientOrigin) return res.status(403).json({ error: "Forbidden" });
       if (!key) return res.status(503).json({ error: "Photo uploads are unavailable." });
       const image = Buffer.isBuffer(req.body)
-        ? await decodePhoto(req.body, req.get("content-type") ?? "").catch(() => null)
+        ? await decodePhoto(req.body, req.get("content-type") ?? "", !!req.actor).catch(() => null)
         : null;
       if (image === "oversize") return res.status(413).json({ error: "Photo exceeds 2 MiB." });
       if (!image)
@@ -100,13 +119,17 @@ export function avatarRouter(clientOrigin: string, secret: string, key?: string,
         )
           throw new Error();
         const expires = Date.now() + lifetime;
-        res.cookie(proofCookie, `${expires}.${signature(secret, url.href, expires)}`, {
-          httpOnly: true,
-          sameSite: "strict",
-          secure: clientOrigin.startsWith("https:"),
-          path: proofPath,
-          maxAge: lifetime,
-        });
+        res.cookie(
+          proofCookie,
+          `${expires}.${signature(secret, url.href, expires, req.actor?.id)}`,
+          {
+            httpOnly: true,
+            sameSite: "strict",
+            secure: clientOrigin.startsWith("https:"),
+            path: req.actor ? profileProofPath : proofPath,
+            maxAge: lifetime,
+          },
+        );
         return res.status(201).json({ url: url.href });
       } catch {
         return res.status(502).json({ error: "Photo upload failed. Retry or remove the photo." });

@@ -1,5 +1,8 @@
 export type Actor = {
   id: string;
+  bloodGroup: string | null;
+  districtId: string | null;
+  upazilaId: string | null;
   name: string;
   email: string;
   image: string | null;

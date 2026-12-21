@@ -1,0 +1,247 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition, type FormEvent } from "react";
+import { Camera, Check, CircleCheck, Droplet, MapPin, MapPinned, Pencil } from "lucide-react";
+import { Avatar } from "@/components/avatar";
+import { DonorFields } from "@/components/donor-fields";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/fields";
+import { authClient } from "@/lib/auth-client";
+import { bloodGroups } from "@/lib/blood-groups";
+import type { Actor } from "@/lib/identity";
+import { getDistricts, getUpazilasByDistrict, isValidLocation } from "@/lib/locations";
+import { useAvatar } from "@/lib/use-avatar";
+
+function Details({ user }: { user: Actor }) {
+  const district = getDistricts().find((area) => area.id === user.districtId);
+  const upazila = getUpazilasByDistrict(district?.id ?? "").find(
+    (area) => area.id === user.upazilaId,
+  );
+  const details = [
+    { icon: Droplet, label: "Blood group", value: user.bloodGroup },
+    { icon: MapPinned, label: "District", value: district?.name },
+    { icon: MapPin, label: "Upazila", value: upazila?.name },
+  ];
+  return (
+    <dl className="grid gap-4 sm:grid-cols-3">
+      {details.map(({ icon: Icon, label, value }) => (
+        <div key={label} className="rounded-xl border bg-background p-4 sm:p-5">
+          <dt className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Icon size={18} className="text-primary" />
+            {label}
+          </dt>
+          <dd className="mt-2 text-lg font-semibold break-words">{value || "Not provided"}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function Profile({ user }: { user: Actor }) {
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const [working, setWorking] = useState("");
+  const [refreshing, startTransition] = useTransition();
+  const { photo, preview, fileInput, changePhoto, upload, invalidate } = useAvatar();
+
+  function closeEditor() {
+    changePhoto();
+    setError("");
+    setEditing(false);
+  }
+
+  function fail(status?: number, message?: string) {
+    if (status === 401 || status === 403) {
+      window.location.replace("/login?next=%2Fdashboard%2Fprofile&reason=expired");
+      return;
+    }
+    setError(message || "Could not save your profile. Please try again.");
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (working || refreshing) return;
+    const data = new FormData(event.currentTarget);
+    const name = String(data.get("name") ?? "");
+    const bloodGroup = data.get("bloodGroup");
+    const districtId = String(data.get("districtId") ?? "");
+    const upazilaId = String(data.get("upazilaId") ?? "");
+    if (!name.trim() || name.length > 100 || /\p{Cc}/u.test(name))
+      return setError("Enter a valid full name of up to 100 characters.");
+    if (!bloodGroups.some((group) => group === bloodGroup))
+      return setError("Choose a blood group.");
+    if (!isValidLocation(districtId, upazilaId))
+      return setError("Select an upazila in your district.");
+
+    setError("");
+    setWorking("Saving…");
+    try {
+      const session = await authClient.token();
+      const token = session.data?.token;
+      if (!token) return fail(session.error?.status);
+      if (photo) setWorking("Uploading photo…");
+      const result = await upload(token);
+      if (result.error) return fail(result.status, result.error);
+      setWorking("Saving…");
+      const response = await fetch("/api/users/me", {
+        method: "PATCH",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          bloodGroup,
+          districtId,
+          upazilaId,
+          image: result.url,
+        }),
+      });
+      if (response.status === 400) {
+        invalidate();
+        return fail(
+          400,
+          photo
+            ? "Check your details and retry the photo upload."
+            : "Check your profile details and try again.",
+        );
+      }
+      if (!response.ok) return fail(response.status);
+      startTransition(() => {
+        closeEditor();
+        setSaved(true);
+        router.refresh();
+      });
+    } catch {
+      setError("Could not reach RiskLife. Check your connection and try again.");
+    } finally {
+      setWorking("");
+    }
+  }
+
+  return (
+    <Card className="mx-auto max-w-4xl overflow-hidden rounded-2xl p-0 sm:p-0">
+      <div
+        aria-hidden="true"
+        className="flex h-24 justify-end overflow-hidden bg-primary/8 sm:h-32"
+      >
+        <svg viewBox="0 0 460 128" className="h-full shrink-0 text-primary/30" fill="none">
+          <circle cx="316" cy="65" r="105" fill="currentColor" opacity=".18" />
+          <circle cx="316" cy="65" r="80" fill="currentColor" opacity=".25" />
+          <path
+            d="M0 70h240l14-17 18 32 24-61 28 86 21-58 13 18h102"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+      <div className="px-5 pb-6 sm:px-9 sm:pb-9">
+        <div className="-mt-12 flex items-end justify-between gap-2">
+          <Avatar
+            user={user}
+            preview={preview}
+            className="size-24 bg-secondary text-2xl ring-4 ring-card sm:size-28"
+          />
+          {!editing && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setSaved(false);
+                setEditing(true);
+              }}
+            >
+              <Pencil />
+              Edit profile
+            </Button>
+          )}
+        </div>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-b pb-6">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            <h2 className="text-section font-bold tracking-tight">{user.name}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{user.email}</p>
+          </div>
+          <div className="flex flex-wrap gap-2 capitalize">
+            <Badge>{user.role}</Badge>
+            <Badge variant="success">
+              <CircleCheck />
+              {user.status}
+            </Badge>
+          </div>
+        </div>
+        {saved && (
+          <p
+            role="status"
+            className="mt-5 flex items-center gap-2 text-sm font-semibold text-success"
+          >
+            <Check size={18} />
+            Profile saved.
+          </p>
+        )}
+        <h3 className="mt-6 mb-4 text-lg font-semibold">
+          {editing ? "Edit profile" : "Blood group and location"}
+        </h3>
+        {!editing ? (
+          <Details user={user} />
+        ) : (
+          <form method="post" onSubmit={save} aria-busy={!!working || refreshing}>
+            <fieldset className="min-w-0 space-y-5" disabled={!!working || refreshing}>
+              <div>
+                <input
+                  hidden
+                  type="file"
+                  aria-label="Choose profile photo"
+                  ref={fileInput}
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => setError(changePhoto(event.target.files?.[0]))}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
+                    <Camera />
+                    Change photo
+                  </Button>
+                  {photo && (
+                    <Button variant="ghost" size="sm" onClick={() => setError(changePhoto())}>
+                      Cancel photo
+                    </Button>
+                  )}
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  JPEG, PNG or WebP · Up to 2 MiB · Public on ImgBB after upload
+                </p>
+              </div>
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Full name
+                <Input
+                  name="name"
+                  autoComplete="name"
+                  defaultValue={user.name}
+                  required
+                  maxLength={100}
+                  className="font-normal"
+                />
+              </label>
+              <DonorFields user={user} />
+              {error && (
+                <p role="alert" className="text-sm font-medium text-destructive">
+                  {error}
+                </p>
+              )}
+              <div className="flex flex-wrap justify-end gap-2 border-t pt-5">
+                <Button size="sm" variant="ghost" onClick={closeEditor}>
+                  Cancel
+                </Button>
+                <Button size="sm" type="submit">
+                  {working || (refreshing ? "Refreshing…" : "Save changes")}
+                </Button>
+              </div>
+            </fieldset>
+          </form>
+        )}
+      </div>
+    </Card>
+  );
+}

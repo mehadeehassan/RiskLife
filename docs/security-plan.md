@@ -17,6 +17,12 @@ Use the server session check at the layout and page boundaries and continue auth
 
 Better Auth 1.7.31 can return success after a session deletion error. Express rechecks the original cookie through getSession with refresh and cookie caching disabled before forwarding the provider's cookie-clearing response. If a live session remains, return 503 and let the user retry. The browser announces logout only after confirmation. Missing, revoked and expired sessions are denied. An invalidated session may look anonymous when the browser has already removed the cookie.
 
+### Self-service profile (P07)
+
+All three active roles use the verified subject for `PATCH /api/users/me`. Reject any extra field including email, IDs, credentials, timestamps, role or status. Validate a nonblank name of at most 100 characters without control characters, trim it, check blood group membership and validate both location IDs against the same upazila record. Apply only supplied edits and a server timestamp with a single MongoDB $set conditioned on user ID, active status and current role.
+
+Send the bearer on photo upload for profile edits. Invalid bearers fail authentication. Guest signup proofs cannot authorize edits. Authenticated images use the same decoder and limits below with a centered 512 × 512 WebP crop. The profile HMAC binds purpose, actor ID, URL and expiry. Its separate cookie path is `/api/users/me`. Clear on save. A copied proof can be reused only for that actor and image within its lifetime. Canceling before save discards the preview locally. Failed saves and replacements can leave public images on ImgBB.
+
 ## Inputs and privacy
 
 - Enforce exact CORS origin, Vary Origin, allowed methods and necessary headers including Authorization, Content-Type, If-Match and Idempotency-Key. Answer OPTIONS before JWT. A disallowed origin gets no allow-origin header. Provider POSTs require independent verification and no browser cookie.

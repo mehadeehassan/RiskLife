@@ -8,6 +8,7 @@ export function createApp(
   ping: () => Promise<void>,
   auth?: express.Router,
   uploads?: express.Router,
+  users?: express.Router,
 ) {
   const app = express();
 
@@ -15,6 +16,7 @@ export function createApp(
   app.use(cors({ origin: [clientOrigin] }));
   if (auth) app.use("/api/auth", auth);
   if (uploads) app.use("/api/uploads", uploads);
+  if (users) app.use("/api/users", users);
   app.use(express.json());
 
   app.use("/api", healthRouter(ping));

@@ -1,11 +1,14 @@
 import type { RequestHandler } from "express";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
-import { ObjectId, type Db } from "mongodb";
+import { ObjectId, type Db, type Document } from "mongodb";
 import { algorithm, lifetime, roles, type Role } from "../auth/auth.ts";
 import type { AuthSettings } from "../config/env.ts";
 
 type Actor = {
   id: string;
+  bloodGroup: string | null;
+  districtId: string | null;
+  upazilaId: string | null;
   name: string;
   email: string;
   image: string | null;
@@ -17,6 +20,33 @@ declare module "express-serve-static-core" {
   interface Request {
     actor?: Actor;
   }
+}
+
+export const actorProjection = {
+  name: 1,
+  email: 1,
+  image: 1,
+  role: 1,
+  status: 1,
+  bloodGroup: 1,
+  districtId: 1,
+  upazilaId: 1,
+};
+
+export function activeActor(user: Document, id: string): Actor | undefined {
+  const role = roles.find((value) => value === user.role);
+  if (user.status !== "active" || !role) return;
+  return {
+    id,
+    name: user.name,
+    email: user.email,
+    image: user.image ?? null,
+    bloodGroup: user.bloodGroup ?? null,
+    districtId: user.districtId ?? null,
+    upazilaId: user.upazilaId ?? null,
+    role,
+    status: "active",
+  };
 }
 
 const objectId = /^[a-f0-9]{24}$/;
@@ -75,22 +105,10 @@ export function authenticate(
     if (!session) return reject();
     const user = await db
       .collection("user")
-      .findOne(
-        { _id: userId },
-        { projection: { name: 1, email: 1, image: 1, role: 1, status: 1 } },
-      );
+      .findOne({ _id: userId }, { projection: actorProjection });
     if (!user) return reject();
-    const role = roles.find((value) => value === user.role);
-    if (user.status !== "active" || !role) return res.status(403).json({ error: "Forbidden" });
-
-    req.actor = {
-      id: userId.toHexString(),
-      name: user.name,
-      email: user.email,
-      image: user.image ?? null,
-      role,
-      status: "active",
-    };
+    req.actor = activeActor(user, userId.toHexString());
+    if (!req.actor) return res.status(403).json({ error: "Forbidden" });
     next();
   };
 }

@@ -2,7 +2,7 @@
 
 ## Baseline and boundaries
 
-Node 24 runs npm workspaces `client` and `server` with one lockfile. The Next.js development preview runs independently on 3000. Express defaults to 4000. P03 implements configuration, MongoDB connectivity and probes. P04 adds identity, token issuance and guards. P05 and P06 add registration, login, logout and the protected dashboard shell. Business modules remain planned.
+Node 24 runs npm workspaces `client` and `server` with one lockfile. The Next.js development preview runs independently on 3000. Express defaults to 4000. P03 implements configuration, MongoDB connectivity and probes. P04 adds identity, token issuance and guards. P05 and P06 add registration, login, logout and the protected dashboard shell. P07 adds member profile editing. Other business modules remain planned.
 
 `server/src/server.ts` validates settings, creates one native MongoClient and awaits a shared connection promise and initial ping before listening. The database module in `server/src/db/database.ts` exposes `getDb()` after initialization. Selection and connection timeouts are five seconds each. Pings use a three-second timeout. Startup failure closes the client and exits unsuccessfully. During service, `GET /api/health` tests Express and `GET /api/ready` pings the pool on each request. SIGINT and SIGTERM stop admission, allow five seconds for HTTP requests to drain and close the pool once. Collection and index creation and conflict tests belong with the modules that introduce them.
 
@@ -70,9 +70,11 @@ Use `authClient.signIn.email`, `getSession`, `token` and `signOut` from `client/
 
 P06 uses the existing React client for email sign-in. The browser verifies the resulting session with a fresh bearer and /auth/me before navigation. The dashboard layout and page each call requireDashboardUser. React cache shares their check for one server request. Next reads the incoming session cookie, requests a token from Express and checks /auth/me without caching. Only a verified active actor reaches the shell. Future pages must guard their own reads because layouts can persist during navigation.
 
-The proxy passes the current dashboard path and query to the server guard. Only /dashboard and its query are accepted as return destinations. Extend the allowlist with each new dashboard route. Anonymous, expired and blocked sessions go to login with appropriate feedback. Active members visiting login or registration return to the dashboard. Password reset is unavailable. One navigation list filters by verified role. The shell uses initials and a mobile dialog. No profile or business metrics are implemented.
+The proxy passes the current dashboard path and query to the server guard. Only /dashboard and /dashboard/profile with their queries are accepted as return destinations. Extend the allowlist with each new dashboard route. Anonymous, expired and blocked sessions go to login with appropriate feedback. Active members visiting login or registration return to the dashboard. Password reset is unavailable. One navigation list filters by verified role. The shell shows the hosted avatar with an initials fallback and a mobile dialog. Business metrics remain planned.
 
 The visible dashboard rechecks identity every minute and on tab visibility changes. A changed account, changed role or failed check triggers server revalidation. Logout uses Better Auth and a full-page replacement to discard client state. BroadcastChannel signals other dashboard tabs. Restoring a cached page triggers a reload.
+
+P07 extends the verified /auth/me projection for profile reads. The editor gets a fresh short-lived bearer for each save and reuses it for an optional /uploads/avatar request and PATCH /users/me through same-origin Next handlers. A successful save refreshes the server-rendered page and shell. The editor keeps temporary drafts only.
 
 ## Express organization
 

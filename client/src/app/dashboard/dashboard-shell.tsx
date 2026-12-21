@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
-import { LayoutDashboard, Menu, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Avatar } from "@/components/avatar";
+import { LayoutDashboard, Menu, UserRound, X } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Logout } from "@/components/logout";
 import { Button } from "@/components/ui/button";
@@ -11,18 +13,24 @@ import type { Actor } from "@/lib/identity";
 import { getCurrentUser } from "@/lib/api";
 
 const navigation = [
-  { title: "Dashboard", href: "/dashboard", roles: ["donor", "volunteer", "admin"] },
+  {
+    icon: LayoutDashboard,
+    title: "Dashboard",
+    href: "/dashboard",
+    roles: ["donor", "volunteer", "admin"],
+  },
+  {
+    title: "Profile",
+    href: "/dashboard/profile",
+    icon: UserRound,
+    roles: ["donor", "volunteer", "admin"],
+  },
 ];
 
 export function DashboardShell({ user, children }: { user: Actor; children: ReactNode }) {
   const drawer = useRef<HTMLDialogElement>(null);
-  const initials = user.name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word[0])
-    .join("")
-    .toUpperCase();
+  const path = usePathname();
+  const router = useRouter();
 
   useEffect(() => {
     const channel = "BroadcastChannel" in window ? new BroadcastChannel("risklife-session") : null;
@@ -42,6 +50,8 @@ export function DashboardShell({ user, children }: { user: Actor; children: Reac
         identity.user.role !== user.role
       )
         window.location.reload();
+      else if (identity.user.name !== user.name || identity.user.image !== user.image)
+        router.refresh();
     }
     function restore(event: PageTransitionEvent) {
       if (event.persisted) window.location.reload();
@@ -56,7 +66,7 @@ export function DashboardShell({ user, children }: { user: Actor; children: Reac
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", restore);
     };
-  }, [user.id, user.role]);
+  }, [user.id, user.role, user.name, user.image, router]);
 
   const sidebar = (
     <div className="flex min-h-dvh flex-col gap-8 bg-card p-5">
@@ -79,23 +89,18 @@ export function DashboardShell({ user, children }: { user: Actor; children: Reac
             <Link
               key={item.href}
               href={item.href}
-              aria-current="page"
+              aria-current={item.href === path ? "page" : undefined}
               onClick={() => drawer.current?.close()}
-              className="flex items-center gap-3 rounded-lg bg-primary/7 px-4 py-3 text-sm font-semibold text-primary"
+              className="flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-semibold hover:bg-muted aria-[current=page]:bg-primary/7 aria-[current=page]:text-primary"
             >
-              <LayoutDashboard size={18} />
+              <item.icon size={18} />
               {item.title}
             </Link>
           ))}
       </nav>
       <div className="mt-auto space-y-5 border-t pt-5">
         <div className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="grid size-11 shrink-0 place-items-center rounded-full bg-primary/10 font-bold text-primary"
-          >
-            {initials}
-          </span>
+          <Avatar user={user} />
           <div className="min-w-0 break-words">
             <p className="font-semibold">{user.name}</p>
             <p className="text-sm text-muted-foreground">{user.email}</p>
@@ -130,7 +135,9 @@ export function DashboardShell({ user, children }: { user: Actor; children: Reac
           >
             <Menu />
           </Button>
-          <h1 className="font-semibold sm:text-lg">Dashboard</h1>
+          <h1 className="font-semibold sm:text-lg">
+            {navigation.find((item) => item.href === path)?.title ?? "Dashboard"}
+          </h1>
           <Badge className="ml-auto capitalize">{user.role}</Badge>
         </header>
         <main className="mx-auto max-w-6xl p-4 sm:p-8 xl:p-12">{children}</main>

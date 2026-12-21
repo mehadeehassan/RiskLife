@@ -1,15 +1,9 @@
-import { readFileSync } from "node:fs";
+import { validName, validGroup, validArea } from "../modules/users/validation.ts";
 import type { RequestHandler } from "express";
 import { proofCookie, proofPath, verifiedAvatar } from "../modules/uploads/avatar.ts";
 import type { AuthSettings } from "../config/env.ts";
 import type { createAuth } from "./auth.ts";
 
-// Both src/auth and dist/auth resolve the same data snapshot in the monorepo.
-const data = new URL("../../../client/src/data/", import.meta.url);
-const groups: string[] = JSON.parse(readFileSync(new URL("blood-groups.json", data), "utf8"));
-const areas: { id: string; districtId: string }[] = JSON.parse(
-  readFileSync(new URL("upazilas.json", data), "utf8"),
-);
 const fields = ["name", "email", "password", "bloodGroup", "districtId", "upazilaId", "image"];
 
 export function registration(
@@ -25,8 +19,7 @@ export function registration(
     }
     const input: Record<string, unknown> = req.body;
     const { name, email, password, bloodGroup, districtId, upazilaId, image } = input;
-    if (typeof name !== "string" || !name.trim() || name.length > 100 || /\p{Cc}/u.test(name))
-      return invalid("Enter your full name.");
+    if (!validName(name)) return invalid("Enter your full name.");
     if (
       typeof email !== "string" ||
       email.length > 254 ||
@@ -40,12 +33,11 @@ export function registration(
       !password.trim()
     )
       return invalid("Use a password of 8 to 128 characters.");
-    if (typeof bloodGroup !== "string" || !groups.includes(bloodGroup))
-      return invalid("Select a valid blood group.");
+    if (!validGroup(bloodGroup)) return invalid("Select a valid blood group.");
     if (
       typeof districtId !== "string" ||
       typeof upazilaId !== "string" ||
-      !areas.some((area) => area.districtId === districtId && area.id === upazilaId)
+      !validArea(districtId, upazilaId)
     )
       return invalid("Select an upazila in your district.");
     if (

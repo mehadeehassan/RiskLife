@@ -23,7 +23,7 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 
 ## Project progress
 
-**Latest completed prompt** P06 · Login, logout and protected dashboard, verified and awaiting manual Git review. **Overall** 6 of 20 prompts completed. P07–P20 remain pending. Setup P00 is outside the count.
+**Latest completed prompt** P06 · Login, logout and protected dashboard. **Current phase** P07 profile management implemented with live ImgBB verification pending. **Overall** 6 of 20 fully verified, P07 partially verified, P08–P20 pending. Setup P00 is outside the count.
 
 **Partially verified** The assignment transcription has been reviewed. Issuer equivalence and acceptance of monorepo submission links remain unconfirmed. These are submission risks, not evidence of implemented product functionality.
 
@@ -104,7 +104,17 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 - **Git** Previous manual milestone `fdb8491df00095f84c18d37ddd32ff7c020abef6` — `implement donor registration and avatar upload`. Suggested P06 subject `implement login logout and protected dashboard access`. Developer requested no staging, commits or pushes. P06 remains unstaged for manual review.
 - **Remaining work** Password reset stays disabled. Only /dashboard exists in the return allowlist. Extend it and protect each new page as routes land. Previously rendered content can remain until the next visibility or one-minute check. No profile management, statistics or role-specific workflows in P06.
 
-## Environment inventory through P06
+### P07 — Profile management (implemented, partially verified, uncommitted)
+
+- **Completed tasks** Added the protected page, loading state and editor under `client/src/app/dashboard/profile/`. Updated dashboard-shell.tsx, lib/dashboard-path.ts and lib/identity.ts for Profile navigation, safe return, hosted avatars, initials and refreshed identity. Shared components/avatar.tsx across dashboard views and extracted components/donor-fields.tsx and lib/use-avatar.ts from the registration form for preview, cancellation, retry and linked district selection. Added app/api/users/me/route.ts and PATCH forwarding in lib/forward.ts. Updated README and the API, architecture and security documents.
+- **API and database** Under server/src, app.ts and server.ts mount modules/users/profile.ts. auth/routes.ts and middleware/auth.ts share the live guard and extend GET /api/auth/me with blood group and location. PATCH /api/users/me updates only the verified active user with MongoDB $set and updatedAt. modules/users/validation.ts shares name, group and paired location validation with auth/registration.ts. Reject all extra fields including email, IDs, credentials, role and status. No schema, index or collection changes.
+- **Photos and environment** modules/uploads/avatar.ts retains guest signup and adds bearer-authenticated POST /api/uploads/avatar with a 512 × 512 WebP crop and ten-minute proof scoped to the user, URL and profile path. No new variables or dependencies. Existing IMGBB_API_KEY and BETTER_AUTH_SECRET stay server-only.
+- **Verification** Passed `npm run lint`, `npm run typecheck`, `npm run build` for both apps and `git diff --check`. Passed `node --test client/tests/*.test.mjs server/tests/*.test.mjs` (27 including updated auth.test.mjs and new profile.test.mjs with simulated database and provider) and `node --test client/tests/*.browser.mjs` (2 intercepted form tests). Fixed test imports, guest image size expectation and browser logout navigation timing before reruns.
+- **Integration** Passed `node --env-file=server/.env --test server/tests/session.live.mjs` and `node --env-file=server/.env --test client/tests/profile.live.mjs` with local Next, Express and real Atlas. Verified registration, login, role-by-role saves and reloads, restricted input rejection, preview and cancellation, failed save retry, sidebar refresh, mobile logout and revoked access. Chromium checked 320, 767, 768, 1024 and 1440 px without horizontal overflow. Temporary records removed. Profile test uses the actual upload router with simulated ImgBB, a stubbed hosted image and one forced 503. Health and readiness responded successfully.
+- **Git** Previous manual milestone `16354ca3ef3cbaf87fd71e752c0e522af706ed96` — `Implement user authentication and dashboard features`. Suggested P07 subject `support controlled member profile updates`. All changes left unstaged for manual review. No commit or push.
+- **Remaining work** A real profile photo upload returned 502. Direct connections to api.imgbb.com repeatedly timed out. Retest live provider delivery when connectivity returns. Old or abandoned public images are not deleted. No P08 work started.
+
+## Environment inventory through P07
 
 P00 introduced the names below. P01–P06 added none. P04 activates the authentication settings below. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
 

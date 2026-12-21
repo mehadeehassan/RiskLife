@@ -142,6 +142,9 @@ test("valid keys during rotation, live user status, deletion and revocation", as
     email: donor.email,
     name: donor.name,
     image: null,
+    bloodGroup: null,
+    districtId: null,
+    upazilaId: null,
     role: "donor",
     status: "active",
   });

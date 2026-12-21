@@ -7,7 +7,12 @@ import type { AuthSettings } from "../config/env.ts";
 import { authenticate } from "../middleware/auth.ts";
 import { createAuth } from "./auth.ts";
 
-export async function authRouter(db: Db, settings: AuthSettings, clientOrigin: string) {
+export async function authRouter(
+  db: Db,
+  settings: AuthSettings,
+  clientOrigin: string,
+  guard = authenticate(db, settings),
+) {
   const router = Router({ caseSensitive: true, strict: true });
   const auth = createAuth(db, settings, clientOrigin);
   await auth.$context;
@@ -17,7 +22,7 @@ export async function authRouter(db: Db, settings: AuthSettings, clientOrigin: s
     res.set("Cache-Control", "no-store");
     next();
   });
-  router.get("/me", authenticate(db, settings), (req, res) => res.json(req.actor));
+  router.get("/me", guard, (req, res) => res.json(req.actor));
   // Keep raw provider signup inaccessible. Validate before calling its server API.
   router.post(
     "/sign-up/email",

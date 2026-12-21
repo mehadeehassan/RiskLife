@@ -7,7 +7,8 @@ export async function forward(request: Request) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  if (request.method === "POST" && !headers.has("origin")) {
+  const write = request.method === "POST" || request.method === "PATCH";
+  if (write && !headers.has("origin")) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -15,7 +16,7 @@ export async function forward(request: Request) {
     const upstream = await fetch(base + url.pathname.slice(4) + url.search, {
       method: request.method,
       headers,
-      body: request.method === "POST" ? request.body : undefined,
+      body: write ? request.body : undefined,
       duplex: "half",
       cache: "no-store",
       redirect: "error",

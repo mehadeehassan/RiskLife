@@ -7,24 +7,22 @@ import { ArrowRight, Camera, CheckCircle2, LoaderCircle, UserRound } from "lucid
 import { PasswordField } from "@/components/password-field";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input, NativeSelect } from "@/components/ui/fields";
+import { DonorFields } from "@/components/donor-fields";
+import { useAvatar } from "@/lib/use-avatar";
+import { Input } from "@/components/ui/fields";
 import { authClient } from "@/lib/auth-client";
 import { bloodGroups } from "@/lib/blood-groups";
-import { getDistricts, getUpazilasByDistrict, isValidLocation } from "@/lib/locations";
+import { isValidLocation } from "@/lib/locations";
 
 const label =
   "grid min-w-0 gap-1.5 text-sm font-semibold [&_input]:font-normal [&_select]:font-normal";
 
 export function RegistrationForm() {
   const router = useRouter();
-  const [district, setDistrict] = useState("");
-  const [photo, setPhoto] = useState<File>();
+  const { photo, preview, fileInput, upload, changePhoto, invalidate } = useAvatar();
   const [error, setError] = useState("");
   const [state, setState] = useState<"idle" | "uploading" | "creating" | "success">("idle");
   const busy = useRef(false);
-  const uploaded = useRef<{ url: string; until: number } | null>(null);
-  const [preview, setPreview] = useState("");
-  const fileInput = useRef<HTMLInputElement>(null);
   const message = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
@@ -32,30 +30,6 @@ export function RegistrationForm() {
     const timer = setTimeout(() => router.replace("/"), 2200);
     return () => clearTimeout(timer);
   }, [state, router]);
-  useEffect(
-    () => () => {
-      if (preview) URL.revokeObjectURL(preview);
-    },
-    [preview],
-  );
-
-  function changePhoto(file?: File) {
-    setError("");
-    if (
-      file &&
-      (!["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
-        !file.size ||
-        file.size > 2 * 1024 * 1024)
-    ) {
-      setError("Choose a JPEG, PNG or WebP photo up to 2 MB.");
-      file = undefined;
-    }
-    if (fileInput.current) fileInput.current.value = "";
-    uploaded.current = null;
-    setPreview(file ? URL.createObjectURL(file) : "");
-    setPhoto(file);
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current || state !== "idle") return;
@@ -87,21 +61,9 @@ export function RegistrationForm() {
     setError("");
     busy.current = true;
     try {
-      if (photo && (!uploaded.current || uploaded.current.until < Date.now())) {
-        setState("uploading");
-        const file = new FormData();
-        file.set("image", photo);
-        const response = await fetch("/api/uploads/avatar", { method: "POST", body: file });
-        if (!response.ok)
-          return fail(
-            response.status === 429
-              ? "Too many uploads. Wait a minute before retrying."
-              : "Photo upload failed. Check the image or remove it to continue.",
-          );
-        const { url } = await response.json();
-        if (typeof url !== "string") return fail("Could not upload your photo.");
-        uploaded.current = { url, until: Date.now() + 9 * 60 * 1000 };
-      }
+      if (photo) setState("uploading");
+      const result = await upload();
+      if (result.error) return fail(result.error);
       setState("creating");
       const { error } = await authClient.signUp.email({
         name,
@@ -110,14 +72,14 @@ export function RegistrationForm() {
         bloodGroup,
         districtId,
         upazilaId,
-        image: uploaded.current?.url,
+        image: result.url,
       });
       if (error) {
         if (error.status === 422)
           return fail("An account already uses this email. Try logging in.");
         if (error.status === 429) return fail("Too many attempts. Please wait a minute.");
         if (error.status === 400) {
-          uploaded.current = null;
+          invalidate();
           return fail("Check your details and try again.");
         }
         return fail("We couldn't create your account. Please try again.");
@@ -170,7 +132,7 @@ export function RegistrationForm() {
                 aria-label="Profile photo"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                onChange={(e) => changePhoto(e.target.files?.[0])}
+                onChange={(e) => setError(changePhoto(e.target.files?.[0]))}
               />
               <div className="flex flex-wrap items-center gap-x-3">
                 <Button
@@ -187,7 +149,7 @@ export function RegistrationForm() {
                     variant="ghost"
                     size="sm"
                     className="min-h-9 px-0 text-primary"
-                    onClick={() => changePhoto()}
+                    onClick={() => setError(changePhoto())}
                   >
                     Remove
                   </Button>
@@ -223,60 +185,8 @@ export function RegistrationForm() {
               />
             </label>
           </div>
-          <fieldset>
-            <legend className="mb-2 text-sm font-semibold">Blood group</legend>
-            <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
-              {bloodGroups.map((group) => (
-                <label
-                  key={group}
-                  className="relative flex min-h-11 cursor-pointer items-center justify-center rounded-md border border-input text-sm font-semibold has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary"
-                >
-                  <input
-                    className="absolute inset-0 size-full cursor-pointer opacity-0"
-                    type="radio"
-                    name="bloodGroup"
-                    value={group}
-                    required
-                  />
-                  {group}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <DonorFields />
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className={label}>
-              District
-              <NativeSelect
-                name="districtId"
-                required
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-              >
-                <option value="">Select district</option>
-                {getDistricts().map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
-            <label className={label}>
-              Upazila
-              <NativeSelect
-                key={district}
-                name="upazilaId"
-                required
-                disabled={!district}
-                defaultValue=""
-              >
-                <option value="">Select upazila</option>
-                {getUpazilasByDistrict(district).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
             <PasswordField />
             <PasswordField confirm />
           </div>

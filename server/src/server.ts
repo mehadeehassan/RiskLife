@@ -1,3 +1,5 @@
+import { authenticate } from "./middleware/auth.ts";
+import { usersRouter } from "./modules/users/profile.ts";
 import { avatarRouter } from "./modules/uploads/avatar.ts";
 import { createServer } from "node:http";
 import { createApp } from "./app.ts";
@@ -44,14 +46,16 @@ async function start() {
     const db = await database.connect();
     if (stopping) return;
     await ensureAuthIndexes(db);
-    const auth = await authRouter(db, settings, env.clientOrigin);
+    const guard = authenticate(db, settings);
+    const auth = await authRouter(db, settings, env.clientOrigin, guard);
     server.on(
       "request",
       createApp(
         env.clientOrigin,
         () => database.ping(),
         auth,
-        avatarRouter(env.clientOrigin, settings.secret, env.imgbbKey),
+        avatarRouter(env.clientOrigin, settings.secret, env.imgbbKey, fetch, guard),
+        usersRouter(db, guard, settings.secret),
       ),
     );
   } catch {
