@@ -129,11 +129,11 @@ P09 implementation status: request create/list/detail/my/history/edit/soft-cance
 ## P13 — Admin and account controls
 
 - **Requirements** R28 R29 R30 R31
-- **Objective and scope** Document first admin operation and implement filtered accounts, promotions and blocking.
+- **Objective and scope** Document first admin operation and implement filtered accounts, role changes among all three roles and blocking.
 - **Dependencies** P07
 - **Expected files or modules** dashboard/all-users, S/modules/users, operator runbook
 - **Acceptance** Only another admin can make permitted changes. Sessions become unusable upon block.
-- **Verification** Test bootstrap in isolated DB, action matrix, self-target, concurrent last-admin block and unblock.
+- **Verification** Test bootstrap in isolated DB, all six role transitions, invalid/current-role and self-target rejection, concurrent last-admin demotion/blocking and unblock.
 - **Git milestone** `control account roles and status from the admin dashboard`
 
 ## P14 — Staff request management

@@ -268,6 +268,7 @@ test("user list is admin-only, paged, filtered and excludes authentication field
   assert.equal(activeResponse.headers.get("cache-control"), "no-store");
   const activeBody = await activeResponse.json();
   assert.equal(activeBody.total, 2);
+  assert.equal(activeBody.activeAdminCount, 1);
   assert.equal(activeBody.items.length, 1);
   assert.equal(activeBody.items[0].status, "active");
   for (const key of ["password", "phoneNumber", "token", "session", "emailVerified"])
@@ -280,24 +281,76 @@ test("user list is admin-only, paged, filtered and excludes authentication field
   assert.equal((await send("/api/users", { user: admin, query: "?password=1" })).status, 400);
 });
 
-test("role promotions allow only upward transitions and reject self or injected fields", async (t) => {
+test("role changes allow all six distinct transitions and reject invalid targets or bodies", async (t) => {
   const admin = makeUser("admin");
-  const donor = makeUser("donor");
-  const volunteer = makeUser("volunteer");
-  const targetAdmin = makeUser("admin");
-  const { send, state } = await setup(t, [admin, donor, volunteer, targetAdmin]);
+  const targets = [
+    { user: makeUser("donor"), role: "volunteer" },
+    { user: makeUser("donor"), role: "admin" },
+    { user: makeUser("volunteer"), role: "donor" },
+    { user: makeUser("volunteer"), role: "admin" },
+    { user: makeUser("admin"), role: "donor" },
+    { user: makeUser("admin"), role: "volunteer" },
+  ];
+  const blockedDonor = makeUser("donor", "blocked");
+  const { send, state } = await setup(t, [admin, ...targets.map(({ user }) => user), blockedDonor]);
 
-  assert.equal((await send(`/api/users/${donor._id}/role`, { user: donor, method: "PATCH", body: { role: "admin" } })).status, 403);
   assert.equal((await send(`/api/users/${admin._id}/role`, { user: admin, method: "PATCH", body: { role: "volunteer" } })).status, 403);
-  assert.equal((await send(`/api/users/${donor._id}/role`, { user: admin, method: "PATCH", body: { role: "admin", userId: donor._id.toHexString() } })).status, 400);
-  assert.equal((await send(`/api/users/${donor._id}/role`, { user: admin, method: "PATCH", body: { role: "unknown" } })).status, 400);
+  assert.equal((await send(`/api/users/${targets[1].user._id}/role`, {
+    user: targets[0].user,
+    method: "PATCH",
+    body: { role: "admin" },
+  })).status, 403);
+  assert.equal((await send(`/api/users/${targets[0].user._id}/role`, {
+    user: targets[2].user,
+    method: "PATCH",
+    body: { role: "admin" },
+  })).status, 403);
+  assert.equal((await send(`/api/users/${targets[0].user._id}/role`, {
+    user: blockedDonor,
+    method: "PATCH",
+    body: { role: "admin" },
+  })).status, 403);
+  assert.equal((await send(`/api/users/${targets[0].user._id}/role`, {
+    user: admin,
+    method: "PATCH",
+    body: { role: "volunteer", userId: targets[0].user._id.toHexString() },
+  })).status, 400);
+  assert.equal((await send(`/api/users/${targets[0].user._id}/role`, {
+    user: admin,
+    method: "PATCH",
+    body: { role: "unknown" },
+  })).status, 400);
+  assert.equal((await send(`/api/users/${blockedDonor._id}/role`, {
+    user: admin,
+    method: "PATCH",
+    body: { role: "volunteer" },
+  })).status, 409);
 
-  const promoted = await send(`/api/users/${donor._id}/role`, { user: admin, method: "PATCH", body: { role: "volunteer" } });
-  assert.equal(promoted.status, 200);
-  assert.equal((await promoted.json()).role, "volunteer");
-  assert.equal((await send(`/api/users/${volunteer._id}/role`, { user: admin, method: "PATCH", body: { role: "donor" } })).status, 409);
-  assert.equal((await send(`/api/users/${targetAdmin._id}/role`, { user: admin, method: "PATCH", body: { role: "volunteer" } })).status, 409);
-  assert.equal(state.users.get(targetAdmin._id.toHexString()).role, "admin");
+  for (const { user, role } of targets) {
+    const changed = await send(`/api/users/${user._id}/role`, {
+      user: admin,
+      method: "PATCH",
+      body: { role },
+    });
+    assert.equal(changed.status, 200, `${user.role} to ${role}`);
+    const changedBody = await changed.json();
+    assert.equal(changedBody.role, role);
+    assert.equal(state.users.get(user._id.toHexString()).role, role);
+    assert.equal(
+      changedBody.activeAdminCount,
+      [...state.users.values()].filter((item) => item.role === "admin" && item.status === "active").length,
+    );
+  }
+
+  for (const { user } of targets) {
+    assert.equal((await send(`/api/users/${user._id}/role`, {
+      user: admin,
+      method: "PATCH",
+      body: { role: state.users.get(user._id.toHexString()).role },
+    })).status, 409);
+  }
+  const list = await (await send("/api/users", { user: admin })).json();
+  assert.equal(list.activeAdminCount, 3);
 });
 
 test("blocking revokes the existing session immediately and unblocking does not restore it", async (t) => {
@@ -313,11 +366,13 @@ test("blocking revokes the existing session immediately and unblocking does not 
 
   const blocked = await send(`/api/users/${donor._id}/status`, { user: admin, method: "PATCH", body: { status: "blocked" } });
   assert.equal(blocked.status, 200);
+  assert.equal((await blocked.json()).activeAdminCount, 1);
   assert.equal((await send("/private", { user: donor })).status, 401);
   assert.equal([...state.sessions.values()].some((session) => session.userId.equals(donor._id)), false);
 
   const unblocked = await send(`/api/users/${donor._id}/status`, { user: admin, method: "PATCH", body: { status: "active" } });
   assert.equal(unblocked.status, 200);
+  assert.equal((await unblocked.json()).activeAdminCount, 1);
   assert.equal((await send("/private", { user: donor })).status, 401);
 
   const refreshedSession = { _id: new ObjectId(), userId: donor._id, expiresAt: new Date(Date.now() + 60_000) };
@@ -342,6 +397,20 @@ test("concurrent cross-blocks cannot remove both active administrators", async (
   assert.ok(statuses[1] === 401 || statuses[1] === 403);
   assert.equal([...state.users.values()].filter((user) => user.role === "admin" && user.status === "active").length, 1);
   assert.equal([...state.users.values()].filter((user) => user.role === "admin" && user.status === "blocked").length, 1);
+});
+
+test("concurrent role demotions cannot remove the last active administrator", async (t) => {
+  const first = makeUser("admin");
+  const second = makeUser("admin");
+  const { send, state } = await setup(t, [first, second]);
+  const [firstDemotesSecond, secondDemotesFirst] = await Promise.all([
+    send(`/api/users/${second._id}/role`, { user: first, method: "PATCH", body: { role: "donor" } }),
+    send(`/api/users/${first._id}/role`, { user: second, method: "PATCH", body: { role: "volunteer" } }),
+  ]);
+  const statuses = [firstDemotesSecond.status, secondDemotesFirst.status].sort();
+  assert.equal(statuses[0], 200);
+  assert.ok(statuses[1] === 403 || statuses[1] === 409);
+  assert.equal([...state.users.values()].filter((user) => user.role === "admin" && user.status === "active").length, 1);
 });
 
 test("first-admin bootstrap is one-time, exact-target, and serialized", async () => {

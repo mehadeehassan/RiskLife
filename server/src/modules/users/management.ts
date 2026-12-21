@@ -147,11 +147,8 @@ function isRole(value: unknown): value is Role {
   return typeof value === "string" && roles.some((role) => role === value);
 }
 
-function rolePromotionAllowed(current: Role, next: Role) {
-  return (
-    (current === "donor" && (next === "volunteer" || next === "admin")) ||
-    (current === "volunteer" && next === "admin")
-  );
+function roleChangeAllowed(current: Role, next: Role) {
+  return current !== next;
 }
 
 export async function bootstrapFirstAdmin(db: Db, userId: string, email: string) {
@@ -230,7 +227,7 @@ export function userManagementRouter(db: Db, guard: RequestHandler) {
       return res.status(400).json({ error: "Invalid user query." });
 
     const filter = status === undefined ? {} : { status };
-    const [rows, total] = await Promise.all([
+    const [rows, total, activeAdminCount] = await Promise.all([
       db
         .collection("user")
         .find(filter, { projection: userProjection })
@@ -239,8 +236,9 @@ export function userManagementRouter(db: Db, guard: RequestHandler) {
         .limit(pageSize)
         .toArray(),
       db.collection("user").countDocuments(filter),
+      db.collection("user").countDocuments({ role: "admin", status: "active" }),
     ]);
-    return res.json({ items: rows.map(safeUser), page, pageSize, total });
+    return res.json({ items: rows.map(safeUser), page, pageSize, total, activeAdminCount });
   });
 
   router.patch(
@@ -275,8 +273,17 @@ export function userManagementRouter(db: Db, guard: RequestHandler) {
           );
           if (!target) throw new AdminOperationError(404, "User not found.");
           if (target.status !== "active" || !roles.includes(target.role) ||
-            !rolePromotionAllowed(target.role, role))
+            !roleChangeAllowed(target.role, role))
             throw new AdminOperationError(409, "This role transition is not allowed.");
+
+          if (target.role === "admin" && role !== "admin") {
+            const activeAdmins = await users.countDocuments(
+              { role: "admin", status: "active" },
+              { session },
+            );
+            if (activeAdmins <= 1)
+              throw new AdminOperationError(409, "The last active administrator cannot be demoted.");
+          }
 
           const changed = await users.updateOne(
             { _id: id, role: target.role, status: "active" },
@@ -287,7 +294,11 @@ export function userManagementRouter(db: Db, guard: RequestHandler) {
             throw new AdminOperationError(409, "The account changed; refresh and try again.");
           const updated = await users.findOne({ _id: id }, { session, projection: userProjection });
           if (!updated) throw new Error("Updated user could not be read.");
-          return safeUser(updated);
+          const activeAdminCount = await users.countDocuments(
+            { role: "admin", status: "active" },
+            { session },
+          );
+          return { ...safeUser(updated), activeAdminCount };
         });
         return res.json(result);
       } catch (error) {
@@ -353,7 +364,11 @@ export function userManagementRouter(db: Db, guard: RequestHandler) {
 
           const updated = await users.findOne({ _id: id }, { session, projection: userProjection });
           if (!updated) throw new Error("Updated user could not be read.");
-          return safeUser(updated);
+          const activeAdminCount = await users.countDocuments(
+            { role: "admin", status: "active" },
+            { session },
+          );
+          return { ...safeUser(updated), activeAdminCount };
         });
         return res.json(result);
       } catch (error) {

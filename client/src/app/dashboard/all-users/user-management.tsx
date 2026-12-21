@@ -1,15 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, ChevronLeft, ChevronRight, ShieldCheck, ShieldOff } from "lucide-react";
+import {
+  AlertCircle,
+  Ban,
+  ChevronLeft,
+  ChevronRight,
+  HeartHandshake,
+  ShieldCheck,
+  UserRoundCheck,
+  UsersRound,
+} from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/fields";
 import {
   accountActionConfirmation,
   accountListView,
+  roleBadgePresentation,
+  statusBadgePresentation,
   userRowActions,
   type AccountAction,
   type ManagedUser,
@@ -17,9 +27,29 @@ import {
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 
-type UserPage = { items: ManagedUser[]; page: number; pageSize: number; total: number };
+type UserPage = {
+  items: ManagedUser[];
+  page: number;
+  pageSize: number;
+  total: number;
+  activeAdminCount: number;
+};
+
+type UserMutation = ManagedUser & { activeAdminCount: number };
 
 const pageSize = 10;
+const statusFilters = [
+  { value: "active", label: "Active" },
+  { value: "blocked", label: "Blocked" },
+  { value: "all", label: "All accounts" },
+] as const;
+const rowActionIcons = {
+  HeartHandshake,
+  UsersRound,
+  ShieldCheck,
+  Ban,
+  UserRoundCheck,
+} as const;
 
 async function request(path: string, init?: RequestInit) {
   const session = await authClient.token();
@@ -45,23 +75,21 @@ async function request(path: string, init?: RequestInit) {
 }
 
 function AccountStatusBadge({ user }: { user: ManagedUser }) {
+  const badge = statusBadgePresentation(user.status);
+  return <Badge className={badge.className}>{badge.label}</Badge>;
+}
+
+function RoleBadge({ user }: { user: ManagedUser }) {
+  const badge = roleBadgePresentation(user.role);
   return (
-    <Badge
-      className={
-        user.status === "active"
-          ? "border border-emerald-200 bg-emerald-50 text-emerald-800"
-          : "border border-rose-200 bg-rose-100 text-wine"
-      }
-    >
-      {user.status === "active" ? "Active" : "Blocked"}
-    </Badge>
+    <Badge className={badge.className}>{badge.label}</Badge>
   );
 }
 
 function RoleStatus({ user }: { user: ManagedUser }) {
   return (
     <div className="flex flex-wrap gap-2">
-      <Badge className="capitalize">{user.role}</Badge>
+      <RoleBadge user={user} />
       <AccountStatusBadge user={user} />
     </div>
   );
@@ -106,7 +134,9 @@ export function UserManagement({ adminId }: { adminId: string }) {
           body.items.some((user) => !user.id || !user.name || !user.email) ||
           body.page !== page ||
           body.pageSize !== pageSize ||
-          !Number.isSafeInteger(body.total)
+          !Number.isSafeInteger(body.total) ||
+          !Number.isSafeInteger(body.activeAdminCount) ||
+          body.activeAdminCount < 0
         )
           throw new Error("The server returned an invalid user list.");
         if (!controller.signal.aborted) setResult(body);
@@ -134,7 +164,7 @@ export function UserManagement({ adminId }: { adminId: string }) {
     setNotice("");
   }
 
-  function promote(user: ManagedUser, role: "volunteer" | "admin") {
+  function changeRole(user: ManagedUser, role: ManagedUser["role"]) {
     setActionError("");
     setPendingAction({ kind: "role", user, role });
   }
@@ -153,21 +183,25 @@ export function UserManagement({ adminId }: { adminId: string }) {
       const value = pendingAction.kind === "role"
         ? { role: pendingAction.role }
         : { status: pendingAction.status };
-      const updated = (await request(path, {
+      const mutation = (await request(path, {
         method: "PATCH",
         body: JSON.stringify(value),
-      })) as ManagedUser;
+      })) as UserMutation;
+      if (!Number.isSafeInteger(mutation.activeAdminCount) || mutation.activeAdminCount < 0)
+        throw new Error("The server returned an invalid account update.");
+      const { activeAdminCount, ...updated } = mutation;
       setResult((current) =>
         current
           ? {
               ...current,
+              activeAdminCount,
               items: current.items.map((user) => (user.id === updated.id ? updated : user)),
             }
           : current,
       );
       setNotice(
         pendingAction.kind === "role"
-          ? `${updated.name} is now a ${updated.role}.`
+          ? `${updated.name} is now ${updated.role === "admin" ? "an admin" : `a ${updated.role}`}.`
           : `${updated.name}'s account is ${updated.status}.`,
       );
       setPendingAction(undefined);
@@ -194,40 +228,35 @@ export function UserManagement({ adminId }: { adminId: string }) {
     }
   }
 
-  function renderActions(user: ManagedUser) {
+  function renderActions(user: ManagedUser, activeAdminCount: number) {
     const self = user.id === adminId;
-    const actions = userRowActions(user, self);
+    const actions = userRowActions(user, self, activeAdminCount);
     return (
       <div
         role="group"
         aria-label={`Actions for ${user.name}`}
         className="flex flex-wrap gap-2"
       >
-        {actions.map((action) => (
-          <Button
-            key={`${action.kind}-${action.kind === "role" ? action.role : action.status}`}
-            variant={
-              action.kind === "status" && action.status === "blocked"
-                ? "destructive"
-                : "outline"
-            }
-            size="sm"
-            className="min-h-10"
-            aria-label={`${action.label} ${user.name}`}
-            onClick={() => {
-              if (action.kind === "role") promote(user, action.role);
-              else toggleStatus(user, action.status);
-            }}
-          >
-            {action.kind === "status" &&
-              (action.status === "blocked" ? (
-                <ShieldOff aria-hidden="true" />
-              ) : (
-                <ShieldCheck aria-hidden="true" />
-              ))}
-            {action.label}
-          </Button>
-        ))}
+        {actions.map((action) => {
+          const Icon = rowActionIcons[action.icon];
+          return (
+            <Button
+              key={`${action.kind}-${action.kind === "role" ? action.role : action.status}`}
+              variant="outline"
+              size="sm"
+              className={`min-h-11 rounded-xl border shadow-sm transition-colors duration-150 hover:shadow focus-visible:ring-2 focus-visible:ring-offset-2 motion-reduce:transition-none ${action.className}`}
+              aria-label={`${action.label} ${user.name}`}
+              title={`${action.label} ${user.name}`}
+              onClick={() => {
+                if (action.kind === "role") changeRole(user, action.role);
+                else toggleStatus(user, action.status);
+              }}
+            >
+              <Icon aria-hidden="true" />
+              {action.label}
+            </Button>
+          );
+        })}
         {self && <span className="self-center text-sm text-muted-foreground">You (current admin)</span>}
       </div>
     );
@@ -242,29 +271,33 @@ export function UserManagement({ adminId }: { adminId: string }) {
         <p className="eyebrow">Community accounts</p>
         <h2 className="display mt-2 text-3xl text-wine sm:text-4xl">All users</h2>
         <p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">
-          Review account roles and access. Role changes only promote eligible accounts.
+          Review account roles and access. The last active administrator cannot be blocked or demoted.
         </p>
       </Card>
 
       <Card className="space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="w-full max-w-xs">
-            <label className="mb-2 block text-sm font-semibold" htmlFor="account-status-filter">
+          <div>
+            <p id="account-status-filter-label" className="mb-2 text-sm font-semibold">
               Filter by account status
-            </label>
-            <NativeSelect
-              id="account-status-filter"
-              value={filter}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === "active" || value === "blocked" || value === "all")
-                  chooseFilter(value);
-              }}
+            </p>
+            <div
+              role="group"
+              aria-labelledby="account-status-filter-label"
+              className="flex flex-wrap gap-2"
             >
-              <option value="active">Active accounts</option>
-              <option value="blocked">Blocked accounts</option>
-              <option value="all">All accounts</option>
-            </NativeSelect>
+              {statusFilters.map((option) => (
+                <Button
+                  key={option.value}
+                  variant={filter === option.value ? "primary" : "outline"}
+                  size="sm"
+                  aria-pressed={filter === option.value}
+                  onClick={() => chooseFilter(option.value)}
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
           </div>
           <p aria-live="polite" className="text-sm text-muted-foreground">
             {loading ? "Loading accounts…" : `${result?.total ?? 0} ${result?.total === 1 ? "account" : "accounts"}`}
@@ -313,11 +346,14 @@ export function UserManagement({ adminId }: { adminId: string }) {
         {view === "results" && result && (
           <>
             <div className="space-y-3 md:hidden">
-              {result.items.map((user) => (
-                <article key={user.id} className="space-y-4 rounded-2xl border border-border bg-background/70 p-4">
+              {result.items.map((user, index) => (
+                <article
+                  key={user.id}
+                  className={`space-y-4 rounded-2xl border border-border p-4 transition-colors hover:bg-blush/40 motion-reduce:transition-none ${index % 2 === 0 ? "bg-background/70" : "bg-blush/20"}`}
+                >
                   <UserIdentity user={user} />
                   <RoleStatus user={user} />
-                  {renderActions(user)}
+                  {renderActions(user, result.activeAdminCount)}
                 </article>
               ))}
             </div>
@@ -333,12 +369,15 @@ export function UserManagement({ adminId }: { adminId: string }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {result.items.map((user) => (
-                    <tr key={user.id}>
+                  {result.items.map((user, index) => (
+                    <tr
+                      key={user.id}
+                      className={`transition-colors duration-150 hover:bg-blush/40 motion-reduce:transition-none ${index % 2 === 0 ? "bg-card" : "bg-blush/20"}`}
+                    >
                       <td className="px-4 py-4"><UserIdentity user={user} /></td>
-                      <td className="px-4 py-4"><Badge className="capitalize">{user.role}</Badge></td>
+                      <td className="px-4 py-4"><RoleBadge user={user} /></td>
                       <td className="px-4 py-4"><AccountStatusBadge user={user} /></td>
-                      <td className="px-4 py-4">{renderActions(user)}</td>
+                      <td className="px-4 py-4">{renderActions(user, result.activeAdminCount)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -397,7 +436,7 @@ export function UserManagement({ adminId }: { adminId: string }) {
               <p className="eyebrow">Confirm account change</p>
               <h2 id="user-action-title" className="display mt-2 text-2xl text-wine">
                 {pendingAction.kind === "role"
-                  ? `Promote ${pendingAction.user.name}`
+                ? `Change ${pendingAction.user.name}'s role`
                   : pendingAction.status === "blocked"
                     ? `Block ${pendingAction.user.name}`
                     : `Unblock ${pendingAction.user.name}`}

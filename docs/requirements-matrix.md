@@ -36,7 +36,7 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R28 | §2 bootstrap first admin in database | Operator | No signup override | Controlled one-time promotion and verification | Core | P13 |
 | R29 | §4.2 `/dashboard/all-users` | Admin | Paged table, avatar, email, name, role, status badge, active/blocked filter, eligible inline row actions | Admin-only query | Core | P13 |
 | R30 | §4.2 block active and unblock blocked accounts | Admin | State-specific actions | Invalidate sessions, enforce immediately | Core | P13 |
-| R31 | §4.2 promote donor to volunteer, donor or volunteer to admin | Admin | Show eligible targets only | No self-promotion or arbitrary role writes | Core | P13 |
+| R31 | §4.2 change roles between donor, volunteer and admin | Admin | Offer only valid role changes, never the current role | Allow all six distinct transitions; deny self-targets and changes that would remove the last active admin | Core | P13 |
 | R32 | §4.2 `/dashboard/all-blood-donation-request` | Admin | Same table, pagination and filters across owners, all authorized controls | All-record management | Core | P14 |
 | R33 | §4.3 same queue with view, filter and resolution only | Volunteer | View, filter and valid status actions only | Deny creation, claim, edits, deletion and user management | Core | P14 |
 | R34 | §8 private funding, Give Fund at top | Members | Amount and checkout form | SSLCommerz hosted initiation in BDT | Core | P15 |
