@@ -2,6 +2,7 @@
 
 import { authClient } from "./auth-client";
 import { apiBase } from "./identity";
+import type { Choices } from "./master-data";
 
 export type DonationRequest = {
   id: string;
@@ -27,6 +28,37 @@ export function donationRequestStatusLabel(status: DonationRequest["status"]) {
   return status === "inprogress"
     ? "In progress"
     : status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+export function requestLocationLabel(
+  item: Pick<DonationRequest, "districtId" | "locationType" | "upazilaId" | "cityCorporationId">,
+  choices: Choices,
+) {
+  const district = choices.districts.find((entry) => entry.code === item.districtId);
+  const area =
+    item.locationType === "cityCorporation"
+      ? choices.cityCorporations.find(
+          (entry) =>
+            entry.districtId === item.districtId && entry.code === item.cityCorporationId,
+        )
+      : choices.upazilas.find(
+          (entry) => entry.districtId === item.districtId && entry.code === item.upazilaId,
+        );
+  return [area?.name, district?.name].filter(Boolean).join(", ") || "Location unavailable";
+}
+
+const donationSchedule = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Asia/Dhaka",
+});
+
+export function formatDonationSchedule(value: string | null) {
+  if (!value) return "Date and time unavailable";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Date and time unavailable"
+    : `${donationSchedule.format(date)} Bangladesh time`;
 }
 
 export async function bearer() {

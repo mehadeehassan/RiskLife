@@ -4,27 +4,30 @@ import { Container } from "@/components/container";
 import { useMasterData, type Choices } from "@/lib/master-data";
 
 import { useEffect, useState } from "react";
-import { CalendarDays, HeartPulse, MapPin } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, Building2, CalendarDays, HeartPulse, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { apiBase } from "@/lib/identity";
+import { RequestStatusBadge } from "@/components/request-status-badge";
+import {
+  formatDonationSchedule,
+  requestLocationLabel,
+} from "@/lib/donation-requests";
 
 type RequestSummary = {
+  id: string;
+  recipientName: string;
   bloodGroup: string;
   districtId: string;
   locationType?: "upazila" | "cityCorporation";
   upazilaId: string | null;
   cityCorporationId?: string | null;
   neededAt: string;
+  status: "pending";
   hospital?: string;
   description?: string;
 };
-
-const schedule = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Asia/Dhaka",
-});
 
 export function Featured() {
   const { data, notice } = useMasterData();
@@ -146,44 +149,50 @@ function Feed({ data, filter }: { data?: Choices | null; filter: string }) {
   if (!data) return <p role="status">Waiting for location data…</p>;
   return (
     <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-      {visible.map(
-        ({
-          bloodGroup,
-          districtId,
-          locationType,
-          upazilaId,
-          cityCorporationId,
-          neededAt,
-          hospital,
-          description,
-        }, index) => {
-          const district = data.districts.find((d) => d.code === districtId);
-          const area =
-            locationType === "cityCorporation"
-              ? data.cityCorporations.find(
-                  (entry) =>
-                    entry.districtId === districtId && entry.code === cityCorporationId,
-                )
-              : data.upazilas.find(
-                  (entry) => entry.districtId === districtId && entry.code === upazilaId,
-                );
-          return (
-            <Card key={index} className="space-y-4 border-t-4 border-t-primary break-words">
-              <h3 className="font-display text-5xl text-primary">{bloodGroup}</h3>
-              <p className="flex items-center gap-2 font-semibold">
-                <MapPin size={18} />
-                {area?.name}, {district?.name}
+      {visible.map((item) => (
+        <Link
+          key={item.id}
+          href={`/donation-requests/${item.id}`}
+          aria-label={`View details for ${item.recipientName}'s ${item.bloodGroup} request`}
+          className="group rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+        >
+          <Card className="flex h-full flex-col gap-5 border-t-4 border-t-primary transition duration-200 group-hover:-translate-y-1 group-hover:shadow-floating motion-reduce:transform-none">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="eyebrow">Blood group</p>
+                <p className="display mt-1 text-5xl text-primary">{item.bloodGroup}</p>
+              </div>
+              <RequestStatusBadge status={item.status} />
+            </div>
+            <div className="border-t pt-4">
+              <p className="eyebrow">Recipient</p>
+              <h3 className="mt-1 text-lg font-semibold break-words">{item.recipientName}</h3>
+            </div>
+            <div className="space-y-3 text-sm text-muted-foreground">
+              <p className="flex items-start gap-2">
+                <MapPin size={18} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                <span>{requestLocationLabel(item, data)}</span>
               </p>
-              {hospital && <p>{hospital}</p>}
-              <time className="flex items-center gap-2 text-sm" dateTime={neededAt}>
-                <CalendarDays size={18} />
-                {schedule.format(new Date(neededAt))} BST
-              </time>
-              {description && <p className="text-sm text-muted-foreground">{description}</p>}
-            </Card>
-          );
-        },
-      )}
+              {item.hospital && (
+                <p className="flex items-start gap-2">
+                  <Building2 size={18} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="break-words">{item.hospital}</span>
+                </p>
+              )}
+              <p className="flex items-start gap-2">
+                <CalendarDays size={18} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                <time dateTime={item.neededAt}>{formatDonationSchedule(item.neededAt)}</time>
+              </p>
+            </div>
+            {item.description && (
+              <p className="text-sm leading-relaxed text-muted-foreground">{item.description}</p>
+            )}
+            <span className="mt-auto inline-flex min-h-11 items-center gap-2 border-t pt-3 font-semibold text-primary">
+              View details <ArrowUpRight size={17} aria-hidden="true" />
+            </span>
+          </Card>
+        </Link>
+      ))}
     </div>
   );
 }

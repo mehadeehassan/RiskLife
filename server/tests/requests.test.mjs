@@ -216,6 +216,7 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   const detail = await created.json();
   assert.equal(detail.status, "pending");
   assert.equal(detail.requesterName, "Test Donor");
+  assert.equal(detail.neededAt, "2030-01-01T06:00:00.000Z");
   assert.equal(detail.contactNumber, "01712345678");
   assert.equal(rows.at(-1).contactNumber, "01712345678");
   assert.equal(rows.at(-1).statusHistory[0].fromStatus, null);
@@ -237,6 +238,11 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   });
   assert.equal(otherDonorDetail.status, 200);
   assert.equal((await otherDonorDetail.json()).contactNumber, undefined);
+  const featuredBeforeClaim = await (await fetch(base + "/featured")).json();
+  const featuredRequest = featuredBeforeClaim.items.find((item) => item.id === detail.id);
+  assert.equal(featuredRequest.recipientName, body.recipientName);
+  assert.equal(featuredRequest.status, "pending");
+  assert.equal(featuredRequest.contactNumber, undefined);
   const ownerDetail = await fetch(base + "/" + detail.id, {
     headers: { authorization: "Bearer " + actors.donor.id },
   });
@@ -252,10 +258,18 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
     headers: { authorization: "Bearer " + actors.otherDonor.id },
   });
   assert.equal((await assignedDetail.json()).contactNumber, "01712345678");
+  const volunteerDetail = await fetch(base + "/" + detail.id, {
+    headers: { authorization: "Bearer " + actors.volunteer.id },
+  });
+  assert.equal((await volunteerDetail.json()).contactNumber, undefined);
   const management = await fetch(base + "/management?page=1&pageSize=10", {
     headers: { authorization: "Bearer " + actors.admin.id },
   });
   assert.equal((await management.json()).items[0].contactNumber, "01712345678");
+  const volunteerManagement = await fetch(base + "/management?page=1&pageSize=10", {
+    headers: { authorization: "Bearer " + actors.volunteer.id },
+  });
+  assert.equal((await volunteerManagement.json()).items[0].contactNumber, undefined);
   const featured = await (await fetch(base + "/featured")).json();
   assert(featured.items.every((item) => !Object.hasOwn(item, "contactNumber")));
 });

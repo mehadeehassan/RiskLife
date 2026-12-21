@@ -175,13 +175,19 @@ test(
       const urlPart = page.url().includes("all-blood-donation-request")
         ? "/donation-requests/management?"
         : "/donation-requests/my?";
+      const label = value === "inprogress"
+        ? "In progress"
+        : value.charAt(0).toUpperCase() + value.slice(1);
       const responsePromise = waitForResponse(
         (response) =>
           response.url().includes(urlPart) &&
           new URL(response.url()).searchParams.get("status") === value,
         `Request history/queue filter "${value}"`,
       );
-      await page.getByLabel("Status").selectOption(value, { timeout });
+      await page
+        .getByRole("group", { name: "Filter requests by status" })
+        .getByRole("button", { name: label, exact: true })
+        .click({ timeout });
       const response = await responsePromise;
       await expectStatus(response, 200, `Load status filter "${value}"`);
     }

@@ -123,6 +123,21 @@ test("public request list, filters, detail conflict and responsive layout", asyn
   await page.locator('a[href="/donation-requests/507f1f77bcf86cd799439011"]').click();
   await page.getByText("Test Recipient").waitFor();
   assert.equal(await page.getByRole("link", { name: "Back to Home" }).getAttribute("href"), "/");
+  const directions = page.getByRole("link", { name: "Get directions" });
+  await directions.waitFor();
+  const directionsUrl = new URL(await directions.getAttribute("href"));
+  assert.equal(directionsUrl.hostname, "www.google.com");
+  assert.equal(
+    directionsUrl.searchParams.get("destination"),
+    "Test Hospital, Debidwar, Cumilla",
+  );
+  for (const width of [375, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      `detail page overflow at ${width}px`,
+    );
+  }
   await page.getByRole("button", { name: "I can donate" }).click();
   await page.getByRole("heading", { name: "Confirm your donation" }).waitFor();
   await page.getByRole("button", { name: "Cancel" }).click();

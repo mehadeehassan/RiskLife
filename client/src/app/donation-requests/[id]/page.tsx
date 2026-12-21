@@ -1,11 +1,17 @@
 import { DonationRequestDetail } from "./request-detail";
 import { BackToHome } from "@/components/back-to-home";
+import { Navigation } from "@/components/home/navigation";
+import { getIdentity } from "@/lib/server-session";
 
 export default async function RequestDetailPage({ params }: PageProps<"/donation-requests/[id]">) {
+  const identity = await getIdentity();
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:py-16">
-      <BackToHome />
-      <DonationRequestDetail id={(await params).id} />
-    </main>
+    <>
+      <Navigation user={identity.state === "active" ? identity.user : null} />
+      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-12">
+        <BackToHome />
+        <DonationRequestDetail id={(await params).id} />
+      </main>
+    </>
   );
 }

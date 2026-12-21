@@ -2,21 +2,35 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowLeft, ArrowRight, Check, Eye, XCircle } from "lucide-react";
+import { DonationRequestSummary } from "@/components/donation-request-summary";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { NativeSelect } from "@/components/ui/fields";
+import { useMasterData } from "@/lib/master-data";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
-import { donationRequestStatusLabel, type DonationRequest } from "@/lib/donation-requests";
+import type { DonationRequest } from "@/lib/donation-requests";
+
+const pageSize = 10;
+const filters = [
+  { label: "All", value: "" },
+  { label: "Pending", value: "pending" },
+  { label: "In progress", value: "inprogress" },
+  { label: "Done", value: "done" },
+  { label: "Canceled", value: "canceled" },
+] as const;
 
 export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
+  const { data: choices, notice: masterDataNotice } = useMasterData();
   const [items, setItems] = useState<DonationRequest[] | null>();
+  const [total, setTotal] = useState(0);
   const [status, setStatus] = useState("");
+  const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [working, setWorking] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
+
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -24,7 +38,10 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
       try {
         const session = await authClient.token();
         if (!session.data?.token) throw new Error();
-        const params = new URLSearchParams({ page: "1", pageSize: "50" });
+        const params = new URLSearchParams({
+          page: String(page),
+          pageSize: String(pageSize),
+        });
         if (status) params.set("status", status);
         const response = await fetch(apiBase + "/donation-requests/management?" + params, {
           headers: { Authorization: "Bearer " + session.data.token },
@@ -33,15 +50,18 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
         });
         if (!response.ok) throw new Error();
         const body = await response.json();
-        if (!Array.isArray(body.items)) throw new Error();
-        if (!controller.signal.aborted) setItems(body.items);
+        if (!Array.isArray(body.items) || !Number.isSafeInteger(body.total)) throw new Error();
+        if (!controller.signal.aborted) {
+          setItems(body.items);
+          setTotal(body.total);
+        }
       } catch {
         if (!controller.signal.aborted) setItems(null);
       }
     }
     void load();
     return () => controller.abort();
-  }, [status, attempt]);
+  }, [status, page, attempt]);
 
   async function resolve(item: DonationRequest, nextStatus: "done" | "canceled") {
     if (
@@ -56,10 +76,14 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
     setNotice("");
     try {
       const session = await authClient.token();
-      if (!session.data?.token) throw new Error();
+      if (!session.data?.token) throw new Error("Please log in again.");
       const response = await fetch(apiBase + "/donation-requests/" + item.id + "/status", {
         method: "PATCH",
-        headers: { Authorization: "Bearer " + session.data.token, "Content-Type": "application/json", "If-Match": String(item.version) },
+        headers: {
+          Authorization: "Bearer " + session.data.token,
+          "Content-Type": "application/json",
+          "If-Match": String(item.version),
+        },
         cache: "no-store",
         body: JSON.stringify({ status: nextStatus }),
       });
@@ -70,7 +94,7 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
             : "Couldn’t update the request.",
         );
       setNotice(nextStatus === "canceled" ? "Request canceled." : "Request marked done.");
-      setAttempt(attempt + 1);
+      setAttempt((current) => current + 1);
     } catch (failure) {
       setActionError(failure instanceof Error ? failure.message : "Couldn’t update the request.");
     } finally {
@@ -78,51 +102,134 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
     }
   }
 
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+
   return (
-    <div className="mt-6">
-      <label className="grid max-w-xs gap-1.5 text-sm font-semibold">
-        Status
-        <NativeSelect value={status} onChange={(event) => setStatus(event.target.value)}>
-          <option value="">All statuses</option>
-          <option value="pending">Pending</option>
-          <option value="inprogress">In progress</option>
-          <option value="done">Done</option>
-          <option value="canceled">Canceled</option>
-        </NativeSelect>
-      </label>
+    <div className="mt-7">
+      <div>
+        <h3 className="text-sm font-semibold">Filter by status</h3>
+        <div
+          role="group"
+          aria-label="Filter requests by status"
+          className="mt-3 flex gap-2 overflow-x-auto pb-2"
+        >
+          {filters.map((filter) => (
+            <Button
+              key={filter.value}
+              size="sm"
+              variant={status === filter.value ? "primary" : "outline"}
+              aria-pressed={status === filter.value}
+              onClick={() => {
+                setStatus(filter.value);
+                setPage(1);
+                setActionError("");
+                setNotice("");
+              }}
+            >
+              {filter.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+      {masterDataNotice}
       {actionError && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{actionError}</p>}
-      {notice && <p role="status" className="mt-4 text-sm font-medium">{notice}</p>}
+      {notice && <p role="status" className="mt-4 text-sm font-medium text-success">{notice}</p>}
       <div className="mt-5 grid gap-4">
         {items === undefined && <Card role="status">Loading request queue…</Card>}
-        {items === null && <Card role="alert" className="flex items-center justify-between">Couldn’t load requests.<Button variant="outline" onClick={() => setAttempt(attempt + 1)}>Retry</Button></Card>}
+        {items === null && (
+          <Card role="alert" className="flex flex-wrap items-center justify-between gap-4">
+            Couldn’t load requests.
+            <Button variant="outline" onClick={() => setAttempt((current) => current + 1)}>
+              Retry
+            </Button>
+          </Card>
+        )}
         {items?.length === 0 && <Card role="status">No requests match this filter.</Card>}
         {items?.map((item) => (
-          <Card key={item.id} className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="font-display text-3xl text-primary">{item.bloodGroup}</p>
-              <p className="mt-1 font-semibold">{item.recipientName}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{item.hospital}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge>{donationRequestStatusLabel(item.status)}</Badge>
-              {role === "admin" && item.status === "pending" && (
-                <Button size="sm" variant="destructive" disabled={working === item.id} onClick={() => resolve(item, "canceled")}>
-                  {working === item.id ? "Processing…" : "Cancel request"}
-                </Button>
-              )}
-              {item.status === "inprogress" && (
-                <>
-                  <Button size="sm" variant="outline" disabled={working === item.id} onClick={() => resolve(item, "done")}>Mark done</Button>
-                  <Button size="sm" variant="destructive" disabled={working === item.id} onClick={() => resolve(item, "canceled")}>
-                    {working === item.id ? "Processing…" : "Cancel request"}
+          <DonationRequestSummary
+            key={item.id}
+            item={item}
+            choices={choices}
+            actions={
+              <>
+                {role === "admin" && item.status === "pending" && (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={working === item.id}
+                    aria-label="Cancel request"
+                    onClick={() => void resolve(item, "canceled")}
+                  >
+                    <XCircle aria-hidden="true" />
+                    {working === item.id ? "Processing…" : "Cancel"}
                   </Button>
-                </>
-              )}
-              <Link className="text-sm font-semibold text-primary underline" href={`/donation-requests/${item.id}`}>View</Link>
-            </div>
-          </Card>
+                )}
+                {item.status === "inprogress" && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={working === item.id}
+                      onClick={() => void resolve(item, "done")}
+                    >
+                      <Check aria-hidden="true" />
+                      Mark done
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={working === item.id}
+                      aria-label="Cancel request"
+                      onClick={() => void resolve(item, "canceled")}
+                    >
+                      <XCircle aria-hidden="true" />
+                      {working === item.id ? "Processing…" : "Cancel"}
+                    </Button>
+                  </>
+                )}
+                <Link
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                  href={`/donation-requests/${item.id}`}
+                  aria-label={`View ${item.recipientName}'s request`}
+                >
+                  <Eye aria-hidden="true" />
+                  View
+                </Link>
+              </>
+            }
+          />
         ))}
       </div>
+      {items && pageCount > 1 && (
+        <nav
+          aria-label="Request queue pagination"
+          className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-4"
+        >
+          <p role="status" className="text-sm text-muted-foreground">
+            Page {page} of {pageCount} · {total} requests
+          </p>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              <ArrowLeft aria-hidden="true" />
+              Previous
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= pageCount}
+              onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+            >
+              Next
+              <ArrowRight aria-hidden="true" />
+            </Button>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

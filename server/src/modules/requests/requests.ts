@@ -293,7 +293,8 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
         { status: "pending", visibility: "public", deletedAt: null },
         {
           projection: {
-            _id: 0,
+            _id: 1,
+            recipientName: 1,
             bloodGroup: 1,
             districtId: 1,
             locationType: 1,
@@ -322,18 +323,24 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
                 area.districtId === row.districtId && area.code === row.cityCorporationId,
             );
       if (
+        !(row._id instanceof ObjectId) ||
+        typeof row.recipientName !== "string" ||
+        !row.recipientName.trim() ||
         !choices.bloodGroups.some((g) => g.label === row.bloodGroup) ||
         !validLocation ||
         !(row.neededAt instanceof Date)
       )
         return [];
       return [{
+        id: row._id.toHexString(),
+        recipientName: row.recipientName,
         bloodGroup: row.bloodGroup,
         districtId: row.districtId,
         locationType,
         upazilaId: locationType === "upazila" ? row.upazilaId : null,
         cityCorporationId: locationType === "cityCorporation" ? row.cityCorporationId : null,
         neededAt: row.neededAt.toISOString(),
+        status: "pending" as const,
         hospital: typeof row.hospital === "string" ? row.hospital : undefined,
         description:
           typeof row.publicDescription === "string" ? row.publicDescription : undefined,
@@ -557,7 +564,9 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
         requesterName: row.requesterName,
         address: row.address,
         message: row.message,
-        ...(typeof row.contactNumber === "string" ? { contactNumber: row.contactNumber } : {}),
+        ...(req.actor?.role === "admin" && typeof row.contactNumber === "string"
+          ? { contactNumber: row.contactNumber }
+          : {}),
       })),
       page: pageNumber,
       pageSize: pageSizeValue,
@@ -596,13 +605,19 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
           row.assignedDonorId?.equals(actorId);
         if (!permitted) return res.status(403).json({ error: "Forbidden" });
       }
+      const canViewContact =
+        req.actor.role === "admin" ||
+        row.requesterId?.equals(actorId) ||
+        row.assignedDonorId?.equals(actorId);
       res.set("Cache-Control", "no-store").json({
         ...publicRow(row),
         requesterName: row.requesterName,
         requesterEmail: row.requesterEmail,
         address: row.address,
         message: row.message,
-        ...(typeof row.contactNumber === "string" ? { contactNumber: row.contactNumber } : {}),
+        ...(canViewContact && typeof row.contactNumber === "string"
+          ? { contactNumber: row.contactNumber }
+          : {}),
         assignedDonorId: row.assignedDonorId?.toHexString() ?? null,
       });
     } catch (error) {

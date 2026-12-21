@@ -49,11 +49,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     const { DesignPreview } = await import("./design-preview");
     return <DesignPreview />;
   }
-  const member = (await getIdentity()).state === "active";
+  const identity = await getIdentity();
+  const user = identity.state === "active" ? identity.user : null;
+  const member = user !== null;
   const destination = member ? "/dashboard" : "/register";
   return (
     <>
-      <Navigation member={member} />
+      <Navigation user={user} />
       <main>
         <Container className="grid items-center gap-10 py-10 md:grid-cols-[1.05fr_1fr] md:py-14 lg:gap-16 lg:py-16">
           <div>

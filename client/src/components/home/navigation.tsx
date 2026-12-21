@@ -1,15 +1,34 @@
 "use client";
 
 import Link from "next/link";
-import { Menu, X } from "lucide-react";
+import { ChevronDown, Menu, X } from "lucide-react";
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { Brand } from "@/components/brand";
 import { Container } from "@/components/container";
 import { Logout } from "@/components/logout";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Avatar } from "@/components/avatar";
+import type { Actor } from "@/lib/identity";
 
-export function Navigation({ member }: { member: boolean }) {
+export function Navigation({ user }: { user: Actor | null }) {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+  const links = [
+    { label: "Home", href: "/", active: pathname === "/" },
+    {
+      label: "Featured",
+      href: pathname === "/" ? "#requests" : "/#requests",
+      active: false,
+    },
+    {
+      label: "Donation requests",
+      href: "/donation-requests",
+      active: pathname.startsWith("/donation-requests"),
+    },
+    { label: "Blood groups", href: pathname === "/" ? "#groups" : "/#groups", active: false },
+    { label: "How it works", href: pathname === "/" ? "#about" : "/#about", active: false },
+  ];
   return (
     <header
       className="border-b bg-background"
@@ -18,6 +37,10 @@ export function Navigation({ member }: { member: boolean }) {
           setOpen(false);
           document.getElementById("menu-toggle")?.focus();
         }
+        if (event.key === "Escape")
+          document.querySelectorAll<HTMLDetailsElement>("header details[open]").forEach((menu) => {
+            menu.open = false;
+          });
       }}
     >
       <Container className="flex min-h-20 flex-wrap items-center justify-between gap-4 py-4">
@@ -39,44 +62,65 @@ export function Navigation({ member }: { member: boolean }) {
           aria-label="Main"
           className={`${open ? "flex" : "hidden"} w-full flex-col gap-4 text-sm font-semibold lg:flex lg:w-auto lg:flex-1 lg:flex-row lg:items-center`}
         >
-          <div
-            className="flex flex-col gap-1 lg:mx-auto lg:flex-row lg:gap-6 xl:gap-9"
-            onClick={() => setOpen(false)}
-          >
-            <Link
-              href="/"
-              aria-current="page"
-              className="py-3 text-primary underline decoration-2 underline-offset-8"
-            >
-              Home
-            </Link>
-            <a href="#requests" className="py-3 hover:text-primary">
-              Requests
-            </a>
-            <Link href="/donation-requests" className="py-3 hover:text-primary">
-              Donation requests
-            </Link>
-            <a href="#groups" className="py-3 hover:text-primary">
-              Blood groups
-            </a>
-            <a href="#about" className="py-3 hover:text-primary">
-              How it works
-            </a>
+          <div className="flex flex-col gap-1 lg:mx-auto lg:flex-row lg:gap-6 xl:gap-9">
+            {links.map(({ label, href, active }) => (
+              <Link
+                key={label}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                onClick={() => setOpen(false)}
+                className="py-3 transition-colors hover:text-primary aria-[current=page]:text-primary aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
+              >
+                {label}
+              </Link>
+            ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {member ? (
-              <>
-                <Link className={buttonVariants()} href="/dashboard">
-                  Dashboard
-                </Link>
-                <Logout />
-              </>
+            {user ? (
+              <details className="group relative">
+                <summary
+                  aria-label={`Open account menu for ${user.name}`}
+                  className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full border border-border p-1.5 pr-3 outline-offset-2 transition-colors hover:bg-muted focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
+                >
+                  <Avatar user={user} className="size-9" />
+                  <span className="hidden max-w-36 truncate text-sm sm:inline">{user.name}</span>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </summary>
+                <div className="absolute right-0 z-30 mt-2 w-64 rounded-2xl border bg-card p-3 text-foreground shadow-floating">
+                  <div className="border-b px-2 pb-3">
+                    <p className="truncate font-semibold">{user.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+                    <p className="mt-1 text-xs capitalize text-muted-foreground">{user.role}</p>
+                  </div>
+                  <Link
+                    className="mt-2 flex min-h-11 items-center rounded-xl px-3 text-sm hover:bg-muted focus-visible:outline-2"
+                    href="/dashboard"
+                    onClick={() => setOpen(false)}
+                  >
+                    Dashboard
+                  </Link>
+                  <Link
+                    className="flex min-h-11 items-center rounded-xl px-3 text-sm hover:bg-muted focus-visible:outline-2"
+                    href="/dashboard/profile"
+                    onClick={() => setOpen(false)}
+                  >
+                    Profile
+                  </Link>
+                  <div className="mt-2 border-t pt-3">
+                    <Logout />
+                  </div>
+                </div>
+              </details>
             ) : (
               <>
-                <Link className={buttonVariants({ variant: "ghost" })} href="/login">
+                <Link
+                  className={buttonVariants({ variant: "ghost" })}
+                  href="/login"
+                  onClick={() => setOpen(false)}
+                >
                   Login
                 </Link>
-                <Link className={buttonVariants()} href="/register">
+                <Link className={buttonVariants()} href="/register" onClick={() => setOpen(false)}>
                   Register
                 </Link>
               </>
