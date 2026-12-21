@@ -4,16 +4,22 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input, Textarea, NativeSelect } from "@/components/ui/fields";
-import { useMasterData, isValidLocation } from "@/lib/master-data";
+import { Input, Textarea } from "@/components/ui/fields";
+import { RequestLocationFields, type RequestLocationValue } from "@/components/request-location-fields";
+import { useMasterData, isValidRequestLocation } from "@/lib/master-data";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
+import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 
 export function CreateDonationRequest() {
   const { data, notice } = useMasterData();
   const router = useRouter();
-  const [districtId, setDistrictId] = useState("");
-  const [upazilaId, setUpazilaId] = useState("");
+  const [location, setLocation] = useState<RequestLocationValue>({
+    districtId: "",
+    locationType: "upazila",
+    upazilaId: "",
+    cityCorporationId: "",
+  });
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
 
@@ -26,10 +32,21 @@ export function CreateDonationRequest() {
     if (!values.hospital?.toString().trim()) return setError("Enter the hospital name.");
     if (!values.address?.toString().trim()) return setError("Enter the full address.");
     if (!values.message?.toString().trim()) return setError("Add a short request message.");
+    const contactNumber = normalizeBangladeshPhone(String(values.contactNumber ?? ""));
+    if (!contactNumber)
+      return setError("Enter a valid Bangladesh mobile number like 01XXXXXXXXX.");
     if (!data.bloodGroups.some((group) => group.label === values.bloodGroup))
       return setError("Choose a blood group.");
-    if (!isValidLocation(data, districtId, upazilaId))
-      return setError("Select an upazila in the district.");
+    if (
+      !isValidRequestLocation(
+        data,
+        location.districtId,
+        location.locationType,
+        location.upazilaId,
+        location.cityCorporationId,
+      )
+    )
+      return setError("Select a location in the district.");
     if (!values.donationDate || !values.donationTime)
       return setError("Choose a donation date and time.");
     setWorking(true);
@@ -43,19 +60,23 @@ export function CreateDonationRequest() {
         cache: "no-store",
         body: JSON.stringify({
           recipientName: values.recipientName,
-          districtId,
-          upazilaId,
+          districtId: location.districtId,
+          locationType: location.locationType,
+          upazilaId: location.locationType === "upazila" ? location.upazilaId : null,
+          cityCorporationId:
+            location.locationType === "cityCorporation" ? location.cityCorporationId : null,
           hospital: values.hospital,
           address: values.address,
           bloodGroup: values.bloodGroup,
           donationDate: values.donationDate,
           donationTime: values.donationTime,
           message: values.message,
+          contactNumber,
         }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
-        throw new Error(body?.error ?? "Couldn’t create the request.");
+        throw new Error(body?.fields?.contactNumber ?? body?.error ?? "Couldn’t create the request.");
       }
       router.push("/dashboard/my-donation-requests");
       router.refresh();
@@ -88,25 +109,24 @@ export function CreateDonationRequest() {
                 ))}
               </div>
             </fieldset>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="grid gap-1.5 text-sm font-semibold">
-                District
-                <NativeSelect name="districtId" required value={districtId} onChange={(event) => { setDistrictId(event.target.value); setUpazilaId(""); }}>
-                  <option value="">Select district</option>
-                  {data.districts.map((district) => <option key={district.code} value={district.code}>{district.name}</option>)}
-                </NativeSelect>
-              </label>
-              <label className="grid gap-1.5 text-sm font-semibold">
-                Upazila
-                <NativeSelect name="upazilaId" required disabled={!districtId} value={upazilaId} onChange={(event) => setUpazilaId(event.target.value)}>
-                  <option value="">Select upazila</option>
-                  {data.upazilas.filter((area) => area.districtId === districtId).map((area) => <option key={area.code} value={area.code}>{area.name}</option>)}
-                </NativeSelect>
-              </label>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <RequestLocationFields data={data} value={location} onChange={setLocation} />
             </div>
             <label className="grid gap-1.5 text-sm font-semibold">
               Hospital
               <Input name="hospital" required maxLength={120} />
+            </label>
+            <label className="grid gap-1.5 text-sm font-semibold">
+              Contact Number
+              <Input
+                name="contactNumber"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="01XXXXXXXXX"
+                maxLength={20}
+                required
+              />
             </label>
             <label className="grid gap-1.5 text-sm font-semibold">
               Full address

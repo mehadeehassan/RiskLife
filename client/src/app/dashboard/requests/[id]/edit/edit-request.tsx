@@ -5,15 +5,28 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Textarea } from "@/components/ui/fields";
+import {
+  RequestLocationFields,
+  type RequestLocationValue,
+} from "@/components/request-location-fields";
 import { authClient } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import { donationRequestStatusLabel, type DonationRequest } from "@/lib/donation-requests";
+import { useMasterData } from "@/lib/master-data";
+import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 
 export function EditDonationRequest({ id }: { id: string }) {
+  const { data: choices, notice } = useMasterData();
   const router = useRouter();
   const [item, setItem] = useState<DonationRequest | null>();
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
+  const [location, setLocation] = useState<RequestLocationValue>({
+    districtId: "",
+    locationType: "upazila",
+    upazilaId: "",
+    cityCorporationId: "",
+  });
   useEffect(() => {
     async function load() {
       const session = await authClient.token();
@@ -23,7 +36,14 @@ export function EditDonationRequest({ id }: { id: string }) {
         cache: "no-store",
       });
       if (!response.ok) return setItem(null);
-      setItem(await response.json());
+      const request: DonationRequest = await response.json();
+      setItem(request);
+      setLocation({
+        districtId: request.districtId,
+        locationType: request.locationType === "cityCorporation" ? "cityCorporation" : "upazila",
+        upazilaId: request.upazilaId ?? "",
+        cityCorporationId: request.cityCorporationId ?? "",
+      });
     }
     void load();
   }, [id]);
@@ -32,6 +52,12 @@ export function EditDonationRequest({ id }: { id: string }) {
     event.preventDefault();
     if (!item || working) return;
     const form = new FormData(event.currentTarget);
+    const rawContactNumber = String(form.get("contactNumber") ?? "");
+    const normalizedContactNumber = rawContactNumber
+      ? normalizeBangladeshPhone(rawContactNumber)
+      : null;
+    if (rawContactNumber && !normalizedContactNumber)
+      return setError("Enter a valid Bangladesh mobile number like 01XXXXXXXXX.");
     setWorking(true);
     setError("");
     try {
@@ -44,9 +70,15 @@ export function EditDonationRequest({ id }: { id: string }) {
         cache: "no-store",
         body: JSON.stringify({
           recipientName: String(form.get("recipientName") ?? ""),
+          districtId: location.districtId,
+          locationType: location.locationType,
+          upazilaId: location.locationType === "upazila" ? location.upazilaId : null,
+          cityCorporationId:
+            location.locationType === "cityCorporation" ? location.cityCorporationId : null,
           hospital: String(form.get("hospital") ?? ""),
           address: String(form.get("address") ?? ""),
           message: String(form.get("message") ?? ""),
+          ...(normalizedContactNumber ? { contactNumber: normalizedContactNumber } : {}),
         }),
       });
       if (!response.ok) throw new Error(response.status === 409 ? "The request changed. Refresh and try again." : "Couldn’t save the request.");
@@ -101,6 +133,7 @@ export function EditDonationRequest({ id }: { id: string }) {
 
   if (item === undefined) return <Card role="status">Loading request…</Card>;
   if (item === null) return <Card role="alert">This request cannot be edited.</Card>;
+  if (!choices) return <Card>{notice}</Card>;
   if (item.status !== "pending")
     return (
       <Card role="status">
@@ -114,6 +147,20 @@ export function EditDonationRequest({ id }: { id: string }) {
         <fieldset disabled={working} className="grid gap-5">
           <label className="grid gap-1.5 text-sm font-semibold">Recipient name<Input name="recipientName" required maxLength={100} defaultValue={item.recipientName} /></label>
           <label className="grid gap-1.5 text-sm font-semibold">Hospital<Input name="hospital" required maxLength={120} defaultValue={item.hospital} /></label>
+          <RequestLocationFields data={choices} value={location} onChange={setLocation} disabled={working} />
+          <label className="grid gap-1.5 text-sm font-semibold">
+            Contact Number
+            <Input
+              name="contactNumber"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="01XXXXXXXXX"
+              maxLength={20}
+              required={Boolean(item.contactNumber)}
+              defaultValue={item.contactNumber ?? ""}
+            />
+          </label>
           <label className="grid gap-1.5 text-sm font-semibold">Full address<Textarea name="address" required maxLength={240} defaultValue={item.address} /></label>
           <label className="grid gap-1.5 text-sm font-semibold">Request message<Textarea name="message" required maxLength={500} defaultValue={item.message} /></label>
         </fieldset>

@@ -20,7 +20,8 @@ test("provisioned Atlas data, indexes, public projections and all 64 filters", a
     const indexes = await collection.indexes();
     assert(indexes.some((i) => i.unique && i.key.code === 1));
     if (name === "bloodGroups") assert(indexes.some((i) => i.unique && i.key.label === 1));
-    if (name === "upazilas") assert(indexes.some((i) => i.key.districtId === 1));
+    if (name === "upazilas" || name === "cityCorporations")
+      assert(indexes.some((i) => i.key.districtId === 1));
     assert.equal(await collection.countDocuments(), records.length);
     // Never commit a write, even if the expected constraint is absent.
     const session = db.client.startSession();
@@ -39,16 +40,24 @@ test("provisioned Atlas data, indexes, public projections and all 64 filters", a
       return copy;
     });
     assert.deepEqual(all[name], expected);
-    assert.deepEqual(
-      (await read("/" + (name === "bloodGroups" ? "blood-groups" : name)))[name],
-      expected,
-    );
+    const path = {
+      bloodGroups: "blood-groups",
+      districts: "districts",
+      upazilas: "upazilas",
+      cityCorporations: "city-corporations",
+    }[name];
+    assert.deepEqual((await read("/" + path))[name], expected);
   }
   for (const { code } of all.districts) {
     const { upazilas } = await read("/upazilas?districtId=" + code);
     assert.deepEqual(
       upazilas,
       all.upazilas.filter((a) => a.districtId === code),
+    );
+    const { cityCorporations } = await read("/city-corporations?districtId=" + code);
+    assert.deepEqual(
+      cityCorporations,
+      all.cityCorporations.filter((area) => area.districtId === code),
     );
   }
 });

@@ -6,28 +6,26 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { apiBase } from "@/lib/identity";
 import { authClient } from "@/lib/auth-client";
+import { useMasterData } from "@/lib/master-data";
 import type { DonationRequest } from "@/lib/donation-requests";
 
 export function DonationRequestDetail({ id }: { id: string }) {
+  const { data: choices } = useMasterData();
   const [item, setItem] = useState<DonationRequest | null>();
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  async function load() {
-    try {
-      const response = await fetch(apiBase + "/donation-requests/" + id, { cache: "no-store" });
-      if (!response.ok) throw new Error(response.status === 404 ? "Request not found." : "Couldn’t load this request.");
-      setItem(await response.json());
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Couldn’t load this request.");
-      setItem(null);
-    }
-  }
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     async function read() {
       try {
+        const session = await authClient.token();
+        const headers = session.data?.token
+          ? { Authorization: "Bearer " + session.data.token }
+          : undefined;
         const response = await fetch(apiBase + "/donation-requests/" + id, {
+          ...(headers ? { headers } : {}),
           cache: "no-store",
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         });
@@ -42,7 +40,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
     }
     void read();
     return () => controller.abort();
-  }, [id]);
+  }, [id, attempt]);
 
   async function claim() {
     setWorking(true);
@@ -61,7 +59,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
       if (response.status === 403) throw new Error("You cannot claim this request.");
       if (!response.ok) throw new Error("Couldn’t confirm the donation. Please try again.");
       setConfirming(false);
-      await load();
+      setAttempt((current) => current + 1);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Couldn’t confirm the donation.");
     } finally {
@@ -77,9 +75,34 @@ export function DonationRequestDetail({ id }: { id: string }) {
         <p className="eyebrow">Pending donation request</p>
         <h1 className="display text-5xl">{item.recipientName}</h1>
         <p className="font-display text-4xl text-primary">{item.bloodGroup}</p>
+        {choices && (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <MapPin size={18} />
+            {choices.districts.find((district) => district.code === item.districtId)?.name}
+            {" · "}
+            {item.locationType === "cityCorporation"
+              ? choices.cityCorporations.find(
+                  (area) =>
+                    area.districtId === item.districtId &&
+                    area.code === item.cityCorporationId,
+                )?.name
+              : choices.upazilas.find(
+                  (area) =>
+                    area.districtId === item.districtId && area.code === item.upazilaId,
+                )?.name}
+          </p>
+        )}
         <p className="flex items-center gap-2"><MapPin size={18} />{item.hospital}</p>
         {item.neededAt && <p className="flex items-center gap-2"><CalendarDays size={18} />{new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Dhaka" }).format(new Date(item.neededAt))}</p>}
         {item.address && <p className="break-words">{item.address}</p>}
+        {item.contactNumber && (
+          <p>
+            <span className="font-semibold">Contact Number: </span>
+            <a className="text-primary underline underline-offset-4" href={`tel:${item.contactNumber}`}>
+              {item.contactNumber}
+            </a>
+          </p>
+        )}
         {item.message && <p className="leading-relaxed text-muted-foreground">{item.message}</p>}
         {item.status === "pending" && <Button onClick={() => setConfirming(true)}>I can donate</Button>}
       </Card>

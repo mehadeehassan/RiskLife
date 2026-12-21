@@ -29,7 +29,9 @@ export function featuredRouter(db: Db) {
             _id: 0,
             bloodGroup: 1,
             districtId: 1,
+            locationType: 1,
             upazilaId: 1,
+            cityCorporationId: 1,
             neededAt: 1,
             hospital: 1,
             publicDescription: 1,
@@ -45,10 +47,31 @@ export function featuredRouter(db: Db) {
       .filter((code): code is string => typeof code === "string");
     const choices = await activeChoices(db, codes);
     const items = rows.flatMap(
-      ({ bloodGroup, districtId, upazilaId, neededAt, hospital, publicDescription }) => {
+      ({
+        bloodGroup,
+        districtId,
+        locationType: storedLocationType,
+        upazilaId,
+        cityCorporationId,
+        neededAt,
+        hospital,
+        publicDescription,
+      }) => {
+        const locationType = storedLocationType === "cityCorporation"
+          ? "cityCorporation"
+          : "upazila";
+        const validLocation =
+          locationType === "upazila"
+            ? choices.upazilas.some(
+                (area) => area.districtId === districtId && area.code === upazilaId,
+              )
+            : choices.cityCorporations.some(
+                (area) =>
+                  area.districtId === districtId && area.code === cityCorporationId,
+              );
         if (
           !choices.bloodGroups.some((g) => g.label === bloodGroup) ||
-          !choices.upazilas.some((a) => a.districtId === districtId && a.code === upazilaId) ||
+          !validLocation ||
           !(neededAt instanceof Date) ||
           !Number.isFinite(neededAt.getTime())
         )
@@ -57,7 +80,10 @@ export function featuredRouter(db: Db) {
           {
             bloodGroup,
             districtId,
-            upazilaId,
+            locationType,
+            upazilaId: locationType === "upazila" ? upazilaId : null,
+            cityCorporationId:
+              locationType === "cityCorporation" ? cityCorporationId : null,
             neededAt: neededAt.toISOString(),
             hospital: publicText(hospital, 120),
             description: publicText(publicDescription, 200),

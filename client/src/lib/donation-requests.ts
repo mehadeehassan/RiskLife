@@ -8,11 +8,14 @@ export type DonationRequest = {
   recipientName: string;
   bloodGroup: string;
   districtId: string;
-  upazilaId: string;
+  locationType?: "upazila" | "cityCorporation";
+  upazilaId: string | null;
+  cityCorporationId?: string | null;
   neededAt: string | null;
   hospital: string;
   address?: string;
   message?: string;
+  contactNumber?: string;
   status: "pending" | "inprogress" | "done" | "canceled";
   version: number;
   createdAt: string | null;

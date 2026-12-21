@@ -33,16 +33,16 @@ The Next.js handlers forward both registration POSTs to Express with the browser
 
 The P08 featured feed and P09 public listing require explicit `visibility: "public"`, `status: "pending"` and `deletedAt: null`. Missing visibility is private. Return only reference location codes, never database IDs. Only publicDescription can supply description. Never substitute the private message, address, recipient or requester. P09 creates requests with reviewed fields and explicit public visibility.
 
-`RequestFields` = recipientName, districtId, upazilaId, hospital, address, bloodGroup, donationDate (YYYY-MM-DD), donationTime (HH:mm), message. API combines local date/time into neededAt and returns a displayable ISO instant. Summary includes ID, recipient name, group, district, upazila, neededAt, status and version. Private rows add assigned name and email only while inprogress. Detail adds remaining creation fields and requester name/email. Keep contact data out of public responses.
+`RequestFields` = recipientName, districtId, `locationType` and one matching area (`upazilaId` or `cityCorporationId`), hospital, required `contactNumber`, address, bloodGroup, donationDate (YYYY-MM-DD), donationTime (HH:mm), message. Phone input accepts supported Bangladesh formats and is stored in canonical `01XXXXXXXXX` form. API combines local date/time into neededAt and returns a displayable ISO instant. Summary includes ID, recipient name, group, district, location type and area code, neededAt, status and version. The phone number is private: it is omitted from public listing/featured and anonymous or non-owner public detail responses, and is returned only to an authorized owner, participant or staff member in private detail/management responses.
 
 | Method | Endpoint | Purpose | Authentication | Allowed roles | Request data | Expected response | Validation and ownership |
 |---|---|---|---|---|---|---|---|
-| GET | `/donation-requests/featured` | Homepage (P08) | Public | All | No query parameters | `{items}` with bloodGroup, districtId, upazilaId, ISO neededAt, optional hospital and description | At most six public pending rows, newest creation first, no IDs or personal details. 400 for query parameters. Empty array if none. |
-| GET | `/donation-requests` | Public listing | Public | All | page, pageSize, optional bloodGroup, districtId, upazilaId | Paged public summaries | Force status pending, public visibility and no deleted record. Bounded page size, validated master-data filters and private field projection. |
+| GET | `/donation-requests/featured` | Homepage (P08) | Public | All | No query parameters | `{items}` with bloodGroup, districtId, locationType, area code, ISO neededAt, optional hospital and description | At most six public pending rows, newest creation first, no IDs or personal details. 400 for query parameters. Empty array if none. |
+| GET | `/donation-requests` | Public listing | Public | All | page, pageSize, optional bloodGroup, districtId, locationType, upazilaId or cityCorporationId | Paged public summaries | Force status pending, public visibility and no deleted record. Bounded page size, validated master-data filters and private field projection. District selection supports all requests in that district. |
 | GET | `/donation-requests/my` | Own history | JWT | D | page, pageSize, optional status | Paged own summaries | Requester ID comes only from the live actor. |
 | GET | `/donation-requests/management` | Staff queue | JWT | A,V | page, pageSize, optional status | Paged private summaries | Admin or volunteer can read/filter. Volunteers cannot create, edit, claim, cancel pending requests or permanently delete. |
-| GET | `/donation-requests/:id` | View | Public or JWT | All / members | ID | Public pending summary or authorized private detail | Invalid ID returns 400. Pending public data stays public; participant, owner or staff detail requires live authorization. |
-| POST | `/donation-requests` | Create | JWT | D | recipientName, districtId, upazilaId, hospital, address, bloodGroup, donationDate, donationTime, message | 201 detail | Active donor becomes requester. Admin and volunteer creation is denied. Unknown fields and requester/status fields are rejected. |
+| GET | `/donation-requests/:id` | View | Public or JWT | All / members | ID | Public pending summary or authorized private detail | Invalid ID returns 400. Pending public data stays public; participant, owner or staff detail requires live authorization. Private phone is not included in public detail. |
+| POST | `/donation-requests` | Create | JWT | D | recipientName, districtId, locationType, matching area ID, hospital, contactNumber, address, bloodGroup, donationDate, donationTime, message | 201 detail | Active donor becomes requester. Admin and volunteer creation is denied. Contact is validated and normalized on the server. Unknown fields and requester/status fields are rejected. |
 | PATCH | `/donation-requests/:id` | Edit | JWT | D,A | allowlisted request fields, If-Match version | Saved summary | Pending only. Owner or admin. Merged record revalidated. |
 | POST | `/donation-requests/:id/confirm` | Accept donation | JWT | D,A | If-Match version, empty body | In-progress detail | Conditional pending/public/future/other-owner/expected-version atomic claim. Other owner returns 403; stale or already claimed returns 409. |
 | PATCH | `/donation-requests/:id/status` | Cancel or resolve | JWT | D,A,V | `{status}`, If-Match version | Updated detail | pending→canceled by owner or admin; inprogress→done/canceled by assigned donor, requester, admin or volunteer. Canceled is terminal. Changes are atomic and versioned; there is no application DELETE route. |
@@ -66,13 +66,15 @@ Server-to-server only: SSLCommerz session initiation and validation are outbound
 
 | GET path relative to /api | JSON response keys |
 |---|---|
-| /master-data | bloodGroups, districts, upazilas |
+| /master-data | bloodGroups, districts, upazilas, cityCorporations |
 | /master-data/blood-groups | bloodGroups |
 | /master-data/districts | districts |
 | /master-data/upazilas | upazilas |
 | /master-data/upazilas?districtId=47 | upazilas belonging to the active district with code 47 |
+| /master-data/city-corporations | cityCorporations |
+| /master-data/city-corporations?districtId=47 | city corporations belonging to the active district with code 47 |
 
-Each key contains an array sorted by sortOrder then code. Blood groups return code and label. Places return code, name and nameBn. Upazilas also return districtId. Only active rows and active parents qualify. No authentication or mutation endpoints. Successful responses allow five minutes of public caching. Unknown, repeated, malformed or inactive district filters and unrelated query keys yield 400. Database failures use the existing sanitized error handler.
+Each key contains an array sorted by sortOrder then code. Blood groups return code and label. Places return code, name and nameBn; upazilas and city corporations also return districtId. Only active rows and active parents qualify. No authentication or mutation endpoints. Successful responses allow five minutes of public caching. Unknown, repeated, malformed or inactive district filters and unrelated query keys yield 400. Database failures use the existing sanitized error handler.
 
 Registration and profile updates retain the label in bloodGroup and string location codes in districtId and upazilaId. Submitted values must match active database records. Supply both location fields together on a change. Filter the existing public featured list in the browser without expanding its private projection or six-row limit.
 

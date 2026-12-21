@@ -7,19 +7,25 @@ import { masterRouter, validArea, validGroup } from "../src/modules/master-data/
 import { fixtureDb } from "./master-fixture.mjs";
 
 test("seed preserves all bilingual names, unique IDs and every parent", () => {
-  const { districts, upazilas, bloodGroups } = snapshot();
+  const { districts, upazilas, bloodGroups, cityCorporations } = snapshot();
   assert.deepEqual(
     bloodGroups.map((g) => g.label),
     ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"],
   );
-  assert.deepEqual([districts.length, upazilas.length], [64, 495]);
-  for (const place of [...districts, ...upazilas]) {
+  assert.deepEqual([districts.length, upazilas.length, cityCorporations.length], [64, 495, 12]);
+  for (const place of [...districts, ...upazilas, ...cityCorporations]) {
     assert.match(place.name, /[a-z]/i);
     assert.match(place.nameBn, /\p{Script=Bengali}/u);
     assert.equal(place.nameBn.trim(), place.nameBn);
   }
   assert.equal(districts.find((d) => d.code === "47").nameBn, "ঢাকা");
   assert.equal(upazilas.find((a) => a.code === "365" && a.districtId === "47").name, "Savar");
+  assert.equal(upazilas.some((area) => /city corporation/i.test(area.name)), false);
+  assert.equal(
+    cityCorporations.find((area) => area.code === "4").name,
+    "Dhaka South City Corporation",
+  );
+  assert(cityCorporations.every((area) => districts.some((district) => district.code === area.districtId)));
   assert.throws(() => snapshot(["B+"]));
   assert.throws(() =>
     snapshot(
@@ -63,7 +69,7 @@ test("rerunning the seed leaves inactive and unrelated fields alone", async () =
   assert.deepEqual(tables, before);
   assert.deepEqual(
     Object.values(tables).map((t) => t.length),
-    [8, 64, 495],
+    [8, 64, 495, 12],
   );
 });
 
@@ -74,8 +80,12 @@ test("master endpoints exclude inactive children and parents and deny writes", a
   t.after(() => server.close());
   await once(server, "listening");
   const base = "http://127.0.0.1:" + server.address().port;
-  const { bloodGroups, districts, upazilas } = await (await globalThis.fetch(base)).json();
-  assert.deepEqual([bloodGroups.length, districts.length, upazilas.length], [4, 1, 1]);
+  const all = await (await globalThis.fetch(base)).json();
+  const { bloodGroups, districts, upazilas, cityCorporations } = all;
+  assert.deepEqual(
+    [bloodGroups.length, districts.length, upazilas.length, cityCorporations.length],
+    [4, 2, 1, 1],
+  );
   for (const query of [
     "districtId=2",
     "districtId=0",
@@ -89,6 +99,20 @@ test("master endpoints exclude inactive children and parents and deny writes", a
     assert.equal((await globalThis.fetch(base + "/districts", { method })).status, 404);
   assert.equal(await validArea(fixtureDb, "1", "2"), false);
   assert.equal(await validArea(fixtureDb, "2", "3"), false);
+  assert.equal((await globalThis.fetch(base + "/city-corporations?districtId=1")).status, 200);
+  assert.deepEqual(
+    (await (await globalThis.fetch(base + "/city-corporations?districtId=1")).json())
+      .cityCorporations,
+    cityCorporations,
+  );
+  assert.equal((await globalThis.fetch(base + "/city-corporations?districtId=2")).status, 400);
+  assert.equal((await globalThis.fetch(base + "/city-corporations?districtId=3")).status, 200);
+  assert.deepEqual(
+    (await (await globalThis.fetch(base + "/city-corporations?districtId=3")).json())
+      .cityCorporations,
+    [],
+  );
+  assert.equal((await globalThis.fetch(base + "/districts?districtId=1")).status, 400);
   assert.equal(await validGroup(fixtureDb, "A+"), "A+");
   assert.equal(await validGroup(fixtureDb, "test0"), "A+");
   assert.equal(await validGroup(fixtureDb, "A-"), null);

@@ -18,7 +18,9 @@ test("public feed fixes visibility, sort, limit and projection and cannot be ove
             _id: 0,
             bloodGroup: 1,
             districtId: 1,
+            locationType: 1,
             upazilaId: 1,
+            cityCorporationId: 1,
             neededAt: 1,
             hospital: 1,
             publicDescription: 1,
@@ -56,12 +58,15 @@ test("public feed fixes visibility, sort, limit and projection and cannot be ove
     neededAt: new Date(),
     bloodGroup: "A+",
     districtId: "1",
+    locationType: "upazila",
     upazilaId: "1",
+    cityCorporationId: null,
     message: "private",
     email: "secret",
     _id: "secret",
     requesterId: "secret",
     phone: "secret",
+    contactNumber: "01712345678",
   };
   for (let i = 0; i < 8; i++)
     rows.push({
@@ -85,9 +90,12 @@ test("public feed fixes visibility, sort, limit and projection and cannot be ove
     [7, 6, 5, 4, 3, 2].map((i) => ({
       bloodGroup: "A+",
       districtId: "1",
+      locationType: "upazila",
       upazilaId: "1",
+      cityCorporationId: null,
       hospital: "Hospital " + i,
       neededAt: base.neededAt.toISOString(),
     })),
   );
+  assert(items.every((item) => !Object.hasOwn(item, "contactNumber")));
 });

@@ -5,14 +5,32 @@ import { Button } from "@/components/ui/button";
 import { apiBase } from "./identity";
 
 type Place = { code: string; name: string; nameBn: string };
+export type RequestLocationType = "upazila" | "cityCorporation";
 export type Choices = {
   bloodGroups: { code: string; label: string }[];
   districts: Place[];
   upazilas: (Place & { districtId: string })[];
+  cityCorporations: (Place & { districtId: string })[];
 };
 
 export function isValidLocation(data: Choices, districtId: string, upazilaId: string) {
   return data.upazilas.some((a) => a.districtId === districtId && a.code === upazilaId);
+}
+
+export function isValidRequestLocation(
+  data: Choices,
+  districtId: string,
+  locationType: string,
+  upazilaId: string,
+  cityCorporationId: string,
+) {
+  if (locationType === "upazila") return isValidLocation(data, districtId, upazilaId);
+  return (
+    locationType === "cityCorporation" &&
+    data.cityCorporations.some(
+      (area) => area.districtId === districtId && area.code === cityCorporationId,
+    )
+  );
 }
 
 let pending: Promise<Choices> | undefined;
@@ -26,7 +44,7 @@ async function read(retry: boolean) {
   if (!response.ok) throw new Error();
   const data: Choices = await response.json();
   if (
-    ![data.bloodGroups, data.districts, data.upazilas].every(
+    ![data.bloodGroups, data.districts, data.upazilas, data.cityCorporations].every(
       (rows) => Array.isArray(rows) && rows.length,
     )
   )

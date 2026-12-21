@@ -19,16 +19,26 @@ test("P09 live Atlas request lifecycle, soft cancellation and exact cleanup", as
   const password = randomUUID();
   t.after(async () => {
     try {
+      const fixtures = await users
+        .find({ email: { $in: emails } }, { projection: { _id: 1, email: 1 } })
+        .toArray();
+      const ids = fixtures.map((fixture) => fixture._id);
       await db.collection("donationRequests").deleteMany({
         requesterEmail: { $in: emails },
       });
-      for (const email of emails) {
-        const fixture = await users.findOne({ email });
-        if (fixture) {
-          await db.collection("session").deleteMany({ userId: fixture._id });
-          await db.collection("account").deleteMany({ userId: fixture._id });
-          await users.deleteOne({ _id: fixture._id, email });
-        }
+      for (const fixture of fixtures) {
+        await db.collection("session").deleteMany({ userId: fixture._id });
+        await db.collection("account").deleteMany({ userId: fixture._id });
+        await users.deleteOne({ _id: fixture._id, email: fixture.email });
+      }
+      assert.equal(
+        await db.collection("donationRequests").countDocuments({ requesterEmail: { $in: emails } }),
+        0,
+      );
+      assert.equal(await users.countDocuments({ email: { $in: emails } }), 0);
+      if (ids.length) {
+        assert.equal(await db.collection("session").countDocuments({ userId: { $in: ids } }), 0);
+        assert.equal(await db.collection("account").countDocuments({ userId: { $in: ids } }), 0);
       }
     } finally {
       await pool.close();
@@ -81,19 +91,22 @@ test("P09 live Atlas request lifecycle, soft cancellation and exact cleanup", as
   const body = {
     recipientName: "Live Test Recipient",
     districtId: "1",
+    locationType: "upazila",
     upazilaId: "1",
+    cityCorporationId: null,
     hospital: "Live Test Hospital",
     address: "Private live test address",
     bloodGroup: "A+",
     donationDate: "2030-01-01",
     donationTime: "12:00",
     message: "Private live test message",
+    contactNumber: "+8801712345678",
   };
-  async function createRequest(token, recipientName) {
+  async function createRequest(token, recipientName, overrides = {}) {
     const response = await fetch(base, {
       method: "POST",
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-      body: JSON.stringify({ ...body, recipientName }),
+      body: JSON.stringify({ ...body, ...overrides, recipientName }),
     });
     assert.equal(response.status, 201);
     const result = await response.json();
@@ -126,6 +139,71 @@ test("P09 live Atlas request lifecycle, soft cancellation and exact cleanup", as
   assert(publicList.items.some((item) => item.id === requestId.toHexString()));
   assert(!Object.hasOwn(publicList.items.find((item) => item.id === requestId.toHexString()), "address"));
   assert(!Object.hasOwn(publicList.items.find((item) => item.id === requestId.toHexString()), "message"));
+  assert(!Object.hasOwn(publicList.items.find((item) => item.id === requestId.toHexString()), "contactNumber"));
+  assert.equal(initialRow.contactNumber, "01712345678");
+  const anonymousDetail = await fetch(base + "/" + requestId.toHexString());
+  assert.equal(anonymousDetail.status, 200);
+  assert.equal((await anonymousDetail.json()).contactNumber, undefined);
+  const ownerDetail = await fetch(base + "/" + requestId.toHexString(), {
+    headers: { authorization: "Bearer " + ownerToken },
+  });
+  assert.equal((await ownerDetail.json()).contactNumber, "01712345678");
+  const management = await fetch(base + "/management?page=1&pageSize=50", {
+    headers: { authorization: "Bearer " + adminToken },
+  });
+  assert.equal(management.status, 200);
+  assert.equal(
+    (await management.json()).items.find((item) => item.id === requestId.toHexString())
+      .contactNumber,
+    "01712345678",
+  );
+  const featured = await (await fetch(base + "/featured")).json();
+  assert(featured.items.every((item) => !Object.hasOwn(item, "contactNumber")));
+  const { row: cityRequest } = await createRequest(ownerToken, "Live City Corporation Request", {
+    districtId: "47",
+    locationType: "cityCorporation",
+    upazilaId: null,
+    cityCorporationId: "4",
+  });
+  assert.equal(cityRequest.upazilaId, null);
+  assert.equal(cityRequest.cityCorporationId, "4");
+  const cityFeatured = await (await fetch(base + "/featured")).json();
+  const cityFeaturedRequest = cityFeatured.items.find(
+    (item) => item.cityCorporationId === "4",
+  );
+  assert(cityFeaturedRequest);
+  assert.equal(cityFeaturedRequest.contactNumber, undefined);
+  const cityFilter = await fetch(
+    base + "?districtId=47&locationType=cityCorporation&cityCorporationId=4",
+  );
+  assert.equal(cityFilter.status, 200);
+  assert(
+    (await cityFilter.json()).items.some((item) => item.id === cityRequest._id.toHexString()),
+  );
+  const cityDetail = await fetch(base + "/" + cityRequest._id.toHexString());
+  assert.equal(cityDetail.status, 200);
+  const cityDetailBody = await cityDetail.json();
+  assert.equal(cityDetailBody.locationType, "cityCorporation");
+  assert.equal(cityDetailBody.cityCorporationId, "4");
+  assert.equal(cityDetailBody.contactNumber, undefined);
+  const cityEdited = await fetch(base + "/" + cityRequest._id.toHexString(), {
+    method: "PATCH",
+    headers: {
+      authorization: "Bearer " + ownerToken,
+      "content-type": "application/json",
+      "if-match": "1",
+    },
+    body: JSON.stringify({
+      districtId: "1",
+      locationType: "upazila",
+      upazilaId: "1",
+      cityCorporationId: null,
+    }),
+  });
+  assert.equal(cityEdited.status, 200);
+  const cityEditedBody = await cityEdited.json();
+  assert.equal(cityEditedBody.locationType, "upazila");
+  assert.equal(cityEditedBody.upazilaId, "1");
   for (const status of ["done"]) {
     const pendingResolve = await fetch(base + "/" + requestId.toHexString() + "/status", {
       method: "PATCH",
@@ -157,6 +235,10 @@ test("P09 live Atlas request lifecycle, soft cancellation and exact cleanup", as
     body: "{}",
   });
   assert.equal(claimed.status, 200);
+  const assignedDetail = await fetch(base + "/" + requestId.toHexString(), {
+    headers: { authorization: "Bearer " + donorToken },
+  });
+  assert.equal((await assignedDetail.json()).contactNumber, "01712345678");
 
   const replay = await fetch(base + "/" + requestId.toHexString() + "/confirm", {
     method: "POST",

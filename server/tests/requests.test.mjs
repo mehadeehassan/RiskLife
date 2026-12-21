@@ -20,6 +20,7 @@ function matches(row, query) {
           ? !actual.equals(value)
           : actual !== value;
       }
+      if (Object.hasOwn(expected, "$exists")) return (actual !== undefined) === expected.$exists;
       if (Object.hasOwn(expected, "$gt")) return actual > expected.$gt;
     }
     if (actual instanceof ObjectId && expected instanceof ObjectId) return actual.equals(expected);
@@ -114,6 +115,20 @@ async function setup(t) {
       name: "Test Volunteer",
       email: "volunteer@example.invalid",
     },
+    otherDonor: {
+      id: new ObjectId().toHexString(),
+      role: "donor",
+      status: "active",
+      name: "Other Donor",
+      email: "other@example.invalid",
+    },
+    stranger: {
+      id: new ObjectId().toHexString(),
+      role: "donor",
+      status: "active",
+      name: "Stranger",
+      email: "stranger@example.invalid",
+    },
   };
   const guard = (req, res, next) => {
     const id = req.headers.authorization?.replace(/^Bearer /, "");
@@ -138,13 +153,16 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   const body = {
     recipientName: "Recipient",
     districtId: "1",
+    locationType: "upazila",
     upazilaId: "1",
+    cityCorporationId: null,
     hospital: "Test Hospital",
     address: "Private address",
     bloodGroup: "A+",
     donationDate: "2030-01-01",
     donationTime: "12:00",
     message: "Private request message",
+    contactNumber: "+880 1712345678",
   };
   const anon = await fetch(base, {
     method: "POST",
@@ -158,6 +176,25 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
     body: JSON.stringify(body),
   });
   assert.equal(denied.status, 403);
+  const missingContact = await fetch(base, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + actors.donor.id },
+    body: JSON.stringify({ ...body, contactNumber: undefined }),
+  });
+  assert.equal(missingContact.status, 422);
+  const invalidContact = await fetch(base, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + actors.donor.id },
+    body: JSON.stringify({ ...body, contactNumber: "01212345678" }),
+  });
+  assert.equal(invalidContact.status, 422);
+  assert.match((await invalidContact.json()).fields.contactNumber, /01XXXXXXXXX/);
+  const malformedContact = await fetch(base, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + actors.donor.id },
+    body: JSON.stringify({ ...body, contactNumber: "017123\n45678" }),
+  });
+  assert.equal(malformedContact.status, 422);
   const adminDenied = await fetch(base, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + actors.admin.id },
@@ -179,6 +216,8 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   const detail = await created.json();
   assert.equal(detail.status, "pending");
   assert.equal(detail.requesterName, "Test Donor");
+  assert.equal(detail.contactNumber, "01712345678");
+  assert.equal(rows.at(-1).contactNumber, "01712345678");
   assert.equal(rows.at(-1).statusHistory[0].fromStatus, null);
   assert.equal(rows.at(-1).statusHistory[0].toStatus, "pending");
   const listing = await (await fetch(base)).json();
@@ -186,6 +225,96 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   assert.equal(listing.items[0].address, undefined);
   assert.equal(listing.items[0].message, undefined);
   assert.equal(listing.items[0].requesterEmail, undefined);
+  assert.equal(listing.items[0].contactNumber, undefined);
+  const districtOnly = await fetch(base + "?districtId=1");
+  assert.equal(districtOnly.status, 200);
+  assert.equal((await districtOnly.json()).items.length, 1);
+  const publicDetail = await fetch(base + "/" + detail.id);
+  assert.equal(publicDetail.status, 200);
+  assert.equal((await publicDetail.json()).contactNumber, undefined);
+  const otherDonorDetail = await fetch(base + "/" + detail.id, {
+    headers: { authorization: "Bearer " + actors.otherDonor.id },
+  });
+  assert.equal(otherDonorDetail.status, 200);
+  assert.equal((await otherDonorDetail.json()).contactNumber, undefined);
+  const ownerDetail = await fetch(base + "/" + detail.id, {
+    headers: { authorization: "Bearer " + actors.donor.id },
+  });
+  assert.equal((await ownerDetail.json()).contactNumber, "01712345678");
+  const createdRow = rows.at(-1);
+  createdRow.status = "inprogress";
+  createdRow.assignedDonorId = new ObjectId(actors.otherDonor.id);
+  const strangerDetail = await fetch(base + "/" + detail.id, {
+    headers: { authorization: "Bearer " + actors.stranger.id },
+  });
+  assert.equal(strangerDetail.status, 403);
+  const assignedDetail = await fetch(base + "/" + detail.id, {
+    headers: { authorization: "Bearer " + actors.otherDonor.id },
+  });
+  assert.equal((await assignedDetail.json()).contactNumber, "01712345678");
+  const management = await fetch(base + "/management?page=1&pageSize=10", {
+    headers: { authorization: "Bearer " + actors.admin.id },
+  });
+  assert.equal((await management.json()).items[0].contactNumber, "01712345678");
+  const featured = await (await fetch(base + "/featured")).json();
+  assert(featured.items.every((item) => !Object.hasOwn(item, "contactNumber")));
+});
+
+test("city corporation locations are validated separately from upazilas and filter correctly", async (t) => {
+  rows.length = 0;
+  const { base, actors } = await setup(t);
+  const body = {
+    recipientName: "City Recipient",
+    districtId: "1",
+    locationType: "cityCorporation",
+    upazilaId: null,
+    cityCorporationId: "1",
+    hospital: "City Hospital",
+    address: "Private address",
+    bloodGroup: "A+",
+    donationDate: "2030-01-01",
+    donationTime: "12:00",
+    message: "City request",
+    contactNumber: "01712345678",
+  };
+  const mismatch = await fetch(base, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer " + actors.donor.id,
+    },
+    body: JSON.stringify({ ...body, districtId: "47" }),
+  });
+  assert.equal(mismatch.status, 422);
+
+  const created = await fetch(base, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer " + actors.donor.id,
+    },
+    body: JSON.stringify(body),
+  });
+  assert.equal(created.status, 201);
+  const result = await created.json();
+  assert.equal(result.locationType, "cityCorporation");
+  assert.equal(result.upazilaId, null);
+  assert.equal(result.cityCorporationId, "1");
+  assert.equal(rows[0].upazilaId, null);
+  assert.equal(rows[0].cityCorporationId, "1");
+
+  const cityFilter = await fetch(
+    base + "?districtId=1&locationType=cityCorporation&cityCorporationId=1",
+  );
+  assert.equal(cityFilter.status, 200);
+  assert.equal((await cityFilter.json()).items[0].id, result.id);
+  const upazilaFilter = await fetch(base + "?districtId=1&locationType=upazila");
+  assert.equal(upazilaFilter.status, 200);
+  assert.equal((await upazilaFilter.json()).items.length, 0);
+  assert.equal(
+    (await fetch(base + "?districtId=1&cityCorporationId=1")).status,
+    400,
+  );
 });
 
 test("ownership, status authorization and atomic claim", async (t) => {
@@ -199,7 +328,9 @@ test("ownership, status authorization and atomic claim", async (t) => {
     requesterEmail: "owner@example.invalid",
     recipientName: "Recipient",
     districtId: "1",
+    locationType: "upazila",
     upazilaId: "1",
+    cityCorporationId: null,
     hospital: "Hospital",
     address: "Address",
     bloodGroup: "A+",

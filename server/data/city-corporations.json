@@ -1,0 +1,14 @@
+[
+  {"id":"1","districtId":"33","name":"Barishal City Corporation","bnName":"বরিশাল সিটি কর্পোরেশন"},
+  {"id":"2","districtId":"8","name":"Chattogram City Corporation","bnName":"চট্টগ্রাম সিটি কর্পোরেশন"},
+  {"id":"3","districtId":"1","name":"Cumilla City Corporation","bnName":"কুমিল্লা সিটি কর্পোরেশন"},
+  {"id":"4","districtId":"47","name":"Dhaka South City Corporation","bnName":"ঢাকা দক্ষিণ সিটি কর্পোরেশন"},
+  {"id":"5","districtId":"47","name":"Dhaka North City Corporation","bnName":"ঢাকা উত্তর সিটি কর্পোরেশন"},
+  {"id":"6","districtId":"41","name":"Gazipur City Corporation","bnName":"গাজীপুর সিটি কর্পোরেশন"},
+  {"id":"7","districtId":"43","name":"Narayanganj City Corporation","bnName":"নারায়ণগঞ্জ সিটি কর্পোরেশন"},
+  {"id":"8","districtId":"27","name":"Khulna City Corporation","bnName":"খুলনা সিটি কর্পোরেশন"},
+  {"id":"9","districtId":"62","name":"Mymensingh City Corporation","bnName":"ময়মনসিংহ সিটি কর্পোরেশন"},
+  {"id":"10","districtId":"15","name":"Rajshahi City Corporation","bnName":"রাজশাহী সিটি কর্পোরেশন"},
+  {"id":"11","districtId":"59","name":"Rangpur City Corporation","bnName":"রংপুর সিটি কর্পোরেশন"},
+  {"id":"12","districtId":"36","name":"Sylhet City Corporation","bnName":"সিলেট সিটি কর্পোরেশন"}
+]

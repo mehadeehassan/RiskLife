@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-/* global URL, document, innerWidth */
+/* global URL, document, history, innerWidth */
 import test from "node:test";
 import { chromium } from "playwright";
 
@@ -9,24 +9,44 @@ test("public request list, filters, detail conflict and responsive layout", asyn
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
   const errors = [];
+  const listQueries = [];
   page.on("pageerror", (error) => errors.push(error.name));
   await page.route("**/api/donation-requests?*", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/my") || url.pathname.endsWith("/management")) return route.continue();
+    listQueries.push(url.searchParams.toString());
     return route.fulfill({
       json: {
-        items: [{
-          id: "507f1f77bcf86cd799439011",
-          recipientName: "Test Recipient",
-          bloodGroup: "A+",
-          districtId: "1",
-          upazilaId: "1",
-          neededAt: "2030-01-01T06:00:00.000Z",
-          hospital: "Test Hospital",
-          status: "pending",
-          version: 1,
-          createdAt: "2026-01-01T00:00:00.000Z",
-        }],
+        items: [
+          {
+            id: "507f1f77bcf86cd799439011",
+            recipientName: "Test Recipient",
+            bloodGroup: "A+",
+            districtId: "1",
+            locationType: "upazila",
+            upazilaId: "1",
+            cityCorporationId: null,
+            neededAt: "2030-01-01T06:00:00.000Z",
+            hospital: "Test Hospital",
+            status: "pending",
+            version: 1,
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+          {
+            id: "507f1f77bcf86cd799439012",
+            recipientName: "City Recipient",
+            bloodGroup: "B+",
+            districtId: "47",
+            locationType: "cityCorporation",
+            upazilaId: null,
+            cityCorporationId: "4",
+            neededAt: "2030-01-01T06:00:00.000Z",
+            hospital: "City Hospital",
+            status: "pending",
+            version: 1,
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
         page: 1,
         pageSize: 10,
         total: 1,
@@ -52,22 +72,98 @@ test("public request list, filters, detail conflict and responsive layout", asyn
     route.fulfill({
       json: {
         bloodGroups: [{ code: "A_POSITIVE", label: "A+" }],
-        districts: [{ code: "1", name: "Cumilla", nameBn: "কুমিল্লা" }],
-        upazilas: [{ code: "1", name: "Debidwar", nameBn: "দেবিদ্বার", districtId: "1" }],
+        districts: [
+          { code: "1", name: "Cumilla", nameBn: "কুমিল্লা" },
+          { code: "47", name: "Dhaka", nameBn: "ঢাকা" },
+        ],
+        upazilas: [
+          { code: "1", name: "Debidwar", nameBn: "দেবিদ্বার", districtId: "1" },
+          { code: "365", name: "Savar", nameBn: "সাভার", districtId: "47" },
+        ],
+        cityCorporations: [
+          { code: "3", name: "Cumilla City Corporation", nameBn: "কুমিল্লা সিটি কর্পোরেশন", districtId: "1" },
+          { code: "4", name: "Dhaka South City Corporation", nameBn: "ঢাকা দক্ষিণ সিটি কর্পোরেশন", districtId: "47" },
+        ],
       },
     }),
   );
   await page.goto("http://localhost:3000/donation-requests");
   await page.getByText("Test Hospital").waitFor();
+  const backToHome = page.getByRole("link", { name: "Back to Home" });
+  assert.equal(await backToHome.getAttribute("href"), "/");
+  await page.getByText("Dhaka South City Corporation").waitFor();
   for (const width of [320, 360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width));
   }
-  await page.getByRole("link", { name: "View details" }).click();
+  const district = page.locator('select[name="districtId"]');
+  const locationType = page.locator('select[name="locationType"]');
+  const upazila = page.locator('select[name="upazilaId"]');
+  await district.selectOption("47");
+  await locationType.selectOption("upazila");
+  await upazila.selectOption("365");
+  await district.selectOption("1");
+  assert.equal(await locationType.inputValue(), "");
+  assert.equal(await upazila.inputValue(), "");
+  const cityFilterResponse = page.waitForResponse((response) => {
+    const query = new URL(response.url()).searchParams;
+    return query.get("locationType") === "cityCorporation" &&
+      query.get("cityCorporationId") === "3";
+  });
+  await locationType.selectOption("cityCorporation");
+  await page.locator('select[name="cityCorporationId"]').selectOption("3");
+  await cityFilterResponse;
+  assert(
+    listQueries.some(
+      (query) =>
+        query.includes("locationType=cityCorporation") &&
+        query.includes("cityCorporationId=3"),
+    ),
+  );
+  await page.locator('a[href="/donation-requests/507f1f77bcf86cd799439011"]').click();
   await page.getByText("Test Recipient").waitFor();
+  assert.equal(await page.getByRole("link", { name: "Back to Home" }).getAttribute("href"), "/");
   await page.getByRole("button", { name: "I can donate" }).click();
   await page.getByRole("heading", { name: "Confirm your donation" }).waitFor();
   await page.getByRole("button", { name: "Cancel" }).click();
   assert.equal(await page.getByRole("heading", { name: "Confirm your donation" }).count(), 0);
   assert.deepEqual(errors, []);
+});
+
+test("request list Back to Home supports direct entry and same-origin history", async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  page.setDefaultNavigationTimeout(10000);
+
+  await page.goto("http://localhost:3000/donation-requests", {
+    waitUntil: "domcontentloaded",
+  });
+  const directBack = page.getByRole("link", { name: "Back to Home" });
+  assert.equal(await directBack.getAttribute("href"), "/");
+  await directBack.click();
+  await page.getByRole("heading", { name: "Every type matters." }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/");
+
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Donation requests", exact: true })
+    .click();
+  await page.waitForURL((url) => url.pathname === "/donation-requests", {
+    waitUntil: "commit",
+    timeout: 10000,
+  });
+  await page.locator('select[name="districtId"]').waitFor();
+  const historyBeforeBack = await page.evaluate(() => ({
+    length: history.length,
+    referrer: document.referrer,
+  }));
+  assert(historyBeforeBack.length > 2);
+  assert.equal(new URL(historyBeforeBack.referrer).origin, "http://localhost:3000");
+  const previousBack = page.getByRole("link", { name: "Back to Home" });
+  await previousBack.click();
+  await page.getByRole("heading", { name: "Every type matters." }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/");
+  assert.equal(await page.evaluate(() => history.length), historyBeforeBack.length);
 });

@@ -13,6 +13,7 @@ export function snapshot(
   groups = source<string>("blood-groups"),
   districts = source<Place>("districts"),
   areas = source<Area>("upazilas"),
+  cityCorporations = source<Area>("city-corporations"),
 ) {
   function check(values: string[], size: number, table: string) {
     if (values.length !== size || new Set(values).size !== size)
@@ -31,15 +32,29 @@ export function snapshot(
     "upazilas",
   );
   check(
+    cityCorporations.map((area) => area.id),
+    12,
+    "city corporations",
+  );
+  check(
     areas.map((a) => a.districtId + ":" + a.name),
     495,
     "upazila names",
   );
+  check(
+    cityCorporations.map((area) => area.districtId + ":" + area.name),
+    12,
+    "city corporation names",
+  );
   const ids = new Set(districts.map((d) => d.id));
   const parents = new Set(areas.map((a) => a.districtId));
-  if (areas.some((a) => !ids.has(a.districtId)) || parents.size !== ids.size)
+  if (
+    areas.some((a) => !ids.has(a.districtId)) ||
+    parents.size !== ids.size ||
+    cityCorporations.some((area) => !ids.has(area.districtId))
+  )
     throw new Error("Invalid district relationship");
-  for (const place of [...districts, ...areas]) {
+  for (const place of [...districts, ...areas, ...cityCorporations]) {
     if (
       typeof place.id !== "string" ||
       !/^[1-9]\d*$/.test(place.id) ||
@@ -62,6 +77,9 @@ export function snapshot(
     })),
     districts: districts.toSorted(byName).map(place),
     upazilas: areas.toSorted(byName).map((a, i) => ({ ...place(a, i), districtId: a.districtId })),
+    cityCorporations: cityCorporations
+      .toSorted(byName)
+      .map((area, i) => ({ ...place(area, i), districtId: area.districtId })),
   };
 }
 
@@ -73,7 +91,7 @@ export async function seed(db: Db) {
     const collection = db.collection(name);
     await collection.createIndex({ code: 1 }, { unique: true });
     if (name === "bloodGroups") await collection.createIndex({ label: 1 }, { unique: true });
-    if (name === "upazilas")
+    if (name === "upazilas" || name === "cityCorporations")
       await collection.createIndex({ districtId: 1, isActive: 1, sortOrder: 1 });
     const existing = await collection
       .find(

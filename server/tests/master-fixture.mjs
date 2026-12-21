@@ -8,11 +8,21 @@ export const fixtureDb = {
       districts: [
         { code: "1", isActive: true },
         { code: "2", isActive: false },
+        { code: "3", isActive: true },
       ],
       upazilas: [
         { code: "1", districtId: "1", isActive: true },
         { code: "2", districtId: "1", isActive: false },
         { code: "3", districtId: "2", isActive: true },
+      ],
+      cityCorporations: [
+        {
+          code: "1",
+          districtId: "1",
+          name: "Cumilla City Corporation",
+          nameBn: "কুমিল্লা সিটি কর্পোরেশন",
+          isActive: true,
+        },
       ],
     }[name];
     function matching(query) {

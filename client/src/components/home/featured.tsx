@@ -12,7 +12,9 @@ import { apiBase } from "@/lib/identity";
 type RequestSummary = {
   bloodGroup: string;
   districtId: string;
-  upazilaId: string;
+  locationType?: "upazila" | "cityCorporation";
+  upazilaId: string | null;
+  cityCorporationId?: string | null;
   neededAt: string;
   hospital?: string;
   description?: string;
@@ -145,11 +147,26 @@ function Feed({ data, filter }: { data?: Choices | null; filter: string }) {
   return (
     <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
       {visible.map(
-        ({ bloodGroup, districtId, upazilaId, neededAt, hospital, description }, index) => {
+        ({
+          bloodGroup,
+          districtId,
+          locationType,
+          upazilaId,
+          cityCorporationId,
+          neededAt,
+          hospital,
+          description,
+        }, index) => {
           const district = data.districts.find((d) => d.code === districtId);
-          const area = data.upazilas.find(
-            (u) => u.districtId === districtId && u.code === upazilaId,
-          );
+          const area =
+            locationType === "cityCorporation"
+              ? data.cityCorporations.find(
+                  (entry) =>
+                    entry.districtId === districtId && entry.code === cityCorporationId,
+                )
+              : data.upazilas.find(
+                  (entry) => entry.districtId === districtId && entry.code === upazilaId,
+                );
           return (
             <Card key={index} className="space-y-4 border-t-4 border-t-primary break-words">
               <h3 className="font-display text-5xl text-primary">{bloodGroup}</h3>

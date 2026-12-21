@@ -1,292 +1,580 @@
 import assert from "node:assert/strict";
-/* global document, innerWidth, URL, setTimeout */
+/* global process, setTimeout, URL */
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { chromium } from "playwright";
 import { createDatabase } from "../../server/src/db/database.ts";
 import { readEnv } from "../../server/src/config/env.ts";
 
-test("P09 authenticated browser donor, admin and volunteer workflows", async (t) => {
-  const origin = "http://localhost:3000";
-  const api = "http://localhost:4000/api";
-  const pool = createDatabase(readEnv());
-  const db = await pool.connect();
-  const users = db.collection("user");
-  const password = randomUUID();
-  const suffix = randomUUID();
-  const emails = {
-    owner: "p09-browser-owner-" + suffix + "@example.invalid",
-    donor: "p09-browser-donor-" + suffix + "@example.invalid",
-    admin: "p09-browser-admin-" + suffix + "@example.invalid",
-    volunteer: "p09-browser-volunteer-" + suffix + "@example.invalid",
-  };
-  t.after(async () => {
-    try {
-      await db.collection("donationRequests").deleteMany({
-        requesterEmail: { $in: Object.values(emails) },
+test(
+  "P09 authenticated browser donor, admin and volunteer workflows",
+  { timeout: 9 * 60 * 1000 },
+  async () => {
+    const origin = "http://localhost:3000";
+    const api = "http://localhost:4000/api";
+    const timeout = 20_000;
+    const suffix = randomUUID();
+    const emails = {
+      owner: `p09-browser-owner-${suffix}@example.invalid`,
+      donor: `p09-browser-donor-${suffix}@example.invalid`,
+      admin: `p09-browser-admin-${suffix}@example.invalid`,
+      volunteer: `p09-browser-volunteer-${suffix}@example.invalid`,
+    };
+    const emailList = Object.values(emails);
+    const password = randomUUID();
+    const pool = createDatabase(readEnv());
+    let db;
+    let users;
+    let browser;
+    let page;
+    let stage = "connecting to the test database";
+    const pageErrors = [];
+    const sessions = new Map();
+    const testNames = {
+      owner: `P09 ${suffix.slice(0, 8)} Owner Cancellation`,
+      admin: `P09 ${suffix.slice(0, 8)} Admin Cancellation`,
+      volunteerPending: `P09 ${suffix.slice(0, 8)} Volunteer Pending`,
+      volunteerInProgress: `P09 ${suffix.slice(0, 8)} Volunteer In Progress`,
+    };
+    const hospitals = {
+      owner: `P09-${suffix.slice(0, 12)} Owner Hospital`,
+      admin: `P09-${suffix.slice(0, 12)} Admin Hospital`,
+      volunteerPending: `P09-${suffix.slice(0, 12)} Pending Hospital`,
+      volunteerInProgress: `P09-${suffix.slice(0, 12)} InProgress Hospital`,
+    };
+    const baseRequest = (recipientName, hospital) => ({
+      recipientName,
+      districtId: "1",
+      upazilaId: "1",
+      hospital,
+      address: "Disposable private address",
+      bloodGroup: "A+",
+      donationDate: "2030-01-01",
+      donationTime: "12:00",
+      message: "Disposable private message",
+      contactNumber: "01712345678",
+    });
+
+    function mark(nextStage) {
+      stage = nextStage;
+      process.stderr.write(`[P09 browser] ${stage}\n`);
+    }
+
+    async function visible(locator, label) {
+      try {
+        await locator.waitFor({ state: "visible", timeout });
+      } catch (error) {
+        const alerts = page ? await page.locator('[role="alert"]').allTextContents().catch(() => []) : [];
+        throw new Error(
+          `${label} was not visible at ${page?.url() ?? "<no page>"}; alerts: ${alerts.join(" | ") || "<none>"}`,
+          { cause: error },
+        );
+      }
+    }
+
+    async function navigate(path) {
+      mark(`navigating to ${path}`);
+      await page.goto(origin + path, { waitUntil: "domcontentloaded", timeout });
+    }
+
+    async function waitForUrl(path) {
+      mark(`waiting for ${path}`);
+      await page.waitForURL((url) => url.pathname === path, { timeout });
+    }
+
+    async function waitForResponse(predicate, label) {
+      try {
+        return await page.waitForResponse(predicate, { timeout });
+      } catch (error) {
+        throw new Error(`${label} response did not arrive at ${page.url()}`, { cause: error });
+      }
+    }
+
+    async function expectStatus(response, expected, label) {
+      const actual = response.status();
+      const details = actual === expected ? "" : `; response: ${await response.text()}`;
+      assert.equal(actual, expected, `${label}${details}`);
+    }
+
+    async function apiRequest(method, path, token, data, headers = {}) {
+      const options = {
+        timeout,
+        headers: {
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+          ...headers,
+        },
+      };
+      if (data !== undefined) options.data = data;
+      return page.request[method.toLowerCase()](api + path, options);
+    }
+
+    async function signup(email, name) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await page.request.post(origin + "/api/auth/sign-up/email", {
+          timeout,
+          headers: { origin },
+          data: {
+            name,
+            email,
+            password,
+            districtId: "1",
+            upazilaId: "1",
+            bloodGroup: "A+",
+          },
+        });
+        if (response.status() === 429 && attempt === 0) {
+          const retryAfterHeader = response.headers()["retry-after"];
+          const retryAfter = retryAfterHeader === undefined ? 60 : Number(retryAfterHeader);
+          assert(Number.isFinite(retryAfter) && retryAfter > 0 && retryAfter <= 120);
+          await new Promise((resolve) => setTimeout(resolve, (retryAfter + 0.25) * 1000));
+          continue;
+        }
+        await expectStatus(response, 201, `Signup for disposable ${name}`);
+        sessions.set(email, await page.context().cookies(origin));
+        return;
+      }
+      throw new Error(`Signup for disposable ${name} did not complete after the advertised rate-limit window.`);
+    }
+
+    async function applySession(email) {
+      const cookies = sessions.get(email);
+      assert(cookies?.length, `Missing disposable session for ${email}`);
+      await page.context().clearCookies();
+      await page.context().addCookies(cookies);
+    }
+
+    async function bearer(email) {
+      await applySession(email);
+      const response = await page.request.get(origin + "/api/auth/token", { timeout });
+      await expectStatus(response, 200, "JWT issuance for a disposable browser actor");
+      return (await response.json()).token;
+    }
+
+    async function confirmAndWait(button, pattern, label, predicate, responseLabel) {
+      const dialogPromise = page.waitForEvent("dialog", { timeout }).then(async (dialog) => {
+        const message = dialog.message();
+        process.stderr.write(`[P09 browser] ${label}: dialog opened\n`);
+        await dialog.accept();
+        process.stderr.write(`[P09 browser] ${label}: dialog accepted\n`);
+        assert.match(message, pattern, label);
       });
-      for (const email of Object.values(emails)) {
+      const responsePromise = waitForResponse(predicate, responseLabel).then((response) => {
+        process.stderr.write(`[P09 browser] ${responseLabel}: HTTP ${response.status()}\n`);
+        return response;
+      });
+      process.stderr.write(`[P09 browser] ${label}: clicking button\n`);
+      const actionPromise = button.click({ timeout }).then(() => {
+        process.stderr.write(`[P09 browser] ${label}: click completed\n`);
+      });
+      const [, , response] = await Promise.all([actionPromise, dialogPromise, responsePromise]);
+      process.stderr.write(`[P09 browser] ${label}: action and response completed\n`);
+      return response;
+    }
+
+    async function selectStatus(value) {
+      const urlPart = page.url().includes("all-blood-donation-request")
+        ? "/donation-requests/management?"
+        : "/donation-requests/my?";
+      const responsePromise = waitForResponse(
+        (response) =>
+          response.url().includes(urlPart) &&
+          new URL(response.url()).searchParams.get("status") === value,
+        `Request history/queue filter "${value}"`,
+      );
+      await page.getByLabel("Status").selectOption(value, { timeout });
+      const response = await responsePromise;
+      await expectStatus(response, 200, `Load status filter "${value}"`);
+    }
+
+    async function createViaApi(token, recipientName, hospital) {
+      const response = await apiRequest(
+        "POST",
+        "/donation-requests",
+        token,
+        baseRequest(recipientName, hospital),
+        { "content-type": "application/json" },
+      );
+      await expectStatus(response, 201, `Create disposable request "${recipientName}"`);
+      return db.collection("donationRequests").findOne({
+        requesterEmail: emails.owner,
+        recipientName,
+      });
+    }
+
+    async function cleanup() {
+      mark("cleaning exact disposable records");
+      const fixtures = await users
+        .find({ email: { $in: emailList } }, { projection: { _id: 1, email: 1 } })
+        .toArray();
+      const ids = fixtures.map((fixture) => fixture._id);
+      await db.collection("donationRequests").deleteMany({ requesterEmail: { $in: emailList } });
+      for (const fixture of fixtures) {
+        await db.collection("session").deleteMany({ userId: fixture._id });
+        await db.collection("account").deleteMany({ userId: fixture._id });
+        await users.deleteOne({ _id: fixture._id, email: fixture.email });
+      }
+      assert.equal(
+        await db.collection("donationRequests").countDocuments({ requesterEmail: { $in: emailList } }),
+        0,
+        "Disposable request cleanup left test requests behind.",
+      );
+      assert.equal(await users.countDocuments({ email: { $in: emailList } }), 0, "Disposable user cleanup failed.");
+      if (ids.length) {
+        assert.equal(await db.collection("session").countDocuments({ userId: { $in: ids } }), 0);
+        assert.equal(await db.collection("account").countDocuments({ userId: { $in: ids } }), 0);
+      }
+    }
+
+    try {
+      db = await pool.connect();
+      users = db.collection("user");
+      browser = await chromium.launch();
+      page = await browser.newPage();
+      page.setDefaultTimeout(timeout);
+      page.setDefaultNavigationTimeout(timeout);
+      page.on("pageerror", (error) => pageErrors.push(error.message));
+
+      mark("creating unique disposable identities");
+      await signup(emails.owner, "P09 Browser Owner");
+      await signup(emails.donor, "P09 Browser Donor");
+      await signup(emails.admin, "P09 Browser Admin");
+      await signup(emails.volunteer, "P09 Browser Volunteer");
+      for (const [email, role] of [
+        [emails.admin, "admin"],
+        [emails.volunteer, "volunteer"],
+      ]) {
         const fixture = await users.findOne({ email });
-        if (fixture) {
-          await db.collection("session").deleteMany({ userId: fixture._id });
-          await db.collection("account").deleteMany({ userId: fixture._id });
-          await users.deleteOne({ _id: fixture._id, email });
+        assert(fixture);
+        await users.updateOne({ _id: fixture._id, email }, { $set: { role } });
+      }
+
+      mark("donor creating and viewing a request");
+      const ownerToken = await bearer(emails.owner);
+      await navigate("/dashboard/create-donation-request");
+      await visible(page.locator('input[name="recipientName"]'), "Request creation form");
+      await page.locator('input[name="recipientName"]').fill(testNames.owner);
+      await page.locator('input[name="bloodGroup"][value="A+"]').check({ force: true });
+      await page.locator('select[name="districtId"]').selectOption("47", { timeout });
+      await page.locator('select[name="locationType"]').selectOption("cityCorporation", { timeout });
+      await page.locator('select[name="cityCorporationId"]').selectOption("4", { timeout });
+      await page.locator('input[name="hospital"]').fill(hospitals.owner);
+      await page.locator('input[name="contactNumber"]').fill("01212345678");
+      await page.locator('textarea[name="address"]').fill("Disposable private address");
+      await page.locator('input[name="donationDate"]').fill("2030-01-01");
+      await page.locator('input[name="donationTime"]').fill("12:00");
+      await page.locator('textarea[name="message"]').fill("Disposable private message");
+      await page.getByRole("button", { name: "Create request" }).click({ timeout });
+      await visible(
+        page.getByRole("alert").filter({ hasText: "valid Bangladesh mobile number" }),
+        "Invalid contact number feedback",
+      );
+      await page.locator('input[name="contactNumber"]').fill("+880 1712345678");
+      const createResponsePromise = waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/donation-requests" &&
+          response.request().method() === "POST",
+        "Donor request creation",
+      );
+      await page.getByRole("button", { name: "Create request" }).click({ timeout });
+      const createResponse = await createResponsePromise;
+      await expectStatus(createResponse, 201, "Create request in the browser");
+      await waitForUrl("/dashboard/my-donation-requests");
+      await visible(page.getByText(testNames.owner, { exact: true }), "New request in My Requests");
+      const ownerRequest = await db.collection("donationRequests").findOne({
+        requesterEmail: emails.owner,
+        recipientName: testNames.owner,
+      });
+      assert(ownerRequest);
+      assert.equal(ownerRequest.contactNumber, "01712345678");
+      assert.equal(ownerRequest.locationType, "cityCorporation");
+      assert.equal(ownerRequest.districtId, "47");
+      assert.equal(ownerRequest.cityCorporationId, "4");
+      assert.equal(ownerRequest.upazilaId, null);
+      const ownerRequestCard = page.locator('[data-slot="card"]').filter({ hasText: testNames.owner });
+      await visible(ownerRequestCard.getByText("Pending", { exact: true }), "Pending request status");
+
+      mark("verifying another donor cannot cancel or see the owner's history");
+      const donorToken = await bearer(emails.donor);
+      await navigate("/dashboard/my-donation-requests");
+      await visible(page.getByText("No donation requests", { exact: false }), "Other donor's empty request history");
+      await navigate(`/donation-requests/${ownerRequest._id.toHexString()}`);
+      await visible(page.getByText(testNames.owner, { exact: true }), "Public request detail for other donor");
+      assert.equal(await page.locator('a[href^="tel:"]').count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Cancel request", exact: true }).count(), 0);
+      const crossOwnerCancel = await apiRequest(
+        "PATCH",
+        `/donation-requests/${ownerRequest._id.toHexString()}/status`,
+        donorToken,
+        { status: "canceled" },
+        { "content-type": "application/json", "if-match": "1" },
+      );
+      await expectStatus(crossOwnerCancel, 403, "Another donor cancelling the owner's request");
+      let storedOwnerRequest = await db.collection("donationRequests").findOne({ _id: ownerRequest._id });
+      assert.equal(storedOwnerRequest.status, "pending");
+
+      mark("donor editing and canceling their pending request");
+      await applySession(emails.owner);
+      await navigate("/dashboard/my-donation-requests");
+      await visible(ownerRequestCard, "Owner request history");
+      await page.getByRole("link", { name: "Edit", exact: true }).click({ timeout });
+      await visible(page.getByText("Edit donation request", { exact: true }), "Request editor");
+      await visible(page.locator('input[name="contactNumber"]'), "Request phone field");
+      assert.equal(await page.locator('input[name="contactNumber"]').inputValue(), "01712345678");
+      assert.equal(await page.locator('select[name="locationType"]').inputValue(), "cityCorporation");
+      assert.equal(await page.locator('select[name="cityCorporationId"]').inputValue(), "4");
+      await page.locator('input[name="recipientName"]').fill(testNames.owner + " Updated");
+      const editResponsePromise = waitForResponse(
+        (response) =>
+          response.url().endsWith(`/donation-requests/${ownerRequest._id.toHexString()}`) &&
+          response.request().method() === "PATCH",
+        "Donor request edit",
+      );
+      await page.getByRole("button", { name: "Save changes" }).click({ timeout });
+      await expectStatus(await editResponsePromise, 200, "Edit own request in the browser");
+      await waitForUrl("/dashboard/my-donation-requests");
+      const ownerUpdatedCard = page
+        .locator('[data-slot="card"]')
+        .filter({ hasText: testNames.owner + " Updated" });
+      await visible(ownerUpdatedCard, "Updated request in history");
+
+      storedOwnerRequest = await db.collection("donationRequests").findOne({ _id: ownerRequest._id });
+      assert(storedOwnerRequest);
+      await page.getByRole("link", { name: "Edit", exact: true }).click({ timeout });
+      await visible(page.getByText("Edit donation request", { exact: true }), "Request editor before cancellation");
+      const ownerCancelResponse = await confirmAndWait(
+        page.getByRole("button", { name: "Cancel request", exact: true }),
+        /cancel.*remain in your request history/i,
+        "Owner cancellation dialog",
+        (response) =>
+          response.url().endsWith(`/donation-requests/${ownerRequest._id.toHexString()}/status`) &&
+          response.request().method() === "PATCH",
+        "Owner cancellation",
+      );
+      await expectStatus(ownerCancelResponse, 200, "Cancel own pending request in the browser");
+      mark("owner cancellation returned HTTP 200");
+      await waitForUrl("/dashboard/my-donation-requests");
+      const ownerCanceledCard = page
+        .locator('[data-slot="card"]')
+        .filter({ hasText: testNames.owner + " Updated" });
+      await visible(ownerCanceledCard, "Canceled request in owner history");
+      await visible(ownerCanceledCard.getByText("Canceled", { exact: true }), "Canceled status badge");
+      assert.equal(await page.getByRole("link", { name: "Edit", exact: true }).count(), 0);
+      assert.equal(await page.getByRole("link", { name: "View", exact: true }).count(), 0);
+      for (const action of ["Cancel request", "I can donate", "Mark done"])
+        assert.equal(await page.getByRole("button", { name: action, exact: true }).count(), 0, action);
+      const canceledOwnerRequest = await db.collection("donationRequests").findOne({ _id: ownerRequest._id });
+      assert(canceledOwnerRequest);
+      assert.equal(canceledOwnerRequest.status, "canceled");
+      assert.equal(canceledOwnerRequest.address, "Disposable private address");
+      assert.equal(canceledOwnerRequest.statusHistory.at(-1).fromStatus, "pending");
+      assert.equal(canceledOwnerRequest.statusHistory.at(-1).toStatus, "canceled");
+      await selectStatus("canceled");
+      await visible(page.getByText(testNames.owner + " Updated", { exact: true }), "Canceled status filter result");
+
+      mark("verifying canceled requests are absent from public and featured listings");
+      const publicListResponse = await apiRequest("GET", "/donation-requests");
+      await expectStatus(publicListResponse, 200, "Public request list");
+      assert(!(await publicListResponse.json()).items.some((item) => item.id === ownerRequest._id.toHexString()));
+      const featuredResponse = await apiRequest("GET", "/donation-requests/featured");
+      await expectStatus(featuredResponse, 200, "Featured request list");
+      assert(!(await featuredResponse.json()).items.some((item) => item.hospital === hospitals.owner));
+      const canceledDelete = await apiRequest(
+        "DELETE",
+        `/donation-requests/${ownerRequest._id.toHexString()}`,
+        ownerToken,
+        undefined,
+        { "if-match": String(canceledOwnerRequest.version) },
+      );
+      await expectStatus(canceledDelete, 404, "Removed permanent-delete route");
+      assert.equal((await db.collection("donationRequests").findOne({ _id: ownerRequest._id })).status, "canceled");
+
+      mark("admin managing and canceling an eligible pending request");
+      const adminPending = await createViaApi(ownerToken, testNames.admin, hospitals.admin);
+      assert(adminPending);
+      const adminToken = await bearer(emails.admin);
+      const adminCreate = await apiRequest(
+        "POST",
+        "/donation-requests",
+        adminToken,
+        baseRequest("P09 Admin Must Not Create", hospitals.admin),
+        { "content-type": "application/json" },
+      );
+      await expectStatus(adminCreate, 403, "Admin request creation");
+      await applySession(emails.admin);
+      const adminQueueLoad = waitForResponse(
+        (response) => {
+          const url = new URL(response.url());
+          return url.pathname === "/api/donation-requests/management" && !url.searchParams.has("status");
+        },
+        "Initial admin management queue",
+      );
+      await navigate("/dashboard/all-blood-donation-request");
+      await visible(page.getByText("All donation requests", { exact: true }), "Admin management queue");
+      await expectStatus(await adminQueueLoad, 200, "Initial admin management queue");
+      await selectStatus("pending");
+      const adminCard = page.locator('[data-slot="card"]').filter({ hasText: testNames.admin });
+      await visible(adminCard, "Admin's pending request in management queue");
+      const adminCancelResponse = await confirmAndWait(
+        adminCard.getByRole("button", { name: "Cancel request", exact: true }),
+        /remain in the database/i,
+        "Admin cancellation dialog",
+        (response) =>
+          response.url().endsWith(`/donation-requests/${adminPending._id.toHexString()}/status`) &&
+          response.request().method() === "PATCH",
+        "Admin pending cancellation",
+      );
+      await expectStatus(adminCancelResponse, 200, "Admin cancel pending request");
+      await visible(page.getByText("Request canceled.", { exact: true }), "Admin cancellation feedback");
+      assert.equal(
+        (await db.collection("donationRequests").findOne({ _id: adminPending._id })).status,
+        "canceled",
+      );
+      assert.equal(await page.getByRole("link", { name: "Create request", exact: true }).count(), 0);
+      await navigate("/dashboard/create-donation-request");
+      await waitForUrl("/dashboard");
+
+      mark("verifying volunteer pending restrictions");
+      const volunteerPending = await createViaApi(ownerToken, testNames.volunteerPending, hospitals.volunteerPending);
+      assert(volunteerPending);
+      const volunteerInProgress = await createViaApi(
+        ownerToken,
+        testNames.volunteerInProgress,
+        hospitals.volunteerInProgress,
+      );
+      assert(volunteerInProgress);
+      const claimByDonor = await apiRequest(
+        "POST",
+        `/donation-requests/${volunteerInProgress._id.toHexString()}/confirm`,
+        donorToken,
+        {},
+        { "content-type": "application/json", "if-match": "1" },
+      );
+      await expectStatus(claimByDonor, 200, "Donor claim before volunteer resolution");
+      const volunteerToken = await bearer(emails.volunteer);
+      await applySession(emails.volunteer);
+      const volunteerQueueLoad = waitForResponse(
+        (response) => {
+          const url = new URL(response.url());
+          return url.pathname === "/api/donation-requests/management" && !url.searchParams.has("status");
+        },
+        "Initial volunteer management queue",
+      );
+      await navigate("/dashboard/all-blood-donation-request");
+      await visible(page.getByText("Volunteer request queue", { exact: true }), "Volunteer management queue");
+      await expectStatus(await volunteerQueueLoad, 200, "Initial volunteer management queue");
+      await selectStatus("pending");
+      const volunteerPendingCard = page
+        .locator('[data-slot="card"]')
+        .filter({ hasText: testNames.volunteerPending });
+      await visible(volunteerPendingCard, "Volunteer pending request in queue");
+      assert.equal(await volunteerPendingCard.getByRole("link", { name: "Edit", exact: true }).count(), 0);
+      assert.equal(await volunteerPendingCard.getByRole("button", { name: "Cancel request", exact: true }).count(), 0);
+      assert.equal(await volunteerPendingCard.getByRole("button", { name: "I can donate", exact: true }).count(), 0);
+
+      const volunteerCreate = await apiRequest(
+        "POST",
+        "/donation-requests",
+        volunteerToken,
+        baseRequest("P09 Volunteer Must Not Create", hospitals.volunteerPending),
+        { "content-type": "application/json" },
+      );
+      await expectStatus(volunteerCreate, 403, "Volunteer request creation");
+      const volunteerEdit = await apiRequest(
+        "PATCH",
+        `/donation-requests/${volunteerPending._id.toHexString()}`,
+        volunteerToken,
+        { recipientName: testNames.volunteerPending + " Edited" },
+        { "content-type": "application/json", "if-match": "1" },
+      );
+      await expectStatus(volunteerEdit, 403, "Volunteer pending request edit");
+      const volunteerCancelPending = await apiRequest(
+        "PATCH",
+        `/donation-requests/${volunteerPending._id.toHexString()}/status`,
+        volunteerToken,
+        { status: "canceled" },
+        { "content-type": "application/json", "if-match": "1" },
+      );
+      await expectStatus(volunteerCancelPending, 403, "Volunteer pending cancellation");
+      const volunteerClaim = await apiRequest(
+        "POST",
+        `/donation-requests/${volunteerPending._id.toHexString()}/confirm`,
+        volunteerToken,
+        {},
+        { "content-type": "application/json", "if-match": "1" },
+      );
+      await expectStatus(volunteerClaim, 403, "Volunteer pending claim");
+      assert.equal(
+        (await db.collection("donationRequests").findOne({ _id: volunteerPending._id })).status,
+        "pending",
+      );
+      await navigate("/dashboard/create-donation-request");
+      await waitForUrl("/dashboard");
+
+      mark("verifying unchanged volunteer in-progress resolution");
+      const volunteerInProgressQueueLoad = waitForResponse(
+        (response) => {
+          const url = new URL(response.url());
+          return url.pathname === "/api/donation-requests/management" && !url.searchParams.has("status");
+        },
+        "Reloaded volunteer management queue",
+      );
+      await navigate("/dashboard/all-blood-donation-request");
+      await visible(page.getByText("Volunteer request queue", { exact: true }), "Volunteer management queue");
+      await expectStatus(await volunteerInProgressQueueLoad, 200, "Reloaded volunteer management queue");
+      await selectStatus("inprogress");
+      const volunteerInProgressCard = page
+        .locator('[data-slot="card"]')
+        .filter({ hasText: testNames.volunteerInProgress });
+      await visible(volunteerInProgressCard, "Assigned request in volunteer queue");
+      const volunteerCancelResponse = await confirmAndWait(
+        volunteerInProgressCard.getByRole("button", { name: "Cancel request", exact: true }),
+        /remain in the database/i,
+        "Volunteer in-progress cancellation dialog",
+        (response) =>
+          response.url().endsWith(`/donation-requests/${volunteerInProgress._id.toHexString()}/status`) &&
+          response.request().method() === "PATCH",
+        "Volunteer in-progress resolution",
+      );
+      await expectStatus(volunteerCancelResponse, 200, "Existing volunteer in-progress cancellation");
+      await visible(page.getByText("Request canceled.", { exact: true }), "Volunteer resolution feedback");
+      const finalVolunteerRequest = await db
+        .collection("donationRequests")
+        .findOne({ _id: volunteerInProgress._id });
+      assert.equal(finalVolunteerRequest.status, "canceled");
+      assert.equal(finalVolunteerRequest.statusHistory.at(-1).fromStatus, "inprogress");
+      assert.equal(finalVolunteerRequest.statusHistory.at(-1).toStatus, "canceled");
+
+      mark("checking all canceled requests remain excluded from public feeds");
+      const finalPublicResponse = await apiRequest("GET", "/donation-requests");
+      await expectStatus(finalPublicResponse, 200, "Final public request list");
+      const finalPublicIds = new Set((await finalPublicResponse.json()).items.map((item) => item.id));
+      for (const request of [ownerRequest, adminPending, volunteerInProgress])
+        assert(!finalPublicIds.has(request._id.toHexString()));
+      const finalFeaturedResponse = await apiRequest("GET", "/donation-requests/featured");
+      await expectStatus(finalFeaturedResponse, 200, "Final featured request list");
+      const finalFeatured = await finalFeaturedResponse.json();
+      for (const hospital of [hospitals.owner, hospitals.admin, hospitals.volunteerInProgress])
+        assert(!finalFeatured.items.some((item) => item.hospital === hospital));
+    } catch (error) {
+      const alerts = page ? await page.locator('[role="alert"]').allTextContents().catch(() => []) : [];
+      const details = [
+        `stage=${stage}`,
+        `url=${page?.url() ?? "<no page>"}`,
+        `alerts=${alerts.join(" | ") || "<none>"}`,
+        `pageErrors=${pageErrors.join(" | ") || "<none>"}`,
+        `cause=${error instanceof Error ? error.message : String(error)}`,
+      ].join("; ");
+      throw new Error(`P09 authenticated browser verification failed: ${details}`, { cause: error });
+    } finally {
+      try {
+        if (db && users) await cleanup();
+      } finally {
+        try {
+          await browser?.close();
+        } finally {
+          await pool.close();
         }
       }
-    } finally {
-      await pool.close();
     }
-  });
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  page.setDefaultTimeout(20000);
-  const widths = [320, 360, 390, 768, 1024, 1440];
-  const sessions = new Map();
-
-  async function signup(roleEmail, name) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const response = await page.request.post(origin + "/api/auth/sign-up/email", {
-        headers: { origin },
-        data: {
-          name,
-          email: roleEmail,
-          password,
-          districtId: "1",
-          upazilaId: "1",
-          bloodGroup: "A+",
-        },
-      });
-      if (response.status() === 429 && attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 61000));
-        continue;
-      }
-      assert.equal(response.status(), 201);
-      sessions.set(roleEmail, await page.context().cookies(origin));
-      return;
-    }
-  }
-
-  async function applySession(roleEmail) {
-    const cookies = sessions.get(roleEmail);
-    assert(cookies?.length);
-    await page.context().clearCookies();
-    await page.context().addCookies(cookies);
-  }
-
-  async function bearer(roleEmail) {
-    await applySession(roleEmail);
-    const response = await page.request.get(origin + "/api/auth/token");
-    assert.equal(response.status(), 200);
-    return (await response.json()).token;
-  }
-
-  async function responsive() {
-    for (const width of widths) {
-      await page.setViewportSize({ width, height: 850 });
-      assert(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-        String(width),
-      );
-    }
-  }
-
-  await signup(emails.owner, "P09 Browser Owner");
-  await signup(emails.donor, "P09 Browser Donor");
-  await signup(emails.admin, "P09 Browser Admin");
-  await signup(emails.volunteer, "P09 Browser Volunteer");
-
-  for (const [email, role] of [
-    [emails.admin, "admin"],
-    [emails.volunteer, "volunteer"],
-  ]) {
-    const fixture = await users.findOne({ email });
-    assert(fixture);
-    await users.updateOne({ _id: fixture._id, email }, { $set: { role } });
-  }
-
-  await applySession(emails.owner);
-  await page.goto(origin + "/dashboard/create-donation-request", { waitUntil: "networkidle" });
-  await page.locator('input[name="recipientName"]').fill("P09 Browser Recipient");
-  await page.locator('input[name="bloodGroup"][value="A+"]').check({ force: true });
-  await page.locator('select[name="districtId"]').count();
-  await page.locator('select[name="districtId"]').selectOption("1");
-  await page.locator('select[name="upazilaId"]').selectOption("1");
-  await page.locator('input[name="hospital"]').fill("P09 Browser Hospital");
-  await page.locator('textarea[name="address"]').fill("P09 Browser private address");
-  await page.locator('input[name="donationDate"]').fill("2030-01-01");
-  await page.locator('input[name="donationTime"]').fill("12:00");
-  await page.locator('textarea[name="message"]').fill("P09 Browser private message");
-  await page.getByRole("button", { name: "Create request" }).click();
-  await page.waitForURL(origin + "/dashboard/my-donation-requests", { timeout: 20000 });
-  await page.getByText("P09 Browser Recipient").waitFor();
-  await responsive();
-
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
-  await page.getByText("Edit donation request").waitFor();
-  await page.locator('input[name="recipientName"]').fill("P09 Browser Recipient Updated");
-  await page.getByRole("button", { name: "Save changes" }).click();
-  try {
-    await page.waitForURL(origin + "/dashboard/my-donation-requests", { timeout: 20000 });
-  } catch {
-    const errors = await page.locator('[role="alert"]').allTextContents();
-    throw new Error(`Request edit did not complete at ${new URL(page.url()).pathname}: ${errors.join(" ")}`);
-  }
-  await page.getByText("P09 Browser Recipient Updated").waitFor();
-
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
-  const pendingRequest = await db.collection("donationRequests").findOne({
-    requesterEmail: emails.owner,
-    recipientName: "P09 Browser Recipient Updated",
-  });
-  assert(pendingRequest);
-  const cancelResponsePromise = page.waitForResponse(
-    (response) =>
-      response.url().endsWith("/donation-requests/" + pendingRequest._id.toHexString() + "/status") &&
-      response.request().method() === "PATCH",
-  );
-  const ownerDialog = new Promise((resolve, reject) => {
-    page.once("dialog", (dialog) => {
-      const message = dialog.message();
-      void dialog.accept().then(() => resolve(message), reject);
-    });
-  });
-  await page.getByRole("button", { name: "Cancel request" }).click();
-  assert.match(await ownerDialog, /cancel.*remain in your request history/i);
-  const cancelResponse = await cancelResponsePromise;
-  assert.equal(cancelResponse.status(), 200, await cancelResponse.text());
-  await page.waitForURL(origin + "/dashboard/my-donation-requests", { timeout: 20000 });
-  assert.equal(await page.getByRole("link", { name: "Edit", exact: true }).count(), 0);
-  assert.equal(await page.getByRole("link", { name: "View", exact: true }).count(), 0);
-  const canceledRequest = await db.collection("donationRequests").findOne({
-    requesterEmail: emails.owner,
-    recipientName: "P09 Browser Recipient Updated",
-  });
-  assert(canceledRequest);
-  assert.equal(canceledRequest.status, "canceled");
-  assert.equal(canceledRequest.address, "P09 Browser private address");
-  assert.equal(canceledRequest.statusHistory.at(-1).fromStatus, "pending");
-  assert.equal(canceledRequest.statusHistory.at(-1).toStatus, "canceled");
-
-  const cancelFilter = page.getByLabel("Status");
-  const canceledHistoryResponsePromise = page.waitForResponse(
-    (response) =>
-      response.url().includes("/donation-requests/my?") &&
-      new URL(response.url()).searchParams.get("status") === "canceled",
-    { timeout: 20000 },
-  );
-  await cancelFilter.selectOption("canceled");
-  const canceledHistoryResponse = await canceledHistoryResponsePromise;
-  assert.equal(canceledHistoryResponse.status(), 200, await canceledHistoryResponse.text());
-  await page.getByText("P09 Browser Recipient Updated").waitFor({ timeout: 20000 });
-  await page.getByText("Canceled", { exact: true }).waitFor({ timeout: 20000 });
-  const publicRequests = await page.request.get(api + "/donation-requests");
-  assert.equal(publicRequests.status(), 200);
-  assert(!(await publicRequests.json()).items.some((item) => item.id === canceledRequest._id.toHexString()));
-  const featuredRequests = await page.request.get(api + "/donation-requests/featured");
-  assert.equal(featuredRequests.status(), 200);
-  assert(!(await featuredRequests.json()).items.some((item) => item.id === canceledRequest._id.toHexString()));
-
-  const ownerTokenResponse = await page.request.get(origin + "/api/auth/token");
-  assert.equal(ownerTokenResponse.status(), 200);
-  const ownerToken = (await ownerTokenResponse.json()).token;
-  const canceledDelete = await page.request.delete(
-    api + "/donation-requests/" + canceledRequest._id.toHexString(),
-    { headers: { authorization: "Bearer " + ownerToken, "if-match": String(canceledRequest.version) } },
-  );
-  assert.equal(canceledDelete.status(), 404);
-
-  const pendingForAdminResponse = await page.request.post(api + "/donation-requests", {
-    headers: {
-      authorization: "Bearer " + ownerToken,
-      "content-type": "application/json",
-    },
-    data: {
-      recipientName: "P09 Admin Cancellation",
-      districtId: "1",
-      upazilaId: "1",
-      hospital: "P09 Browser Hospital",
-      address: "P09 private admin address",
-      bloodGroup: "A+",
-      donationDate: "2030-01-01",
-      donationTime: "12:00",
-      message: "P09 private admin message",
-    },
-  });
-  assert.equal(pendingForAdminResponse.status(), 201);
-  const adminPending = await db.collection("donationRequests").findOne({
-    requesterEmail: emails.owner,
-    recipientName: "P09 Admin Cancellation",
-  });
-  assert(adminPending);
-  await applySession(emails.admin);
-  await page.goto(origin + "/dashboard/all-blood-donation-request", { waitUntil: "networkidle" });
-  const adminPendingCard = page.getByText("P09 Admin Cancellation", { exact: true }).locator("xpath=../..");
-  const adminDialog = new Promise((resolve, reject) => {
-    page.once("dialog", (dialog) => {
-      const message = dialog.message();
-      void dialog.accept().then(() => resolve(message), reject);
-    });
-  });
-  await adminPendingCard.getByRole("button", { name: "Cancel request" }).click();
-  assert.match(await adminDialog, /remain in the database/i);
-  await page.getByText("Request canceled.", { exact: true }).waitFor();
-  assert.equal((await db.collection("donationRequests").findOne({ _id: adminPending._id })).status, "canceled");
-
-  const pendingForVolunteerResponse = await page.request.post(api + "/donation-requests", {
-    headers: {
-      authorization: "Bearer " + ownerToken,
-      "content-type": "application/json",
-    },
-    data: {
-      recipientName: "P09 Volunteer Resolution",
-      districtId: "1",
-      upazilaId: "1",
-      hospital: "P09 Browser Hospital",
-      address: "P09 private address",
-      bloodGroup: "A+",
-      donationDate: "2030-01-01",
-      donationTime: "12:00",
-      message: "P09 private message",
-    },
-  });
-  assert.equal(pendingForVolunteerResponse.status(), 201);
-  const request = await db.collection("donationRequests").findOne({
-    requesterEmail: emails.owner,
-    recipientName: "P09 Volunteer Resolution",
-  });
-  assert(request);
-
-  const donorToken = await bearer(emails.donor);
-  const claim = await page.request.post(api + "/donation-requests/" + request._id.toHexString() + "/confirm", {
-    headers: { authorization: "Bearer " + donorToken, "content-type": "application/json", "if-match": "1" },
-    data: {},
-  });
-  assert.equal(claim.status(), 200);
-
-  await applySession(emails.volunteer);
-  await page.goto(origin + "/dashboard/all-blood-donation-request", { waitUntil: "networkidle" });
-  await responsive();
-  assert.equal(await page.getByRole("link", { name: "Create request" }).count(), 0);
-  assert.equal(await page.getByRole("link", { name: "Edit", exact: true }).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "Delete request" }).count(), 0);
-  const volunteerDialog = new Promise((resolve, reject) => {
-    page.once("dialog", (dialog) => {
-      const message = dialog.message();
-      void dialog.accept().then(() => resolve(message), reject);
-    });
-  });
-  await page.getByRole("button", { name: "Cancel request", exact: true }).click();
-  assert.match(await volunteerDialog, /remain in the database/i);
-
-  await page.goto(origin + "/dashboard/create-donation-request", { waitUntil: "networkidle" });
-  assert.equal(new URL(page.url()).pathname, "/dashboard");
-
-  await applySession(emails.admin);
-  await page.goto(origin + "/dashboard/all-blood-donation-request", { waitUntil: "networkidle" });
-  await page.getByText("All donation requests").waitFor();
-  await responsive();
-  await page.goto(origin + "/dashboard/create-donation-request", { waitUntil: "networkidle" });
-  assert.equal(new URL(page.url()).pathname, "/dashboard");
-
-});
+  },
+);

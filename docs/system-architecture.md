@@ -38,7 +38,7 @@ Under `client/src/app`, route groups do not change URLs. Keep the root layout fo
 
 Put reusable primitives in `client/src/components/ui`, common forms, request rows and dialogs in `components`, domain-specific controls near their routes. Use `@/` imports. One typed fetch helper in `src/lib/api.ts` owns URL composition, bearer injection, aborts, no-store private reads and mapping safe error codes to fields. Prefer local form state, URL filters and page numbers, and one session provider. Invalidate affected lists and metrics after mutations. Never cache one account's results across logout.
 
-Use labelled native constraints plus TypeScript field checks, repeat all checks in Express. Preserve valid values on failure, focus the first error and disable duplicate submission. Use the same reviewed [Bangladesh geocode](https://github.com/nuhil/bangladesh-geocode) revision to generate static district/upazila options for both workspaces, check license and parity, filter by parent and reset on district change. Accept only A+, A-, B+, B-, AB+, AB-, O+, O-. No third workspace.
+Use labelled native constraints plus TypeScript field checks, repeat all checks in Express. Preserve valid values on failure, focus the first error and disable duplicate submission. Use MongoDB-backed master-data endpoints, not frontend location arrays. Filter area options by district and reset dependent selection on district/type change. Keep 64 districts and 495 upazilas distinct from the 12 city corporations; do not model metropolitan areas as fake upazilas. Accept only A+, A-, B+, B-, AB+, AB-, O+, O-. No third workspace.
 
 ## Authentication and reload
 
@@ -78,9 +78,9 @@ P07 extends the verified /auth/me projection for profile reads. The editor gets 
 
 ## Public homepage (P08)
 
-Next renders the navigation from getIdentity. Active members see dashboard and logout. The illustrated hero links to the requests section and registration or the member profile. P08.5 blood group buttons filter only the current public feed. The browser requests the public feed without credentials, renders Bangladesh local time and distinguishes loading, empty, error with retry and populated cards. There is no request writer yet. The MongoDB read uses the planned donationRequests collection without creating or seeding it.
+Next renders the navigation from getIdentity. Active members see dashboard and logout. The illustrated hero links to the requests section and registration or the member profile. P08.5 blood group buttons filter only the current public feed. The browser requests the public feed without credentials, renders Bangladesh local time and distinguishes loading, empty, error with retry and populated cards.
 
-P09 adds `/donation-requests`, `/donation-requests/[id]`, `/dashboard/create-donation-request`, `/dashboard/my-donation-requests`, `/dashboard/requests/[id]/edit` and the staff queue under `/dashboard/all-blood-donation-request`. Real contacts remain outside this prompt. The original roadmap’s admin content controls remain planned separately.
+P09 adds `/donation-requests`, `/donation-requests/[id]`, `/dashboard/create-donation-request`, `/dashboard/my-donation-requests`, `/dashboard/requests/[id]/edit` and the staff queue under `/dashboard/all-blood-donation-request`. Donation requests require a validated Bangladesh contact number, but contact information is returned only to authorized private views and never to public list/featured responses. The request selector supports upazila and city-corporation locations independently. Public list and detail pages provide a visible Back to Home link with safe same-origin history behavior and `/` fallback. The original roadmap’s admin content controls remain planned separately.
 
 ## Express organization
 
@@ -112,7 +112,7 @@ Only the four arrows between named states are updates. Canceled and done are ter
 
 ## Master data and visual direction (P08.5)
 
-MongoDB supplies reference data through the read-only master router. The seed uses the existing database manager separately from startup. Server validation goes directly to indexed records. The client shares one in-flight GET /master-data across consumers, uses the HTTP cache for five minutes and reloads on retry. A district selection filters the loaded children locally. Disable submission when options are unavailable. Profile reads, registration, design preview and featured requests share the same codes. The homepage uses server-verified navigation and client-side filtering of public results only.
+MongoDB supplies 8 blood groups, 64 districts, 495 upazilas and 12 separately modeled city corporations through the read-only master router. The seed uses the existing database manager separately from startup. Server validation goes directly to indexed records. The client shares one in-flight GET /master-data across consumers, uses the HTTP cache for five minutes and reloads on retry. District and location-type selections filter the loaded children locally and clear stale child selections. Disable submission when options are unavailable. Profile and registration use district/upazila codes; request create/edit also supports city corporations without inventing upazilas. The homepage uses server-verified navigation and client-side filtering of public results only.
 
 The previous repeated tiles and generic drop illustration gave equal prominence to unrelated actions. Lead with an original AI-generated illustrative donor portrait, an asymmetric arch, a circular heart seal and a single membership action. The portrait is illustrative and does not represent a real member or testimonial. Reuse the optimized WebP with explicit dimensions on auth pages and the dashboard.
 

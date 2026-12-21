@@ -1,9 +1,15 @@
 import { Router, json, type RequestHandler } from "express";
 import { ObjectId, type Db, type Document } from "mongodb";
 import { authorize } from "../../middleware/auth.ts";
-import { activeChoices, validArea, validGroup } from "../master-data/master-data.ts";
+import {
+  activeChoices,
+  validArea,
+  validCityCorporation,
+  validGroup,
+} from "../master-data/master-data.ts";
 
 export type RequestStatus = "pending" | "inprogress" | "done" | "canceled";
+export type RequestLocationType = "upazila" | "cityCorporation";
 
 type StatusHistoryEntry = {
   fromStatus: RequestStatus | null;
@@ -24,6 +30,26 @@ function text(value: unknown, name: string, max: number) {
   )
     throw { status: 422, fields: { [name]: "Invalid value." } };
   return value.trim();
+}
+
+function contactNumber(value: unknown) {
+  if (typeof value !== "string")
+    throw {
+      status: 422,
+      fields: { contactNumber: "Enter a valid Bangladesh number like 01XXXXXXXXX." },
+    };
+  const input = value.trim().replace(/[ ()-]/g, "");
+  const local = input.startsWith("+8801")
+    ? `0${input.slice(4)}`
+    : input.startsWith("8801")
+      ? `0${input.slice(3)}`
+      : input;
+  if (!/^01[3-9]\d{8}$/.test(local))
+    throw {
+      status: 422,
+      fields: { contactNumber: "Enter a valid Bangladesh number like 01XXXXXXXXX." },
+    };
+  return local;
 }
 
 function page(value: unknown, fallback: number, max: number) {
@@ -77,31 +103,83 @@ async function validatedFields(db: Db, body: Record<string, unknown>, current?: 
   const allowed = [
     "recipientName",
     "districtId",
+    "locationType",
     "upazilaId",
+    "cityCorporationId",
     "hospital",
     "address",
     "bloodGroup",
     "donationDate",
     "donationTime",
     "message",
+    "contactNumber",
   ];
   if (
     Object.keys(body).some((key) => !allowed.includes(key)) ||
-    (!current && allowed.some((key) => body[key] === undefined))
+    (!current &&
+      [
+        "recipientName",
+        "districtId",
+        "upazilaId",
+        "hospital",
+        "address",
+        "bloodGroup",
+        "donationDate",
+        "donationTime",
+        "message",
+        "contactNumber",
+      ].some((key) => body[key] === undefined))
   )
     throw { status: 422, fields: { body: "Unexpected or missing fields." } };
 
   const recipientName = text(body.recipientName ?? current?.recipientName, "recipientName", 100);
   const districtId = text(body.districtId ?? current?.districtId, "districtId", 20);
-  const upazilaId = text(body.upazilaId ?? current?.upazilaId, "upazilaId", 20);
+  const requestedLocationType =
+    body.locationType ??
+    current?.locationType ??
+    (typeof current?.cityCorporationId === "string" ? "cityCorporation" : "upazila");
+  if (requestedLocationType !== "upazila" && requestedLocationType !== "cityCorporation")
+    throw { status: 422, fields: { locationType: "Choose an available location type." } };
+  const locationType: RequestLocationType = requestedLocationType;
+  let upazilaId: string | null = null;
+  let cityCorporationId: string | null = null;
+  if (locationType === "upazila") {
+    const cityInput = Object.hasOwn(body, "cityCorporationId")
+      ? body.cityCorporationId
+      : current?.cityCorporationId;
+    if (typeof cityInput === "string" && cityInput.trim())
+      throw { status: 422, fields: { cityCorporationId: "Choose one location type." } };
+    const upazilaInput = Object.hasOwn(body, "upazilaId") ? body.upazilaId : current?.upazilaId;
+    upazilaId = text(upazilaInput, "upazilaId", 20);
+    if (!(await validArea(db, districtId, upazilaId)))
+      throw { status: 422, fields: { upazilaId: "Select an upazila in the district." } };
+  } else {
+    const upazilaInput = Object.hasOwn(body, "upazilaId") ? body.upazilaId : current?.upazilaId;
+    if (typeof upazilaInput === "string" && upazilaInput.trim())
+      throw { status: 422, fields: { upazilaId: "Choose one location type." } };
+    cityCorporationId = text(
+      Object.hasOwn(body, "cityCorporationId")
+        ? body.cityCorporationId
+        : current?.cityCorporationId,
+      "cityCorporationId",
+      20,
+    );
+    if (!(await validCityCorporation(db, districtId, cityCorporationId)))
+      throw {
+        status: 422,
+        fields: { cityCorporationId: "Select a city corporation in the district." },
+      };
+  }
   const hospital = text(body.hospital ?? current?.hospital, "hospital", 120);
   const address = text(body.address ?? current?.address, "address", 240);
   const bloodInput = body.bloodGroup ?? current?.bloodGroup;
   if (typeof bloodInput !== "string") throw { status: 422, fields: { bloodGroup: "Invalid value." } };
   const bloodGroup = await validGroup(db, bloodInput);
   if (!bloodGroup) throw { status: 422, fields: { bloodGroup: "Choose an active blood group." } };
-  if (!(await validArea(db, districtId, upazilaId)))
-    throw { status: 422, fields: { upazilaId: "Select an upazila in the district." } };
+  const hasContactNumber = Object.hasOwn(body, "contactNumber") || !current;
+  const normalizedContactNumber = hasContactNumber
+    ? contactNumber(Object.hasOwn(body, "contactNumber") ? body.contactNumber : current?.contactNumber)
+    : undefined;
 
   let date = body.donationDate;
   let time = body.donationTime;
@@ -125,22 +203,29 @@ async function validatedFields(db: Db, body: Record<string, unknown>, current?: 
   return {
     recipientName,
     districtId,
+    locationType,
     upazilaId,
+    cityCorporationId,
     hospital,
     address,
     bloodGroup,
     neededAt: at,
     message,
+    ...(normalizedContactNumber ? { contactNumber: normalizedContactNumber } : {}),
   };
 }
 
 function publicRow(row: Document) {
+  const locationType: RequestLocationType =
+    row.locationType === "cityCorporation" ? "cityCorporation" : "upazila";
   return {
     id: row._id.toHexString(),
     recipientName: row.recipientName,
     bloodGroup: row.bloodGroup,
     districtId: row.districtId,
-    upazilaId: row.upazilaId,
+    locationType,
+    upazilaId: locationType === "upazila" ? row.upazilaId : null,
+    cityCorporationId: locationType === "cityCorporation" ? row.cityCorporationId : null,
     neededAt: row.neededAt instanceof Date ? row.neededAt.toISOString() : null,
     hospital: row.hospital,
     status: row.status,
@@ -187,10 +272,12 @@ export async function ensureRequestIndexes(db: Db) {
       deletedAt: 1,
       bloodGroup: 1,
       districtId: 1,
+      locationType: 1,
       upazilaId: 1,
+      cityCorporationId: 1,
       createdAt: -1,
       _id: -1,
-    }),
+    }, { name: "public_request_locations_v2" }),
   ]);
 }
 
@@ -209,7 +296,9 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
             _id: 0,
             bloodGroup: 1,
             districtId: 1,
+            locationType: 1,
             upazilaId: 1,
+            cityCorporationId: 1,
             neededAt: 1,
             hospital: 1,
             publicDescription: 1,
@@ -221,16 +310,29 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
       .toArray();
     const choices = await activeChoices(db);
     const items = rows.flatMap((row) => {
+      const locationType: RequestLocationType =
+        row.locationType === "cityCorporation" ? "cityCorporation" : "upazila";
+      const validLocation =
+        locationType === "upazila"
+          ? choices.upazilas.some(
+              (area) => area.districtId === row.districtId && area.code === row.upazilaId,
+            )
+          : choices.cityCorporations.some(
+              (area) =>
+                area.districtId === row.districtId && area.code === row.cityCorporationId,
+            );
       if (
         !choices.bloodGroups.some((g) => g.label === row.bloodGroup) ||
-        !choices.upazilas.some((a) => a.districtId === row.districtId && a.code === row.upazilaId) ||
+        !validLocation ||
         !(row.neededAt instanceof Date)
       )
         return [];
       return [{
         bloodGroup: row.bloodGroup,
         districtId: row.districtId,
-        upazilaId: row.upazilaId,
+        locationType,
+        upazilaId: locationType === "upazila" ? row.upazilaId : null,
+        cityCorporationId: locationType === "cityCorporation" ? row.cityCorporationId : null,
         neededAt: row.neededAt.toISOString(),
         hospital: typeof row.hospital === "string" ? row.hospital : undefined,
         description:
@@ -244,7 +346,20 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
     try {
       const pageNumber = page(req.query.page, 1, 10000);
       const pageSizeValue = pageSize(req.query.pageSize);
-      if (Object.keys(req.query).some((key) => !["page", "pageSize", "bloodGroup", "districtId", "upazilaId"].includes(key)))
+      if (
+        Object.keys(req.query).some(
+          (key) =>
+            ![
+              "page",
+              "pageSize",
+              "bloodGroup",
+              "districtId",
+              "locationType",
+              "upazilaId",
+              "cityCorporationId",
+            ].includes(key),
+        )
+      )
         throw { status: 400 };
       const filter: Record<string, unknown> = {
         status: "pending",
@@ -255,17 +370,62 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
         ["bloodGroup", req.query.bloodGroup],
         ["districtId", req.query.districtId],
         ["upazilaId", req.query.upazilaId],
+        ["cityCorporationId", req.query.cityCorporationId],
       ] as const) {
         if (query !== undefined) {
           if (typeof query !== "string" || query.length > 30) throw { status: 400 };
           filter[key] = query;
         }
       }
-      if (req.query.districtId || req.query.upazilaId) {
+      if (req.query.upazilaId !== undefined) {
         if (typeof req.query.districtId !== "string" || typeof req.query.upazilaId !== "string")
           throw { status: 400 };
         if (!(await validArea(db, req.query.districtId, req.query.upazilaId)))
           throw { status: 400, error: "Unknown district or upazila." };
+      } else if (req.query.locationType === undefined && req.query.districtId !== undefined) {
+        if (
+          typeof req.query.districtId !== "string" ||
+          !(await activeChoices(db, [req.query.districtId])).districts.length
+        )
+          throw { status: 400, error: "Unknown district." };
+      }
+      if (req.query.locationType !== undefined) {
+        if (
+          typeof req.query.locationType !== "string" ||
+          !["upazila", "cityCorporation"].includes(req.query.locationType) ||
+          typeof req.query.districtId !== "string"
+        )
+          throw { status: 400, error: "Invalid location filter." };
+        if (req.query.locationType === "upazila") {
+          if (req.query.cityCorporationId !== undefined)
+            throw { status: 400, error: "Invalid location filter." };
+          if (!req.query.upazilaId) {
+            const choices = await activeChoices(db, [req.query.districtId]);
+            if (!choices.districts.length) throw { status: 400, error: "Unknown district." };
+            filter.upazilaId = { $ne: null };
+          }
+        } else {
+          if (req.query.upazilaId !== undefined)
+            throw { status: 400, error: "Invalid location filter." };
+          if (req.query.cityCorporationId !== undefined) {
+            if (
+              typeof req.query.cityCorporationId !== "string" ||
+              !(await validCityCorporation(
+                db,
+                req.query.districtId,
+                req.query.cityCorporationId,
+              ))
+            )
+              throw { status: 400, error: "Unknown city corporation." };
+            filter.cityCorporationId = req.query.cityCorporationId;
+          } else {
+            const choices = await activeChoices(db, [req.query.districtId]);
+            if (!choices.districts.length) throw { status: 400, error: "Unknown district." };
+          }
+          filter.locationType = "cityCorporation";
+        }
+      } else if (req.query.cityCorporationId !== undefined) {
+        throw { status: 400, error: "A location type is required." };
       }
       if (req.query.bloodGroup !== undefined) {
         if (!(await validGroup(db, String(req.query.bloodGroup))))
@@ -397,6 +557,7 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
         requesterName: row.requesterName,
         address: row.address,
         message: row.message,
+        ...(typeof row.contactNumber === "string" ? { contactNumber: row.contactNumber } : {}),
       })),
       page: pageNumber,
       pageSize: pageSizeValue,
@@ -441,6 +602,7 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
         requesterEmail: row.requesterEmail,
         address: row.address,
         message: row.message,
+        ...(typeof row.contactNumber === "string" ? { contactNumber: row.contactNumber } : {}),
         assignedDonorId: row.assignedDonorId?.toHexString() ?? null,
       });
     } catch (error) {
@@ -468,7 +630,11 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
         { returnDocument: "after" },
       );
       if (!updated) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
-      res.json({ ...publicRow(updated), requesterName: updated.requesterName });
+      res.json({
+        ...publicRow(updated),
+        requesterName: updated.requesterName,
+        ...(typeof updated.contactNumber === "string" ? { contactNumber: updated.contactNumber } : {}),
+      });
     } catch (error) {
       if (typeof error === "object" && error) safeError(res, error);
       else throw error;
@@ -506,7 +672,11 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
         if (row.requesterId?.equals(actorId)) return res.status(403).json({ error: "You cannot claim your own request." });
         return res.status(409).json({ error: "This request is no longer available.", code: "CLAIM_CONFLICT" });
       }
-      res.json({ ...publicRow(claimed), status: "inprogress" });
+      res.json({
+        ...publicRow(claimed),
+        status: "inprogress",
+        ...(typeof claimed.contactNumber === "string" ? { contactNumber: claimed.contactNumber } : {}),
+      });
     } catch (error) {
       if (typeof error === "object" && error) safeError(res, error);
       else throw error;
