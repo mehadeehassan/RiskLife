@@ -52,6 +52,27 @@ test("profile access, preview, validation, persistence, responsive shell and log
       );
     }
   }
+  async function profileDetailsStayOnOneLine() {
+    for (const width of [320, 375, 768, 1024, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 850 });
+      const values = await page.locator("main dl dd").evaluateAll((elements) =>
+        elements.map((element) => ({
+          text: element.textContent?.trim(),
+          whiteSpace: globalThis.getComputedStyle(element).whiteSpace,
+          width: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+        })),
+      );
+      assert.equal(values.length, 4, `profile detail cards at ${width}px`);
+      for (const value of values) {
+        assert.equal(value.whiteSpace, "nowrap", `${value.text} should stay on one line`);
+        assert(
+          value.scrollWidth <= value.width,
+          `${value.text} overflows its card at ${width}px`,
+        );
+      }
+    }
+  }
   await page.goto(url);
   assert.equal(new URL(page.url()).searchParams.get("next"), "/dashboard/profile");
   const signup = await api.post(origin + "/api/auth/sign-up/email", {
@@ -179,6 +200,7 @@ test("profile access, preview, validation, persistence, responsive shell and log
   await button("Save changes").click();
   await page.getByText("Profile saved.").waitFor();
   assert.equal((await users.findOne({ _id: fixture._id, email })).phoneNumber, "01812345678");
+  await profileDetailsStayOnOneLine();
   await responsive();
   await button("Edit profile").click();
   await responsive();

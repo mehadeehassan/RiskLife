@@ -32,14 +32,20 @@ function Details({ user, data }: { user: Actor; data: Choices }) {
     { icon: Phone, label: "Mobile Number", value: user.phoneNumber || undefined },
   ];
   return (
-    <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {details.map(({ icon: Icon, label, value }) => (
-        <div key={label} className="rounded-2xl border bg-background p-4 sm:p-5">
+        <div key={label} className="min-w-0 rounded-2xl border bg-background p-4">
           <dt className="flex items-center gap-2 text-sm text-muted-foreground">
             <Icon size={18} className="text-primary" />
             {label}
           </dt>
-          <dd className="mt-3 font-display text-2xl break-words">{value || "Not provided"}</dd>
+          <dd
+            className={`mt-3 whitespace-nowrap font-display ${
+              (value?.length ?? 0) > 10 ? "text-xl" : "text-2xl"
+            }`}
+          >
+            {value || "Not provided"}
+          </dd>
         </div>
       ))}
     </dl>
