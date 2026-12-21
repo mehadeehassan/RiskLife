@@ -1,3 +1,4 @@
+import { avatarRouter } from "./modules/uploads/avatar.ts";
 import { createServer } from "node:http";
 import { createApp } from "./app.ts";
 import { ConfigurationError, readAuthEnv, readEnv } from "./config/env.ts";
@@ -46,7 +47,12 @@ async function start() {
     const auth = await authRouter(db, settings, env.clientOrigin);
     server.on(
       "request",
-      createApp(env.clientOrigin, () => database.ping(), auth),
+      createApp(
+        env.clientOrigin,
+        () => database.ping(),
+        auth,
+        avatarRouter(env.clientOrigin, settings.secret, env.imgbbKey),
+      ),
     );
   } catch {
     if (!stopping) {

@@ -23,7 +23,7 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 
 ## Project progress
 
-**Latest completed prompt** P04 · Better Auth and JWT authorization. **Overall** 4 of 20 prompts completed. Business features and P05–P20 remain pending. Setup P00 is outside the count.
+**Latest completed prompt** P05 · Donor registration and avatar upload, verified and awaiting manual Git review. **Overall** 5 of 20 prompts completed. P06–P20 remain pending. Setup P00 is outside the count.
 
 **Partially verified** The assignment transcription has been reviewed. Issuer equivalence and acceptance of monorepo submission links remain unconfirmed. These are submission risks, not evidence of implemented product functionality.
 
@@ -80,12 +80,23 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 - **Environment** Activated existing server BETTER_AUTH_URL (public Express origin and issuer), BETTER_AUTH_SECRET (private cookie and key protection) and client NEXT_PUBLIC_API_URL (public API base). JWT_SECRET remains unused. Restored browser origin 3000 and API 4000 after concurrent settings changes. No new variables.
 - **Verification** npm run lint, npm run typecheck, npm run build, node --test client/tests/*.test.mjs server/tests/*.test.mjs (16 passed), git diff --check and git diff --cached --check passed. Offline tests used real signatures, two local keys, simulated DB actors and mocked client transport. Covered invalid/expired tokens, deleted or blocked accounts, revocation and role combinations. Scanned staged changes, browser assets and available Next logs for configured secrets and JWTs.
 - **Live verification** Next 3000 and Express 4000 returned 200 on the page, health and readiness. Preflight returned 204. Real Atlas temporary identity passed default fields, cookie session, token issuance, public JWKS and projected me checks. Cookie alone and revoked JWT returned 401. Blocking denied login, issuance and me with 403. Removed fixture records. Closed provider routes returned 404. No outstanding failures.
-- **Git history** Identity milestone — `implement Better Auth and JWT authorization foundation`. Retrieve and backfill its hash per step 5.
+- **Git history** `5bd36cc90057d292e5540950e8ca2a5972fa363a` — `implement Better Auth and JWT authorization foundation`
 - **Remaining work** P05 registration and uploads remain pending. P06 covers navigation and session UI. Future administrative blocking must revoke sessions. Scheduled rotation was not observed live. Check proxy trust and shared throttling before deployment.
 
-## Environment inventory through P04
+### P05 — Donor registration and avatar upload (implemented and verified, uncommitted)
 
-P00 introduced the names below. P01–P04 added none. P04 activates the authentication settings below. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
+- **Completed tasks** Added the responsive `client/src/app/(auth)/register/` page and form, `client/public/donor.svg`, optional photo preview, blood group and dependent location selection, password confirmation, visibility controls, submission lock, retry feedback and success redirect to /. Updated the auth client and blood group helper, moved choices to `client/src/data/blood-groups.json` and reused the P02 location snapshot. Shared Next forwarding in `client/src/lib/forward.ts` serves auth and the new avatar route.
+- **API and database** POST /api/auth/sign-up/email validates a strict allowlist in `server/src/auth/registration.ts` before Better Auth signUpEmail. POST /api/uploads/avatar in `server/src/modules/uploads/avatar.ts` returns a verified public URL and signed ten-minute HttpOnly proof cookie. Updated Express app, listener, auth config and routes. The existing user collection gains bloodGroup, districtId and upazilaId. Only the URL occupies the existing image field. No extra indexes, pool, collection, seed or changes to existing user data.
+- **Technical decisions and security** Enforce donor/active defaults, reject privilege fields, require matching location IDs, check origins and throttle both endpoints. The first live signup exposed an out-of-transaction user lookup. Changed the session hook to use Better Auth's transaction-aware lookup, then verified both signup and blocked-account denial. Added sharp and express-rate-limit to the server, Playwright for client development and refreshed the root lockfile. Updated README and the API, database, environment and security documents.
+- **Environment** Activated existing optional server secret IMGBB_API_KEY in server/src/config/env.ts and server/.env.example. No new names. Uploads require the key. Registration without a photo remains available. See [security controls](docs/security-plan.md) for validation and proof details.
+- **Verification** npm run lint, npm run typecheck, npm run build, git diff --check and `node --test client/tests/*.test.mjs server/tests/*.test.mjs` passed (22 tests including updated protected-field checks and server/tests/registration.test.mjs). `node --test client/tests/registration.browser.mjs` passed in Chromium with mocked network responses at the form and overflow checks at 320, 360, 768, 1024 and 1440 px. Checked changed and untracked files, production browser assets and available Next logs for secrets. No outstanding failures.
+- **Live checks** Next 3000 and Express 4000 served the page and both probes. Real Atlas and ImgBB tests with a nonpersonal image confirmed HTTP 201 upload and signup, donor/active fields, optional photo, redirect, 422 duplicate, login, session, JWT, me and logout. Invalid location, role/status and forged image requests created no user. Blocked login returned 403. Removed temporary identity, account and session records.
+- **Git** Suggested milestone `implement donor registration and avatar upload`. The developer explicitly requested manual review and commit for P05. All changes including this guide remain unstaged. No P05 hash yet.
+- **Remaining work** ImgBB images can remain public after failed signup or test cleanup. No provider deletion was implemented. Package both reference JSON files with Express, and review shared proxy quotas before deployment. The login link awaits P06. No login page or later workflows added.
+
+## Environment inventory through P05
+
+P00 introduced the names below. P01–P05 added none. P04 activates the authentication settings below. See the [environment plan](docs/environment-variables.md) for provisioning and phases.
 
 | Name | Owner | Classification | Purpose and status |
 |---|---|---|---|
@@ -96,7 +107,7 @@ P00 introduced the names below. P01–P04 added none. P04 activates the authenti
 | `BETTER_AUTH_URL` | Server | Public | Required API origin and JWT issuer |
 | `BETTER_AUTH_SECRET` | Server | Secret | Required auth session and key protection |
 | `JWT_SECRET` | Server | Secret if used | Reserved only, leave unset |
-| `IMGBB_API_KEY` | Server | Secret | Future avatar upload authorization |
+| `IMGBB_API_KEY` | Server | Secret | Optional secret for avatar uploads |
 | `SSLCOMMERZ_STORE_ID` | Server | Private | Future merchant account identifier |
 | `SSLCOMMERZ_STORE_PASSWORD` | Server | Secret | Future checkout and payment validation |
 | `SSLCOMMERZ_IS_LIVE` | Server | Nonsecret | Future sandbox or live gateway selection |

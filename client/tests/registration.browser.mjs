@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { chromium } from "playwright";
+
+// Run separately against the local Next server. Never submit to real providers.
+test("registration validation, location reset, upload retry, duplicate prevention and success", async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.name));
+  let attempts = 0,
+    uploads = 0;
+  let release;
+  const delay = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/uploads/avatar", (route) => {
+    uploads++;
+    return uploads === 1
+      ? route.fulfill({ status: 502, json: { error: "failed" } })
+      : route.fulfill({ status: 201, json: { url: "https://i.ibb.co/test/avatar.webp" } });
+  });
+  await page.route("**/api/auth/sign-up/email", async (route) => {
+    attempts++;
+    const body = route.request().postDataJSON();
+    assert.equal(body.image, "https://i.ibb.co/test/avatar.webp");
+    for (const key of ["role", "status", "confirm"]) assert(!Object.hasOwn(body, key));
+    if (attempts === 1) {
+      await delay;
+      return route.fulfill({ status: 422, json: { message: "Duplicate" } });
+    }
+    return route.fulfill({ status: 201, json: { success: true } });
+  });
+  await page.goto("http://localhost:3000/register", { waitUntil: "networkidle" });
+  for (const width of [320, 360, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert(
+      await page.evaluate(
+        () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+      ),
+    );
+  }
+  const field = (name) => page.locator(`[name="${name}"]`);
+  const submit = page.locator("button[type=submit]");
+  const alert = page.locator("main [role=alert]");
+  await submit.click();
+  assert.equal((await page.locator("input:invalid").count()) > 0, true);
+  assert(await field("upazilaId").isDisabled());
+  await field("districtId").selectOption("1");
+  await field("upazilaId").selectOption("1");
+  await field("districtId").selectOption("2");
+  assert.equal(await field("upazilaId").inputValue(), "");
+  await field("upazilaId").selectOption({ index: 1 });
+  await field("name").fill("Browser test");
+  await field("email").fill("invalid");
+  await submit.click();
+  assert(await field("email").evaluate((e) => !e.validity.valid));
+  await field("email").fill("test@example.invalid");
+  await page.check('input[value="O+"]');
+  const password = randomUUID();
+  await field("password").fill(password);
+  await field("confirm").fill(randomUUID());
+  await page.getByRole("button", { name: "Show password", exact: true }).click();
+  assert.equal(await field("password").getAttribute("type"), "text");
+  await submit.click();
+  await alert.filter({ hasText: "do not match" }).waitFor();
+  assert.equal(attempts, 0);
+  await field("confirm").fill(password);
+  await page.setInputFiles("input[type=file]", {
+    name: "pixel.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  });
+  await page.getByAltText("Selected photo").waitFor();
+  await submit.click();
+  await alert.filter({ hasText: "Photo upload failed" }).waitFor();
+  assert.equal(attempts, 0);
+  const sent = page.waitForRequest("**/api/auth/sign-up/email");
+  await submit.click();
+  await sent;
+  assert(await submit.isDisabled());
+  await page.locator("form").evaluate((form) => form.requestSubmit());
+  release();
+  await alert.filter({ hasText: "already uses" }).waitFor();
+  assert.equal(attempts, 1);
+  await field("email").fill("other@example.invalid");
+  await submit.click();
+  await page.getByText("Welcome to RiskLife!").waitFor();
+  await page.waitForURL("http://localhost:3000/");
+  assert.equal(uploads, 2);
+  assert.equal(attempts, 2);
+  assert.deepEqual(errors, []);
+});

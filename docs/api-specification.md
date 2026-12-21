@@ -1,8 +1,10 @@
 # API specification
 
-Planning contract. P03 implements the probes. P04 implements the auth rows except signup, which stays closed (404). The other business routes remain planned. All paths below are relative to `/api`. Better Auth owns its wire formats and error responses. The same-origin Next.js handler forwards auth GET and POST requests to Express. Responses are not shared-cacheable. Business routes use JSON unless specified. JWT means an active member with a verified bearer, a live session and current role. D = donor, A = admin, V = volunteer. Member means D/A/V. Staff means A/V. Public endpoints never expand their projection based on client parameters.
+Planning contract. P03 implements the probes. P04 implements the identity foundation. P05 adds guarded donor signup and avatar upload. The other business routes remain planned. All paths below are relative to `/api`. Better Auth owns its wire formats and error responses. The same-origin Next.js handler forwards auth GET and POST requests to Express. Responses are not shared-cacheable. Business routes use JSON unless specified. JWT means an active member with a verified bearer, a live session and current role. D = donor, A = admin, V = volunteer. Member means D/A/V. Staff means A/V. Public endpoints never expand their projection based on client parameters.
 
 Business routes use 200 unless specified, 201 for creates, 204 for deletion and preflight. List responses contain `items, page, pageSize, total`. Default page 1 and size 10, maximum 50. Allow only documented filters and deterministic sorting, newest first except donor names by ID. Mutation bodies reject unknown fields. Use `If-Match` with the returned version for edits, deletion, confirmation and resolution of existing requests. Creation has no prior version. Return 428 if missing, 409 on stale state. Return `{error: string, code?: string, fields?: object}`. Use 400 malformed, 401 invalid identity, 403 forbidden, 404 missing/concealed, 409 conflict, 413 too large, 422 invalid fields, 429 throttled and 502/503 unavailable upstream. Never return internal traces.
+
+The Next.js handlers forward both registration POSTs to Express with the browser Origin. Upload first only when a photo is selected. Include the resulting URL as image and retain cookies. Invalid fields or photo proof return 400, disallowed origin 403, oversized body 413, duplicate email 422 and request throttling 429. Missing ImgBB configuration returns 503 on upload only. Provider failures return 502. Signup never returns a raw session or password.
 
 ## Identity, content and directory
 
@@ -12,13 +14,13 @@ Business routes use 200 unless specified, 201 for creates, 204 for deletion and 
 | GET | `/ready` | Database readiness | Public | All | None | 200 ready or 503 unavailable in the status field | Fresh ping, no internal details |
 | OPTIONS | Browser routes | CORS preflight | Public | All | Origin, requested method/headers | 204 for allowed request | Exact allowlist before auth |
 | GET | `/auth/me` | Verify current identity | JWT | Member | Bearer only | id, name, email, image, role, status | 401 invalid, revoked or missing user. 403 blocked or invalid account state |
-| POST | `/auth/sign-up/email` | Register | Public | Guest | name, email, password, image, bloodGroup, districtId, upazilaId | Auth user/session | Required fields, upload proof, normalized unique email, server role/status. Compare password confirmation in UI only. |
+| POST | `/auth/sign-up/email` | Register | Public | Guest | name, email, password, bloodGroup, districtId, upazilaId, optional image | 201 `{success:true}` and Better Auth session cookie | Allowlisted JSON, proof for image, normalized unique email, server role/status. Confirmation stays in the UI. |
 | POST | `/auth/sign-in/email` | Login | Public | Guest | email, password | User and session cookie | Throttle, generic errors, reject blocked |
 | GET | `/auth/get-session` | Restore | Cookie | Session holder | None | Session and user or null | No shared caching |
 | GET | `/auth/token` | Issue JWT | Cookie | Member | None | `{token}` | Live active identity, no arbitrary subject |
 | GET | `/auth/jwks` | Verify keys | Public | All | None | Public key set | No private keys |
 | POST | `/auth/sign-out` | Logout | Cookie | Session holder | None | Success, clear cookie | Revoke current session, allow restricted logout |
-| POST | `/uploads/avatar` | ImgBB proxy | Guest upload or JWT | Guest, member | Multipart single image | 201 image URL and short-lived proof cookie | Strict limits, bind returned URL to upload and caller, no arbitrary URL |
+| POST | `/uploads/avatar` | ImgBB proxy | Public | Guest | One multipart `image` file | 201 `{url}` and 10-minute HttpOnly proof cookie | JPEG, PNG, WebP only. No remote input. Profile uploads deferred. |
 | GET | `/me` | Current profile | JWT | Member | None | Self profile, role, status | Subject only |
 | PATCH | `/me` | Update profile | JWT | Member | name, image, bloodGroup, districtId, upazilaId subset | Saved profile | No email, role or status. Changed image requires proof. |
 | GET | `/users` | Manage users | JWT | A | page, pageSize, optional status | Paged name, ID, email, image, role, status | active or blocked only |

@@ -3,12 +3,18 @@ import express from "express";
 import { errorHandler } from "./middleware/error-handler.ts";
 import { healthRouter } from "./modules/health/health.routes.ts";
 
-export function createApp(clientOrigin: string, ping: () => Promise<void>, auth?: express.Router) {
+export function createApp(
+  clientOrigin: string,
+  ping: () => Promise<void>,
+  auth?: express.Router,
+  uploads?: express.Router,
+) {
   const app = express();
 
   app.disable("x-powered-by");
   app.use(cors({ origin: [clientOrigin] }));
   if (auth) app.use("/api/auth", auth);
+  if (uploads) app.use("/api/uploads", uploads);
   app.use(express.json());
 
   app.use("/api", healthRouter(ping));

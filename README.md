@@ -67,11 +67,19 @@ npm run start --workspace ./server
 
 Set `BETTER_AUTH_URL=http://localhost:4000` in the server environment. Use a password manager to generate at least 32 random bytes encoded as hex for `BETTER_AUTH_SECRET`. Keep this secret stable across restarts and replicas. It protects session cookies and encrypted signing keys. Leave JWT_SECRET unset.
 
-Grant the Atlas user permission to create the [auth indexes](docs/database-design.md). Run `npm run dev` and check [the same-origin session handler](http://localhost:3000/api/auth/get-session). An anonymous session returns null. Signup is closed. The private [identity endpoint](http://localhost:4000/api/auth/me) returns 401 without a valid bearer. See the [auth flow](docs/system-architecture.md) for integration details.
+Grant the Atlas user permission to create the [auth indexes](docs/database-design.md). Run `npm run dev` and check [the same-origin session handler](http://localhost:3000/api/auth/get-session). An anonymous session returns null. Public donor signup is available at [Register](http://localhost:3000/register). The private [identity endpoint](http://localhost:4000/api/auth/me) returns 401 without a valid bearer. See the [auth flow](docs/system-architecture.md) for integration details.
 
 Node loads the server file through the workspace scripts. The default port is 4000 and the allowed client origin is `http://localhost:3000`. The optional `client/.env.local` can be copied from [the client example](client/.env.example). Only the public API base `http://localhost:4000/api` belongs there. Never expose credentials through `NEXT_PUBLIC_`.
 
 See the [environment plan](docs/environment-variables.md) for deployment overrides and later integrations. Keep real environment files out of Git.
+
+### Donor registration and photos
+
+After configuring Atlas and Better Auth, run `npm run dev` and visit `/register`. A photo is optional. To enable it, create an [ImgBB API key](https://api.imgbb.com/), set `IMGBB_API_KEY` in `server/.env` and restart Express. Use JPEG, PNG or WebP up to 2 MiB and 4096 pixels per side. Photos are publicly hosted. An upload may remain on ImgBB if signup fails.
+
+Registration signs the donor in and redirects to `/`. The login page is planned for P06. Package the monorepo's `client/src/data/blood-groups.json` and `client/src/data/upazilas.json` alongside the server at their existing paths for runtime validation.
+
+Run `node --test client/tests/*.test.mjs server/tests/*.test.mjs` for offline checks. For the browser test, install Chromium once with `npx playwright install chromium`, start the frontend on port 3000, then run `node --test client/tests/registration.browser.mjs`. The browser test intercepts signup and upload requests. For live checks use a dedicated test identity and nonpersonal image in an isolated environment.
 
 ## Project layout
 

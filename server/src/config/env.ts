@@ -31,7 +31,13 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
     );
   }
 
-  return { port, clientOrigin: client.origin, mongoUri, databaseName: match[1] } as const;
+  return {
+    imgbbKey: source.IMGBB_API_KEY?.trim(),
+    port,
+    clientOrigin: client.origin,
+    mongoUri,
+    databaseName: match[1],
+  } as const;
 }
 
 export function readAuthEnv(source: NodeJS.ProcessEnv = process.env) {

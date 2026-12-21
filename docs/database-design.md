@@ -16,11 +16,13 @@ The additionalFields schema makes role (donor, volunteer, admin) and status (act
 
 | Model | Important data and relationships | Constraints and access |
 |---|---|---|
-| `user` | _id, name, normalized email, emailVerified, image, createdAt, updatedAt. P04 adds role and status. P05 plans bloodGroup, districtId and upazilaId | Unique normalized email. Server defaults donor and active. Only allowlisted profile edits or dedicated admin actions. |
+| `user` | _id, name, normalized email, emailVerified, image, createdAt, updatedAt. P04 adds role and status. P05 adds required bloodGroup, districtId and upazilaId strings | Unique normalized email. Server defaults donor and active. Only allowlisted profile edits or dedicated admin actions. |
 | `session` | _id, token, userId → user, expiresAt, createdAt, updatedAt, optional adapter metadata | Unique token, userId lookup, expiry cleanup per adapter. Check expiry even before cleanup. |
 | `account` | providerId, accountId, userId → user, credential hash, adapter dates | User lookup, unique provider/account identity per verified adapter schema. Never expose. |
 | `verification` | identifier, value, expiresAt and adapter dates | Adapter-managed transient records when used. No required email verification or recovery during grading. |
 | `jwks` | Key identity, public material, encrypted private material, creation and rotation metadata | JWT plugin only. Publish public keys only. Keep old verification keys through token overlap. |
+
+P05 uses [Better Auth additional fields](https://www.better-auth.com/docs/concepts/database) and the existing optional image field. The session hook reads the new user through Better Auth's transaction-aware adapter, so it can see the insert before commit. Registration uses the existing email uniqueness constraint and creates no additional indexes or collections. Only the verified public URL is stored for a photo. No binary data or upload credentials enter MongoDB. No automatic updates to earlier records. Review missing donor fields before using those records for future search.
 
 Use `user` as the sole profile and authority source. Search index `(role,status,bloodGroup,districtId,upazilaId,_id)` and filtered admin index `(status,createdAt desc,_id desc)`. Test unfiltered sorting with explain before adding more. Avoid duplicating email in business documents. Resolve current names and authorized emails by ID via projection or one batched lookup. Do not delete identity records through the management UI.
 

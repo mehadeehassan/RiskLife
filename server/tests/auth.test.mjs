@@ -99,7 +99,7 @@ test("issuer, audience, server-only defaults and protected fields", () => {
   assert.equal(settings.audience, "http://localhost:4000/api");
   assert.equal(userFields.role.defaultValue, "donor");
   assert.equal(userFields.status.defaultValue, "active");
-  for (const field of Object.values(userFields)) assert.equal(field.input, false);
+  for (const field of [userFields.role, userFields.status]) assert.equal(field.input, false);
   for (const invalid of [
     { BETTER_AUTH_SECRET: undefined },
     { BETTER_AUTH_SECRET: "short" },

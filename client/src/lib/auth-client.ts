@@ -9,6 +9,9 @@ export const authClient = createAuthClient({
     jwtClient(),
     inferAdditionalFields({
       user: {
+        bloodGroup: { type: "string" as const, required: true as const },
+        districtId: { type: "string" as const, required: true as const },
+        upazilaId: { type: "string" as const, required: true as const },
         role: {
           type: ["donor", "volunteer", "admin"] as ("donor" | "volunteer" | "admin")[],
           input: false,

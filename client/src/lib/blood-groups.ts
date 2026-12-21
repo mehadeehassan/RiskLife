@@ -1,3 +1,4 @@
-export const bloodGroups = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] as const;
+import groups from "../data/blood-groups.json" with { type: "json" };
 
-export type BloodGroup = (typeof bloodGroups)[number];
+export type BloodGroup = `${"A" | "B" | "AB" | "O"}${"+" | "-"}`;
+export const bloodGroups = groups as readonly BloodGroup[];

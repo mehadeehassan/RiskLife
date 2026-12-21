@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 365" fill="none">
+  <defs>
+    <linearGradient id="drop" x1=".23" y1="0" x2=".75" y2="1">
+      <stop stop-color="#ff5962"/><stop offset=".64" stop-color="#eb234c"/><stop offset="1" stop-color="#be123c"/>
+    </linearGradient>
+    <path id="spark" d="M0-13Q1-1 12 0Q1 1 0 13Q-1 1-12 0Q-1-1 0-13"/>
+    <path id="heart" d="M0 22C-6 16-23 5-23-6C-23-19-7-23 0-12C7-23 23-19 23-6C23 5 6 16 0 22"/>
+  </defs>
+  <path d="M72 294C25 253 35 163 78 115C128 59 173 82 226 54C330-1 412 85 410 179C408 289 314 348 205 340C153 337 110 329 72 294" fill="#ffe6e4"/>
+  <circle cx="235" cy="178" r="154" stroke="#f9c6c5" stroke-dasharray="4 8"/>
+  <g fill="#f6aaa9">
+    <path d="M102 272Q33 257 18 199Q69 197 102 272M112 252Q64 214 89 160Q125 192 112 252"/>
+    <path d="M343 280Q420 272 439 221Q393 210 343 280M345 261Q392 230 379 177Q338 194 345 261"/>
+  </g>
+  <g stroke="#d87581" stroke-width="2" stroke-linecap="round"><path d="M111 283L41 214M116 275L96 187M323 302L418 234M336 283L371 200"/></g>
+  <use href="#heart" transform="translate(103 93) rotate(-18) scale(.65)" fill="#fc8191"/>
+  <use href="#heart" transform="translate(362 96) rotate(17) scale(.83)" fill="#ef526b"/>
+  <use href="#spark" transform="translate(161 46)" fill="#f47a83"/>
+  <use href="#spark" transform="translate(338 170)" fill="#be123c"/>
+  <use href="#spark" transform="translate(141 166) scale(.77)" fill="#be123c"/>
+  <use href="#spark" transform="translate(310 49) scale(.7)" fill="#f47a83"/>
+  <circle cx="401" cy="141" r="5" fill="#ff9396"/><circle cx="61" cy="144" r="4" fill="#f39299"/>
+  <path d="M237 21C227 44 160 109 160 153a77 77 0 0 0 154 0C314 109 247 44 237 21" fill="url(#drop)"/>
+  <path d="M168 187C223 239 320 188 298 106Q331 166 294 205C256 247 189 233 168 187" fill="#a10e37" opacity=".24"/>
+  <path d="M183 133Q187 117 211 89" stroke="white" stroke-opacity=".55" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="180" cy="150" r="4.5" fill="white" opacity=".55"/>
+  <use href="#heart" transform="translate(237 151) scale(1.73)" fill="white"/>
+  <path d="M198 152h21l6-8 8 18 8-27 7 17h27" stroke="#ef3151" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"/>
+  <path d="M128 277Q170 235 204 245L271 255L351 221Q369 212 376 229L281 292L168 324Z" fill="#df8064"/>
+  <path d="M115 285L159 259Q184 239 212 249L238 257L276 259C293 260 294 278 278 280L251 283L275 284L376 228C396 216 406 237 392 248L301 315Q280 330 256 327L192 318Q180 318 165 335Z" fill="#ffbd99"/>
+  <path d="M169 326Q179 308 201 310L268 318Q281 318 301 306L394 238Q397 243 390 250L301 316Q280 331 255 328L192 320Q181 319 166 337Z" fill="#f49b79"/>
+  <path d="M215 278Q228 277 247 282L277 281" stroke="#e7896a" stroke-width="3" stroke-linecap="round"/>
+  <path d="M83 282L133 256L181 328L137 350Z" fill="white"/>
+  <path d="M34 306L108 265Q115 261 120 269L161 335Q165 343 155 347L125 361Q69 355 34 306" fill="#be123c"/>
+  <path d="M34 306L109 265Q116 261 120 269L132 288L58 330Z" fill="#e52850"/>
+  <circle cx="137" cy="332" r="6" fill="#fff1eb"/>
+</svg>
