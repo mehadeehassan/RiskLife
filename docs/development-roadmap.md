@@ -94,6 +94,8 @@ For each prompt run lint, typecheck and diff checks, plus the listed tests. Buil
 - **Verification** Field and timezone tests, blocked actor, forged requester, stale versions, dismiss and confirm delete.
 - **Git milestone** `manage pending blood requests with ownership checks`
 
+P09 implementation status: request create/list/detail/my/history/edit/delete/claim/status and staff queue are implemented and verified for the P09 scope. P10 public/discovery lifecycle remains pending.
+
 ## P10 — Discovery and donation lifecycle
 
 - **Requirements** R19 R20 R21 R22

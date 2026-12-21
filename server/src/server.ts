@@ -1,5 +1,5 @@
 import { masterRouter } from "./modules/master-data/master-data.ts";
-import { featuredRouter } from "./modules/requests/featured.ts";
+import { requestsRouter } from "./modules/requests/requests.ts";
 import { authenticate } from "./middleware/auth.ts";
 import { usersRouter } from "./modules/users/profile.ts";
 import { avatarRouter } from "./modules/uploads/avatar.ts";
@@ -48,6 +48,8 @@ async function start() {
     const db = await database.connect();
     if (stopping) return;
     await ensureAuthIndexes(db);
+    const { ensureRequestIndexes } = await import("./modules/requests/requests.ts");
+    await ensureRequestIndexes(db);
     const guard = authenticate(db, settings);
     const auth = await authRouter(db, settings, env.clientOrigin, guard);
     server.on(
@@ -58,7 +60,7 @@ async function start() {
         auth,
         avatarRouter(env.clientOrigin, settings.secret, env.imgbbKey, fetch, guard),
         usersRouter(db, guard, settings.secret),
-        featuredRouter(db),
+        requestsRouter(db, guard),
         masterRouter(db),
       ),
     );

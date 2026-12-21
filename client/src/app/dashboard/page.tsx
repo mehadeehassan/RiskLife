@@ -3,6 +3,7 @@ import { CircleCheck, Droplet, ClipboardList, UsersRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { requireDashboardUser } from "@/lib/server-session";
+import { RecentDonationRequests } from "./recent-requests";
 
 export default async function DashboardPage() {
   const user = await requireDashboardUser();
@@ -41,7 +42,8 @@ export default async function DashboardPage() {
           className="hidden w-1/3 shrink-0 rounded-[48%_48%_1rem_1rem] md:block"
         />
       </Card>
-      <h2 className="display mt-10 mb-5 text-3xl">Coming soon</h2>
+      {user.role === "donor" && <RecentDonationRequests />}
+      <h2 className="display mt-10 mb-5 text-3xl">Workspace</h2>
       <div className="grid gap-4 md:grid-cols-3">
         {sections.map(({ icon: Icon, title, copy }) => (
           <Card key={title}>

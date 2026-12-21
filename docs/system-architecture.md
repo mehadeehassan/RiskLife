@@ -80,7 +80,7 @@ P07 extends the verified /auth/me projection for profile reads. The editor gets 
 
 Next renders the navigation from getIdentity. Active members see dashboard and logout. The illustrated hero links to the requests section and registration or the member profile. P08.5 blood group buttons filter only the current public feed. The browser requests the public feed without credentials, renders Bangladesh local time and distinguishes loading, empty, error with retry and populated cards. There is no request writer yet. The MongoDB read uses the planned donationRequests collection without creating or seeding it.
 
-Search, details and funding links await their routes. Real contacts are unavailable. The original roadmap’s admin content controls remain planned separately from this prompt’s public homepage and upload repair.
+P09 adds `/donation-requests`, `/donation-requests/[id]`, `/dashboard/create-donation-request`, `/dashboard/my-donation-requests`, `/dashboard/requests/[id]/edit` and the staff queue under `/dashboard/all-blood-donation-request`. Real contacts remain outside this prompt. The original roadmap’s admin content controls remain planned separately.
 
 ## Express organization
 

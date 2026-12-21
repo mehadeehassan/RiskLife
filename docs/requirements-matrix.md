@@ -53,3 +53,5 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R45 | README maintained throughout, final submission | Team | Name, purpose, live URL, features, packages, client link | Server link and private evaluator admin credentials | Core | P20 |
 
 R44–R45 are audited at release. Start accumulating genuine changes and maintaining the README immediately. The brief suggests ChatGPT for early fixtures. Use synthetic, reviewed samples in development only. The resource lists and explanation video are aids, not extra product pages.
+
+P09 implementation adds R17 and R18 through `/dashboard/create-donation-request`, `/dashboard/my-donation-requests`, `/dashboard/requests/:id/edit`, public `/donation-requests`, request detail, conditional claim and role-aware status resolution. P10 discovery/lifecycle details outside P09 remain pending.

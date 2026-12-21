@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Avatar } from "@/components/avatar";
-import { LayoutDashboard, Menu, UserRound, X } from "lucide-react";
+import { LayoutDashboard, Menu, Plus, ClipboardList, UsersRound, UserRound, X } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Logout } from "@/components/logout";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,24 @@ const navigation = [
     href: "/dashboard/profile",
     icon: UserRound,
     roles: ["donor", "volunteer", "admin"],
+  },
+  {
+    title: "Create request",
+    href: "/dashboard/create-donation-request",
+    icon: Plus,
+    roles: ["donor", "admin"],
+  },
+  {
+    title: "My requests",
+    href: "/dashboard/my-donation-requests",
+    icon: ClipboardList,
+    roles: ["donor"],
+  },
+  {
+    title: "Request management",
+    href: "/dashboard/all-blood-donation-request",
+    icon: UsersRound,
+    roles: ["admin", "volunteer"],
   },
 ];
 

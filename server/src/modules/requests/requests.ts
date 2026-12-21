@@ -1,0 +1,546 @@
+import { Router, json, type RequestHandler } from "express";
+import { ObjectId, type Db, type Document } from "mongodb";
+import { authorize } from "../../middleware/auth.ts";
+import { activeChoices, validArea, validGroup } from "../master-data/master-data.ts";
+
+export type RequestStatus = "pending" | "inprogress" | "done" | "canceled";
+
+const statuses = new Set<RequestStatus>(["pending", "inprogress", "done", "canceled"]);
+const objectId = /^[a-f0-9]{24}$/;
+
+function text(value: unknown, name: string, max: number) {
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    value.trim().length > max ||
+    /\p{Cc}/u.test(value)
+  )
+    throw { status: 422, fields: { [name]: "Invalid value." } };
+  return value.trim();
+}
+
+function page(value: unknown, fallback: number, max: number) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) throw { status: 400 };
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number > max) throw { status: 400 };
+  return number;
+}
+
+function pageSize(value: unknown) {
+  return page(value, 10, 50);
+}
+
+function version(req: Parameters<RequestHandler>[0]) {
+  const value = req.get("if-match");
+  if (!value) throw { status: 428 };
+  if (!/^"?(\d+)"?$/.test(value)) throw { status: 400 };
+  return Number(RegExp.$1);
+}
+
+function id(value: string) {
+  if (!objectId.test(value)) throw { status: 400, error: "Invalid donation request ID." };
+  return new ObjectId(value);
+}
+
+function param(value: string | string[]) {
+  return typeof value === "string" ? value : "";
+}
+
+function neededAt(date: unknown, time: unknown) {
+  const donationDate = typeof date === "string" ? date : "";
+  const donationTime = typeof time === "string" ? time : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(donationDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(donationTime))
+    throw { status: 422, fields: { donationDate: "Invalid date or time." } };
+  const [year, month, day] = donationDate.split("-").map(Number);
+  const [hour, minute] = donationTime.split(":").map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  const result = new Date(Date.UTC(year, month - 1, day, hour - 6, minute));
+  if (
+    calendar.getUTCFullYear() !== year ||
+    calendar.getUTCMonth() + 1 !== month ||
+    calendar.getUTCDate() !== day ||
+    result.getTime() <= Date.now()
+  )
+    throw { status: 422, fields: { donationDate: "Choose a future date and time." } };
+  return result;
+}
+
+async function validatedFields(db: Db, body: Record<string, unknown>, current?: Document) {
+  const allowed = [
+    "recipientName",
+    "districtId",
+    "upazilaId",
+    "hospital",
+    "address",
+    "bloodGroup",
+    "donationDate",
+    "donationTime",
+    "message",
+  ];
+  if (
+    Object.keys(body).some((key) => !allowed.includes(key)) ||
+    (!current && allowed.some((key) => body[key] === undefined))
+  )
+    throw { status: 422, fields: { body: "Unexpected or missing fields." } };
+
+  const recipientName = text(body.recipientName ?? current?.recipientName, "recipientName", 100);
+  const districtId = text(body.districtId ?? current?.districtId, "districtId", 20);
+  const upazilaId = text(body.upazilaId ?? current?.upazilaId, "upazilaId", 20);
+  const hospital = text(body.hospital ?? current?.hospital, "hospital", 120);
+  const address = text(body.address ?? current?.address, "address", 240);
+  const bloodInput = body.bloodGroup ?? current?.bloodGroup;
+  if (typeof bloodInput !== "string") throw { status: 422, fields: { bloodGroup: "Invalid value." } };
+  const bloodGroup = await validGroup(db, bloodInput);
+  if (!bloodGroup) throw { status: 422, fields: { bloodGroup: "Choose an active blood group." } };
+  if (!(await validArea(db, districtId, upazilaId)))
+    throw { status: 422, fields: { upazilaId: "Select an upazila in the district." } };
+
+  let date = body.donationDate;
+  let time = body.donationTime;
+  if (current && date === undefined) {
+    const currentDate = current.neededAt instanceof Date ? current.neededAt : undefined;
+    if (!currentDate) throw { status: 422 };
+    date = currentDate.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
+  }
+  if (current && time === undefined) {
+    const currentTime = current.neededAt instanceof Date ? current.neededAt : undefined;
+    if (!currentTime) throw { status: 422 };
+    time = currentTime.toLocaleTimeString("en-GB", {
+      timeZone: "Asia/Dhaka",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  }
+  const message = text(body.message ?? current?.message, "message", 500);
+  const at = neededAt(date, time);
+  return {
+    recipientName,
+    districtId,
+    upazilaId,
+    hospital,
+    address,
+    bloodGroup,
+    neededAt: at,
+    message,
+  };
+}
+
+function publicRow(row: Document) {
+  return {
+    id: row._id.toHexString(),
+    recipientName: row.recipientName,
+    bloodGroup: row.bloodGroup,
+    districtId: row.districtId,
+    upazilaId: row.upazilaId,
+    neededAt: row.neededAt instanceof Date ? row.neededAt.toISOString() : null,
+    hospital: row.hospital,
+    status: row.status,
+    version: row.version,
+    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
+  };
+}
+
+function safeError(res: Parameters<RequestHandler>[1], error: unknown) {
+  if (typeof error === "object" && error && "status" in error) {
+    const value = error as { status: number; error?: string; fields?: object };
+    return res.status(value.status).json({
+      error: value.error ?? "Invalid donation request.",
+      ...(value.fields ? { fields: value.fields } : {}),
+    });
+  }
+  throw error;
+}
+
+export async function ensureRequestIndexes(db: Db) {
+  const collection = db.collection("donationRequests");
+  await Promise.all([
+    collection.createIndex({ requesterId: 1, createdAt: -1, _id: -1 }),
+    collection.createIndex({ status: 1, createdAt: -1, _id: -1 }),
+    collection.createIndex({ assignedDonorId: 1, createdAt: -1, _id: -1 }),
+    collection.createIndex({
+      status: 1,
+      visibility: 1,
+      deletedAt: 1,
+      bloodGroup: 1,
+      districtId: 1,
+      upazilaId: 1,
+      createdAt: -1,
+      _id: -1,
+    }),
+  ]);
+}
+
+export function requestsRouter(db: Db, guard: RequestHandler) {
+  const router = Router({ caseSensitive: true, strict: true });
+  const parse = json({ limit: "32kb", inflate: false });
+
+  router.get("/featured", async (req, res) => {
+    if (Object.keys(req.query).length) return res.status(400).json({ error: "Unexpected filters." });
+    const rows = await db
+      .collection("donationRequests")
+      .find(
+        { status: "pending", visibility: "public", deletedAt: null },
+        {
+          projection: {
+            _id: 0,
+            bloodGroup: 1,
+            districtId: 1,
+            upazilaId: 1,
+            neededAt: 1,
+            hospital: 1,
+            publicDescription: 1,
+          },
+        },
+      )
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(6)
+      .toArray();
+    const choices = await activeChoices(db);
+    const items = rows.flatMap((row) => {
+      if (
+        !choices.bloodGroups.some((g) => g.label === row.bloodGroup) ||
+        !choices.upazilas.some((a) => a.districtId === row.districtId && a.code === row.upazilaId) ||
+        !(row.neededAt instanceof Date)
+      )
+        return [];
+      return [{
+        bloodGroup: row.bloodGroup,
+        districtId: row.districtId,
+        upazilaId: row.upazilaId,
+        neededAt: row.neededAt.toISOString(),
+        hospital: typeof row.hospital === "string" ? row.hospital : undefined,
+        description:
+          typeof row.publicDescription === "string" ? row.publicDescription : undefined,
+      }];
+    });
+    res.set("Cache-Control", "no-store").json({ items });
+  });
+
+  router.get("/", async (req, res) => {
+    try {
+      const pageNumber = page(req.query.page, 1, 10000);
+      const pageSizeValue = pageSize(req.query.pageSize);
+      if (Object.keys(req.query).some((key) => !["page", "pageSize", "bloodGroup", "districtId", "upazilaId"].includes(key)))
+        throw { status: 400 };
+      const filter: Record<string, unknown> = {
+        status: "pending",
+        visibility: "public",
+        deletedAt: null,
+      };
+      for (const [key, query] of [
+        ["bloodGroup", req.query.bloodGroup],
+        ["districtId", req.query.districtId],
+        ["upazilaId", req.query.upazilaId],
+      ] as const) {
+        if (query !== undefined) {
+          if (typeof query !== "string" || query.length > 30) throw { status: 400 };
+          filter[key] = query;
+        }
+      }
+      if (req.query.districtId || req.query.upazilaId) {
+        if (typeof req.query.districtId !== "string" || typeof req.query.upazilaId !== "string")
+          throw { status: 400 };
+        if (!(await validArea(db, req.query.districtId, req.query.upazilaId)))
+          throw { status: 400, error: "Unknown district or upazila." };
+      }
+      if (req.query.bloodGroup !== undefined) {
+        if (!(await validGroup(db, String(req.query.bloodGroup))))
+          throw { status: 400, error: "Unknown blood group." };
+      }
+      const collection = db.collection("donationRequests");
+      const [items, total] = await Promise.all([
+        collection.find(filter, { projection: { requesterId: 0, requesterName: 0, requesterEmail: 0, address: 0, message: 0 } })
+          .sort({ createdAt: -1, _id: -1 })
+          .skip((pageNumber - 1) * pageSizeValue)
+          .limit(pageSizeValue)
+          .toArray(),
+        collection.countDocuments(filter),
+      ]);
+      res.set("Cache-Control", "no-store").json({
+        items: items.map(publicRow),
+        page: pageNumber,
+        pageSize: pageSizeValue,
+        total,
+      });
+    } catch (error) {
+      if (typeof error === "object" && error) safeError(res, error);
+      else throw error;
+    }
+  });
+
+  router.post("/", guard, authorize("donor", "admin"), parse, async (req, res) => {
+    try {
+      if (!req.actor) return res.sendStatus(401);
+      if (!req.body || Array.isArray(req.body)) throw { status: 400 };
+      const fields = await validatedFields(db, req.body);
+      const now = new Date();
+      const row = {
+        requesterId: new ObjectId(req.actor.id),
+        requesterName: req.actor.name,
+        requesterEmail: req.actor.email,
+        ...fields,
+        donationDate: req.body.donationDate,
+        donationTime: req.body.donationTime,
+        status: "pending",
+        visibility: "public",
+        assignedDonorId: null,
+        assignedAt: null,
+        resolvedAt: null,
+        resolvedBy: null,
+        deletedAt: null,
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const result = await db.collection("donationRequests").insertOne(row);
+      res.status(201).json({
+        id: result.insertedId.toHexString(),
+        requesterName: req.actor.name,
+        ...fields,
+        donationDate: req.body.donationDate,
+        donationTime: req.body.donationTime,
+        status: "pending",
+        version: 1,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      });
+    } catch (error) {
+      if (typeof error === "object" && error) safeError(res, error);
+      else throw error;
+    }
+  });
+
+  router.get("/my", guard, authorize("donor"), async (req, res) => {
+    try {
+      if (!req.actor) return res.sendStatus(401);
+      const pageNumber = page(req.query.page, 1, 10000);
+      const pageSizeValue = pageSize(req.query.pageSize);
+      if (Object.keys(req.query).some((key) => !["page", "pageSize", "status"].includes(key)))
+        throw { status: 400 };
+      const status = req.query.status;
+      if (status !== undefined && (!statuses.has(status as RequestStatus) || typeof status !== "string"))
+        throw { status: 400 };
+      const filter: Record<string, unknown> = {
+        requesterId: new ObjectId(req.actor.id),
+        deletedAt: null,
+      };
+      if (status !== undefined) filter.status = status;
+      const collection = db.collection("donationRequests");
+      const [items, total] = await Promise.all([
+        collection.find(filter).sort({ createdAt: -1, _id: -1 })
+          .skip((pageNumber - 1) * pageSizeValue).limit(pageSizeValue).toArray(),
+        collection.countDocuments(filter),
+      ]);
+      res.set("Cache-Control", "no-store").json({
+        items: items.map(publicRow),
+        page: pageNumber,
+        pageSize: pageSizeValue,
+        total,
+      });
+    } catch (error) {
+      if (typeof error === "object" && error) safeError(res, error);
+      else throw error;
+    }
+  });
+
+  router.get("/management", guard, authorize("admin", "volunteer"), async (req, res) => {
+    const pageNumber = page(req.query.page, 1, 10000);
+    const pageSizeValue = pageSize(req.query.pageSize);
+    const status = req.query.status;
+    if (Object.keys(req.query).some((key) => !["page", "pageSize", "status"].includes(key)))
+      return res.status(400).json({ error: "Unexpected filters." });
+    if (status !== undefined && (typeof status !== "string" || !statuses.has(status as RequestStatus)))
+      return res.status(400).json({ error: "Invalid status." });
+    const filter: Record<string, unknown> = { deletedAt: null };
+    if (status !== undefined) filter.status = status;
+    const collection = db.collection("donationRequests");
+    const [items, total] = await Promise.all([
+      collection.find(filter).sort({ createdAt: -1, _id: -1 })
+        .skip((pageNumber - 1) * pageSizeValue).limit(pageSizeValue).toArray(),
+      collection.countDocuments(filter),
+    ]);
+    res.set("Cache-Control", "no-store").json({
+      items: items.map((row) => ({
+        ...publicRow(row),
+        requesterName: row.requesterName,
+        address: row.address,
+        message: row.message,
+      })),
+      page: pageNumber,
+      pageSize: pageSizeValue,
+      total,
+    });
+  });
+
+  router.get("/:id", async (req, res, next) => {
+    if (req.headersDistinct.authorization) return guard(req, res, next);
+    next();
+  }, async (req, res) => {
+    try {
+      const _id = id(param(req.params.id));
+      const row = await db.collection("donationRequests").findOne({ _id, deletedAt: null });
+      if (!row) return res.status(404).json({ error: "Donation request not found." });
+      if (row.status === "pending" && row.visibility === "public") {
+        if (!req.actor) {
+          return res.set("Cache-Control", "no-store").json(publicRow(row));
+        }
+        const actorId = new ObjectId(req.actor.id);
+        const permitted =
+          req.actor.role === "admin" ||
+          req.actor.role === "volunteer" ||
+          row.requesterId?.equals(actorId);
+        if (!permitted) {
+          return res.set("Cache-Control", "no-store").json(publicRow(row));
+        }
+      }
+      if (!req.actor) return res.status(401).json({ error: "Unauthorized" });
+      const actorId = new ObjectId(req.actor.id);
+      if (row.status !== "pending") {
+        const permitted =
+          req.actor.role === "admin" ||
+          req.actor.role === "volunteer" ||
+          row.requesterId?.equals(actorId) ||
+          row.assignedDonorId?.equals(actorId);
+        if (!permitted) return res.status(403).json({ error: "Forbidden" });
+      }
+      res.set("Cache-Control", "no-store").json({
+        ...publicRow(row),
+        requesterName: row.requesterName,
+        requesterEmail: row.requesterEmail,
+        address: row.address,
+        message: row.message,
+        assignedDonorId: row.assignedDonorId?.toHexString() ?? null,
+      });
+    } catch (error) {
+      if (typeof error === "object" && error) safeError(res, error);
+      else throw error;
+    }
+  });
+
+  router.patch("/:id", guard, authorize("donor", "admin"), parse, async (req, res) => {
+    try {
+      if (!req.actor) return res.sendStatus(401);
+      const _id = id(param(req.params.id));
+      const expected = version(req);
+      const row = await db.collection("donationRequests").findOne({ _id, deletedAt: null });
+      if (!row) return res.status(404).json({ error: "Donation request not found." });
+      const owner = row.requesterId instanceof ObjectId && row.requesterId.equals(new ObjectId(req.actor.id));
+      if (req.actor.role !== "admin" && !owner) return res.status(403).json({ error: "Forbidden" });
+      if (row.status !== "pending") return res.status(409).json({ error: "Only pending requests can be edited." });
+      if (row.version !== expected) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
+      const fields = await validatedFields(db, req.body ?? {}, row);
+      const now = new Date();
+      const updated = await db.collection("donationRequests").findOneAndUpdate(
+        { _id, status: "pending", requesterId: row.requesterId, deletedAt: null, version: expected },
+        { $set: { ...fields, updatedAt: now, donationDate: req.body.donationDate ?? row.donationDate, donationTime: req.body.donationTime ?? row.donationTime }, $inc: { version: 1 } },
+        { returnDocument: "after" },
+      );
+      if (!updated) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
+      res.json({ ...publicRow(updated), requesterName: updated.requesterName });
+    } catch (error) {
+      if (typeof error === "object" && error) safeError(res, error);
+      else throw error;
+    }
+  });
+
+  router.delete("/:id", guard, authorize("donor", "admin"), async (req, res) => {
+    try {
+      if (!req.actor) return res.sendStatus(401);
+      const _id = id(param(req.params.id));
+      const expected = version(req);
+      const row = await db.collection("donationRequests").findOne({ _id, deletedAt: null });
+      if (!row) return res.status(404).json({ error: "Donation request not found." });
+      const owner = row.requesterId instanceof ObjectId && row.requesterId.equals(new ObjectId(req.actor.id));
+      if (req.actor.role !== "admin" && !owner) return res.status(403).json({ error: "Forbidden" });
+      if (row.status !== "pending") return res.status(409).json({ error: "Only pending requests can be deleted." });
+      if (row.version !== expected) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
+      const deleted = await db.collection("donationRequests").deleteOne({
+        _id,
+        status: "pending",
+        requesterId: row.requesterId,
+        deletedAt: null,
+        version: expected,
+      });
+      if (!deleted.deletedCount) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
+      res.status(204).end();
+    } catch (error) {
+      if (typeof error === "object" && error) safeError(res, error);
+      else throw error;
+    }
+  });
+
+  router.post("/:id/confirm", guard, authorize("donor", "admin"), parse, async (req, res) => {
+    try {
+      if (!req.actor) return res.sendStatus(401);
+      if (Object.keys(req.body ?? {}).length) throw { status: 400 };
+      const _id = id(param(req.params.id));
+      const expected = version(req);
+      const actorId = new ObjectId(req.actor.id);
+      const now = new Date();
+      const claimed = await db.collection("donationRequests").findOneAndUpdate(
+        {
+          _id,
+          status: "pending",
+          visibility: "public",
+          deletedAt: null,
+          assignedDonorId: null,
+          requesterId: { $ne: actorId },
+          neededAt: { $gt: now },
+          version: expected,
+        },
+        {
+          $set: { status: "inprogress", assignedDonorId: actorId, assignedAt: now, updatedAt: now },
+          $inc: { version: 1 },
+        },
+        { returnDocument: "after" },
+      );
+      if (!claimed) {
+        const row = await db.collection("donationRequests").findOne({ _id, deletedAt: null });
+        if (!row) return res.status(404).json({ error: "Donation request not found." });
+        if (row.requesterId?.equals(actorId)) return res.status(403).json({ error: "You cannot claim your own request." });
+        return res.status(409).json({ error: "This request is no longer available.", code: "CLAIM_CONFLICT" });
+      }
+      res.json({ ...publicRow(claimed), status: "inprogress" });
+    } catch (error) {
+      if (typeof error === "object" && error) safeError(res, error);
+      else throw error;
+    }
+  });
+
+  router.patch("/:id/status", guard, authorize("donor", "admin", "volunteer"), parse, async (req, res) => {
+    try {
+      if (!req.actor) return res.sendStatus(401);
+      const _id = id(param(req.params.id));
+      const expected = version(req);
+      const status = req.body?.status;
+      if (status !== "done" && status !== "canceled")
+        throw { status: 422, fields: { status: "Use done or canceled." } };
+      if (req.body && Object.keys(req.body).some((key) => key !== "status"))
+        throw { status: 400 };
+      const row = await db.collection("donationRequests").findOne({ _id, deletedAt: null });
+      if (!row) return res.status(404).json({ error: "Donation request not found." });
+      if (row.status !== "inprogress") return res.status(409).json({ error: "Only in-progress requests can be resolved." });
+      if (row.version !== expected) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
+      const actorId = new ObjectId(req.actor.id);
+      const assigned = row.assignedDonorId instanceof ObjectId && row.assignedDonorId.equals(actorId);
+      const requester = row.requesterId instanceof ObjectId && row.requesterId.equals(actorId);
+      const staff = req.actor.role === "admin" || req.actor.role === "volunteer";
+      if (!assigned && !requester && !staff) return res.status(403).json({ error: "Forbidden" });
+      const now = new Date();
+      const updated = await db.collection("donationRequests").findOneAndUpdate(
+        { _id, status: "inprogress", deletedAt: null, version: expected },
+        { $set: { status, resolvedAt: now, resolvedBy: actorId, updatedAt: now }, $inc: { version: 1 } },
+        { returnDocument: "after" },
+      );
+      if (!updated) return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
+      res.json({ ...publicRow(updated), status });
+    } catch (error) {
+      if (typeof error === "object" && error) safeError(res, error);
+      else throw error;
+    }
+  });
+
+  return router;
+}

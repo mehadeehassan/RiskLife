@@ -38,15 +38,15 @@ The P08 feed has a narrower contract than planned listings. Require explicit `vi
 | Method | Endpoint | Purpose | Authentication | Allowed roles | Request data | Expected response | Validation and ownership |
 |---|---|---|---|---|---|---|---|
 | GET | `/donation-requests/featured` | Homepage (P08) | Public | All | No query parameters | `{items}` with bloodGroup, districtId, upazilaId, ISO neededAt, optional hospital and description | At most six public pending rows, newest creation first, no IDs or personal details. 400 for query parameters. Empty array if none. |
-| GET | `/requests` | Public listing | Public | All | Paging | Paged summaries | Force pending |
-| GET | `/me/requests` | History or assignments | JWT | D | scope=created or assigned, status, paging | Private rows | Default created. Actor-scoped. Use pageSize 3 for home. |
-| GET | `/management/requests` | Staff queue | JWT | A,V | status, paging | Private rows | Exact four-state filter or all |
-| GET | `/requests/:id` | View | JWT | Member | ID | Detail | Pending or participant or staff |
-| POST | `/requests` | Create | JWT | D,A | RequestFields | 201 detail | Actor is requester, force pending, no donor input |
-| PATCH | `/requests/:id` | Edit | JWT | D,A | RequestFields subset, version header | Saved detail | Pending only, requester or admin. Validate merged record. |
-| DELETE | `/requests/:id` | Remove | JWT | D,A | Version header | 204 | Pending only, requester or admin, confirmation in UI |
-| POST | `/requests/:id/confirm` | Accept donation | JWT | D,A | Version header, empty body | Assigned detail | Other person's future pending request, atomic claim |
-| PATCH | `/requests/:id/status` | Resolve | JWT | Member | status, version header | Final detail | Only `inprogress` → `done` or `canceled` by assigned donor, requester or staff |
+| GET | `/donation-requests` | Public listing | Public | All | page, pageSize, optional bloodGroup, districtId, upazilaId | Paged public summaries | Force status pending, public visibility and no deleted record. Bounded page size, validated master-data filters and private field projection. |
+| GET | `/donation-requests/my` | Own history | JWT | D | page, pageSize, optional status | Paged own summaries | Requester ID comes only from the live actor. |
+| GET | `/donation-requests/management` | Staff queue | JWT | A,V | page, pageSize, optional status | Paged private summaries | Admin or volunteer read only; volunteer cannot mutate details or delete. |
+| GET | `/donation-requests/:id` | View | Public or JWT | All / members | ID | Public pending summary or authorized private detail | Invalid ID returns 400. Pending public data stays public; participant, owner or staff detail requires live authorization. |
+| POST | `/donation-requests` | Create | JWT | D,A | recipientName, districtId, upazilaId, hospital, address, bloodGroup, donationDate, donationTime, message | 201 detail | Active actor becomes requester. Unknown fields and requester/status fields are rejected. |
+| PATCH | `/donation-requests/:id` | Edit | JWT | D,A | allowlisted request fields, If-Match version | Saved summary | Pending only. Owner or admin. Merged record revalidated. |
+| DELETE | `/donation-requests/:id` | Remove | JWT | D,A | If-Match version | 204 | Pending only. Owner or admin. |
+| POST | `/donation-requests/:id/confirm` | Accept donation | JWT | D,A | If-Match version, empty body | In-progress detail | Conditional pending/public/future/other-owner/expected-version atomic claim. Other owner returns 403; stale or already claimed returns 409. |
+| PATCH | `/donation-requests/:id/status` | Resolve | JWT | D,A,V | `{status}`, If-Match version | Final detail | Only inprogress to done/canceled by assigned donor, requester, admin or volunteer. |
 
 ## Funding, statistics and education
 

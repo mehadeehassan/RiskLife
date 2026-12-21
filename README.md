@@ -100,6 +100,10 @@ Run `node --test client/tests/*.browser.mjs` with both apps running on ports 300
 
 Run `node --env-file=server/.env --test client/tests/profile.live.mjs` with the same development setup to exercise profile editing in Chromium. It changes only a temporary account across all three roles and cleans up its records. It uses the real upload router with a simulated ImgBB response and intercepts one failed save to check retry behavior.
 
+### Donation requests (P09)
+
+Active donors can create and manage pending requests at `/dashboard/create-donation-request` and `/dashboard/my-donation-requests`. Public pending records are listed at `/donation-requests`, with details at `/donation-requests/:id`. Donors and admins can edit or delete pending records only; assigned participants and staff can resolve in-progress records. Volunteer users can view/filter and resolve status but cannot create, edit or delete requests.
+
 ## Project layout
 
 - [client/src/app](client/src/app) contains the App Router layout, page and Tailwind v4 theme. [components.json](client/components.json) configures shadcn/ui. The alias `@/` points to `client/src/`.

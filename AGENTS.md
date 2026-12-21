@@ -144,6 +144,15 @@ RiskLife connects blood donors and requesters. The approved design is a TypeScri
 - **ImgBB** A Stage 2 bounded HTTPS probe to `api.imgbb.com:443` timed out after 5 seconds, and no real ImgBB upload success was claimed. Existing local validation and safe 504/503/502 error handling remain unchanged.
 - **Quality gates** Stage 2 passed repository lint, both-workspace typecheck, both-workspace build, `git diff --check`, 29 unit/mocked tests, 4 mocked Chromium browser cases, 1 real Atlas master-data live test and 1 real Atlas/disposable-profile browser test. No dependency or environment variable changes. No files are staged or committed.
 
+### P09 — Donation request creation and maintenance (implemented, unstaged)
+
+- **Completed tasks** Added native MongoDB `donationRequests` support with pending/inprogress/done/canceled lifecycle, versioned owner/admin edits, pending deletion, conditional claim, role-aware status resolution and public/private projections. Added requester owner data derived only from the live actor. Added MongoDB indexes for requester history, status, assigned donor and public filters.
+- **API** Added P09 routes under `/api/donation-requests`: public list, featured feed, own history, staff management, detail, create, patch, delete, claim and status. Invalid ObjectIds and unknown fields return safe 400/422 responses; stale/claimed requests return 409.
+- **Frontend** Added public `/donation-requests` and detail routes, donor/admin create form, donor my-request list, pending edit/delete page, dashboard recent requests and staff queue. Master data is reused, district/upazila choices depend on each other and mutations use bearer plus `If-Match` version.
+- **Security** Public responses exclude address, message and requester identity. Express revalidates roles, active state, ownership, master data, future schedule and conditional MongoDB predicates. Volunteer create/edit/delete/claim access is denied.
+- **Verification** Passed P09 mocked backend tests (3), full server suite (29), lint/typecheck/build and one P09 Chromium mock with 320–1440 px no-overflow checks. Passed `server/tests/requests.live.mjs` against real Atlas with two disposable identities, create/edit/claim/status/replay and exact cleanup. Public live feed returned real HTTP 200 with the current empty state.
+- **Limitations** No real browser test for authenticated create/edit/my-request forms was run in P09. Full P10 lifecycle/public participant details beyond P09 scope remain pending. No dependencies or environment variables were added.
+
 ## Environment inventory through P08.5
 
 P00 introduced the names below. P01–P06 added none. P04 activates the authentication settings below. See the [environment plan](docs/environment-variables.md) for provisioning and phases.

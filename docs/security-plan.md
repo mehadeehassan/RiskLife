@@ -29,6 +29,14 @@ The featured query fixes filter, projection, order and limit in Express. It acce
 
 Express generates a correlation UUID and logs failures using controlled stage, category, message, elapsed milliseconds, status and upstream HTTP status when available. Next passes the ID through or generates one on forwarding failure. Never log provider bodies, request headers, underlying exception messages or secrets. Keep the 12-second provider deadline and 20-second forwarding deadline. No automatic retries because a lost response can follow a successful upload. Failure issues no new proof and the browser leaves the existing profile unchanged.
 
+### Donation request controls (P09)
+
+Creation derives requester identity and email from the live active actor, forces pending status and rejects requester/status fields. Blood group, district and upazila values are revalidated against MongoDB master data. A district/upazila mismatch is rejected. Dates combine a local Bangladesh date and time with fixed UTC+06:00 and must remain in the future.
+
+Public listings and public details project only recipient, location, blood group, hospital, schedule and reference fields. Private address, message and requester identity are omitted. Pending and private writes require an expected version through `If-Match`. Owners and admins can edit or delete pending records only. Admin and volunteer can read the staff queue; volunteers cannot create, edit or delete. A pending public request is claimed with one conditional MongoDB update that checks pending status, public visibility, no assignment, future schedule and requester inequality. One assignment wins and replay or stale claims return 409.
+
+Only an assigned donor, requester, admin or volunteer can resolve an in-progress request to done or canceled. Pending cannot be resolved directly. Edits and status changes repeat authorization in Express and do not rely on hidden frontend controls.
+
 ## Inputs and privacy
 
 - Enforce exact CORS origin, Vary Origin, allowed methods and necessary headers including Authorization, Content-Type, If-Match and Idempotency-Key. Answer OPTIONS before JWT. A disallowed origin gets no allow-origin header. Provider POSTs require independent verification and no browser cookie.

@@ -53,6 +53,9 @@ export function Navigation({ member }: { member: boolean }) {
             <a href="#requests" className="py-3 hover:text-primary">
               Requests
             </a>
+            <Link href="/donation-requests" className="py-3 hover:text-primary">
+              Donation requests
+            </Link>
             <a href="#groups" className="py-3 hover:text-primary">
               Blood groups
             </a>
