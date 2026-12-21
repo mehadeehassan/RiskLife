@@ -34,7 +34,7 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R26 | §4.1 pagination challenge | Donor | Accessible paging, reset on filter change | Bounded list and count | Challenge | P11 |
 | R27 | §9 public donor search | All | No initial donor fetch; require explicit submit of group, district and dependent upazila; show accessible loading, error, empty and paged results | Exact active-donor matches, server-validated active location pair, public name/image/group/area only; no contact or auth fields | Challenge | P12 |
 | R28 | §2 bootstrap first admin in database | Operator | No signup override | Controlled one-time promotion and verification | Core | P13 |
-| R29 | §4.2 `/dashboard/all-users` | Admin | Paged table, avatar, email, name, role, status, active/blocked filter, action menu | Admin-only query | Core | P13 |
+| R29 | §4.2 `/dashboard/all-users` | Admin | Paged table, avatar, email, name, role, status badge, active/blocked filter, eligible inline row actions | Admin-only query | Core | P13 |
 | R30 | §4.2 block active and unblock blocked accounts | Admin | State-specific actions | Invalidate sessions, enforce immediately | Core | P13 |
 | R31 | §4.2 promote donor to volunteer, donor or volunteer to admin | Admin | Show eligible targets only | No self-promotion or arbitrary role writes | Core | P13 |
 | R32 | §4.2 `/dashboard/all-blood-donation-request` | Admin | Same table, pagination and filters across owners, all authorized controls | All-record management | Core | P14 |

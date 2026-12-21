@@ -11,6 +11,7 @@ import { authRouter } from "./auth/routes.ts";
 import { createDatabase } from "./db/database.ts";
 import { dashboardMetricsRouter } from "./modules/dashboard/metrics.ts";
 import { donorsRouter, ensureDonorSearchIndex } from "./modules/users/donors.ts";
+import { ensureAdminControl, ensureUserManagementIndexes } from "./modules/users/management.ts";
 
 async function start() {
   const env = readEnv();
@@ -51,6 +52,8 @@ async function start() {
     if (stopping) return;
     await ensureAuthIndexes(db);
     await ensureDonorSearchIndex(db);
+    await ensureAdminControl(db);
+    await ensureUserManagementIndexes(db);
     const { ensureRequestIndexes } = await import("./modules/requests/requests.ts");
     await ensureRequestIndexes(db);
     const guard = authenticate(db, settings);

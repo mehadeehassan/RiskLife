@@ -43,6 +43,12 @@ const navigation = [
     icon: UsersRound,
     roles: ["admin", "volunteer"],
   },
+  {
+    title: "All users",
+    href: "/dashboard/all-users",
+    icon: UsersRound,
+    roles: ["admin"],
+  },
 ];
 
 export function DashboardShell({ user, children }: { user: Actor; children: ReactNode }) {

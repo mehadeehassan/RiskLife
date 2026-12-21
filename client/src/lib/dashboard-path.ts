@@ -4,7 +4,7 @@ export function dashboardPath(value: unknown) {
   }
   if (/^\/donation-requests\/[a-f0-9]{24}$/.test(value)) return value;
   if (
-    !/^\/dashboard(?:\/(?:profile|create-donation-request|my-donation-requests|all-blood-donation-request|requests\/[a-f0-9]{24}\/edit))?\/?(?:[?#]|$)/i.test(
+    !/^\/dashboard(?:\/(?:profile|create-donation-request|my-donation-requests|all-blood-donation-request|all-users|requests\/[a-f0-9]{24}\/edit))?\/?(?:[?#]|$)/i.test(
       value,
     )
   )

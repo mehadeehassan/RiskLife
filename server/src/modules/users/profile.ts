@@ -4,6 +4,7 @@ import { activeActor, actorProjection } from "../../middleware/auth.ts";
 import { profileProofPath, proofCookie, verifiedAvatar } from "../uploads/avatar.ts";
 import { validGroup, validArea } from "../master-data/master-data.ts";
 import { normalizeBangladeshPhone, validName } from "./validation.ts";
+import { userManagementRouter } from "./management.ts";
 
 const editable = ["name", "bloodGroup", "districtId", "upazilaId", "image", "phoneNumber"];
 
@@ -72,5 +73,6 @@ export function usersRouter(db: Db, guard: RequestHandler, secret: string) {
     if (image) res.clearCookie(proofCookie, { path: profileProofPath });
     return res.json(profile);
   });
+  router.use(userManagementRouter(db, guard));
   return router;
 }

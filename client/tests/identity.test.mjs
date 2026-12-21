@@ -6,6 +6,7 @@ import { authFailure, verifyBearer } from "../src/lib/identity.ts";
 test("only approved local destinations survive login", () => {
   const detail = "/donation-requests/507f1f77bcf86cd799439011";
   assert.equal(dashboardPath(detail), detail);
+  assert.equal(dashboardPath("/dashboard/all-users?page=2"), "/dashboard/all-users?page=2");
   for (const path of [
     detail + "/../login",
     detail + "?next=//outside.invalid",
