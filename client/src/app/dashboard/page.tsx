@@ -1,9 +1,9 @@
+import { DashboardAnalytics } from '@/components/dashboard-analytics';
+import { RiskLifeIllustration } from '@/components/risklife-illustration';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
-import { DashboardAnalytics } from '@/components/dashboard-analytics';
 import { requireDashboardUser } from '@/lib/server-session';
 import { CircleCheck } from 'lucide-react';
-import { RiskLifeIllustration } from '@/components/risklife-illustration';
 import { DonorIllustrationCard } from './donor-illustration-card';
 import { RecentDonationRequests } from './recent-requests';
 
@@ -15,7 +15,10 @@ export default async function DashboardPage() {
       {donor ? (
         <Card className="grid items-center gap-5 sm:grid-cols-[minmax(0,1fr)_13rem] xl:grid-cols-[minmax(0,1fr)_16rem]">
           <div className="min-w-0 space-y-3">
-            <Badge variant="success" className="capitalize">
+            <Badge
+              variant="success"
+              className="capitalize bg-rose-100 text-green-600 border border-rose-200 font-semibold"
+            >
               <CircleCheck /> {user.status} donor account
             </Badge>
             <h2 className="display text-3xl break-words sm:text-4xl">
@@ -30,7 +33,10 @@ export default async function DashboardPage() {
       ) : (
         <Card className="relative grid gap-6 overflow-hidden border-0 bg-wine text-white sm:grid-cols-[minmax(0,1fr)_13rem] sm:items-center sm:p-8 lg:p-10">
           <div className="min-w-0 space-y-4">
-            <Badge className="bg-white/10 text-white capitalize">
+            <Badge
+              variant="success"
+              className="capitalize bg-rose-100 text-green-600 border border-rose-200 font-semibold"
+            >
               <CircleCheck />
               {user.status}
             </Badge>

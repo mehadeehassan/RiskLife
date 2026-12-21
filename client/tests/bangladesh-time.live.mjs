@@ -98,6 +98,15 @@ test(
       const submitted = [];
       await page.clock.setFixedTime(new Date("2026-12-01T00:00:00.000Z"));
       await page.route(
+        (url) => new URL(url).pathname === "/api/auth/token",
+        async (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ token: "timezone-browser-test" }),
+          }),
+      );
+      await page.route(
         (url) => new URL(url).pathname === "/api/donation-requests",
         async (route) => {
           if (route.request().method() !== "POST") return route.continue();
