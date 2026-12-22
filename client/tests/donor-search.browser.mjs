@@ -12,6 +12,13 @@ test("public donor directory searches explicitly, filters dependent areas, retri
   const searches = [];
   let masterReads = 0;
   let mode = "error";
+  const matchingDonors = Array.from({ length: 21 }, (_, index) => ({
+    name: `Amina Donor ${String(index + 1).padStart(2, "0")}`,
+    image: null,
+    bloodGroup: "A+",
+    districtId: "1",
+    upazilaId: "11",
+  }));
   let release;
   let waitForSearch;
   page.on("pageerror", (error) => errors.push(error.name));
@@ -60,17 +67,21 @@ test("public donor directory searches explicitly, filters dependent areas, retri
         json: { error: "safe failure", detail: "must not render" },
       });
     if (mode === "empty") return route.fulfill({ json: { items: [], page: 1, pageSize: 10, total: 0 } });
+    if (mode === "pages") {
+      const page = Number(searches.at(-1).searchParams.get("page"));
+      const pageSize = Number(searches.at(-1).searchParams.get("pageSize"));
+      return route.fulfill({
+        json: {
+          items: matchingDonors.slice((page - 1) * pageSize, page * pageSize),
+          page,
+          pageSize,
+          total: matchingDonors.length,
+        },
+      });
+    }
     return route.fulfill({
       json: {
-        items: [
-          {
-            name: "Amina Rahman",
-            image: null,
-            bloodGroup: "A+",
-            districtId: "1",
-            upazilaId: "11",
-          },
-        ],
+        items: [matchingDonors[0]],
         page: 1,
         pageSize: 10,
         total: 1,
@@ -140,31 +151,70 @@ test("public donor directory searches explicitly, filters dependent areas, retri
     .waitFor();
   assert.equal(await page.getByText("must not render").count(), 0);
 
-  mode = "success";
+  mode = "pages";
   await page.getByRole("button", { name: "Try again" }).click();
-  await page.getByRole("heading", { name: "1 donor found" }).waitFor();
-  const card = page.getByTestId("donor-card");
-  await card.getByRole("heading", { name: "Amina Rahman" }).waitFor();
+  await page.getByRole("heading", { name: "21 donors found" }).waitFor();
+  await page.getByText("Showing 1–10 of 21").waitFor();
+  await page.getByText("Page 1 of 3").waitFor();
+  assert(await page.getByRole("button", { name: "Previous" }).isDisabled());
+  assert(await page.getByRole("button", { name: "Next", exact: true }).isEnabled());
+  const card = page.getByTestId("donor-card").first();
+  await card.getByRole("heading", { name: "Amina Donor 01" }).waitFor();
   await card.getByText("A+").waitFor();
   await card.getByText("Cumilla").waitFor();
   await card.getByText("Debidwar").waitFor();
   assert.equal(await card.getByRole("link").count(), 0);
   assert.equal(await page.getByText(/private@example/).count(), 0);
 
+  const pageNames = [];
+  pageNames.push(
+    await page.locator('[data-testid="donor-card"] h3').allTextContents(),
+  );
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByText("Page 2 of 3").waitFor();
+  await page.getByText("Showing 11–20 of 21").waitFor();
+  pageNames.push(
+    await page.locator('[data-testid="donor-card"] h3').allTextContents(),
+  );
+  assert.equal(searches.at(-1).searchParams.get("page"), "2");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByText("Page 3 of 3").waitFor();
+  await page.getByText("Showing 21–21 of 21").waitFor();
+  assert(await page.getByRole("button", { name: "Next", exact: true }).isDisabled());
+  pageNames.push(
+    await page.locator('[data-testid="donor-card"] h3').allTextContents(),
+  );
+  assert.equal(searches.at(-1).searchParams.get("page"), "3");
+  assert.deepEqual(
+    pageNames.flat(),
+    matchingDonors.map(({ name }) => name),
+  );
+  assert.equal(new Set(pageNames.flat()).size, matchingDonors.length);
+
+  await page.getByRole("button", { name: "Previous" }).click();
+  await page.getByText("Page 2 of 3").waitFor();
+  assert.deepEqual(
+    await page.locator('[data-testid="donor-card"] h3').allTextContents(),
+    pageNames[1],
+  );
+
   mode = "empty";
   await bloodGroup.selectOption("O-");
   assert.equal(await page.getByTestId("donor-card").count(), 0);
-  assert.equal(searches.length, 2);
+  assert.equal(await page.getByRole("navigation", { name: "Donor result pages" }).count(), 0);
+  assert.equal(searches.length, 5);
   await searchButton.click();
   await page.getByRole("heading", { name: "No matching donors found" }).waitFor();
-  assert.equal(searches.length, 3);
+  assert.equal(searches.length, 6);
+  assert.equal(searches.at(-1).searchParams.get("page"), "1");
+  assert.equal(searches.at(-1).searchParams.get("bloodGroup"), "O-");
 
   await page.getByRole("button", { name: "Reset" }).click();
   assert.equal(await bloodGroup.inputValue(), "");
   assert.equal(await district.inputValue(), "");
   assert.equal(await upazila.inputValue(), "");
   await page.getByText(/Search has not been submitted yet/).waitFor();
-  assert.equal(searches.length, 3);
+  assert.equal(searches.length, 6);
   for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     assert(

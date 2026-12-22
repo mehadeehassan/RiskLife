@@ -174,6 +174,58 @@ test("public donor search returns exact active donor matches with a private-fiel
   );
 });
 
+test("public donor search paginates matching records deterministically without gaps or duplicates", async (t) => {
+  const matchingNames = Array.from({ length: 8 }, (_, index) =>
+    `Donor ${String(index + 1).padStart(2, "0")}`,
+  );
+  const users = [
+    ...matchingNames.map((name, index) =>
+      donor({ _id: `matching-${index + 1}`, name }),
+    ),
+    donor({ _id: "other-group", name: "Other group", bloodGroup: "B+" }),
+    donor({ _id: "other-district", name: "Other district", districtId: "2", upazilaId: "22" }),
+    donor({ _id: "other-upazila", name: "Other upazila", upazilaId: "33" }),
+    donor({ _id: "inactive", name: "Inactive", status: "blocked" }),
+    donor({ _id: "non-donor", name: "Non-donor", role: "volunteer" }),
+  ];
+  const { db } = createDb(users);
+  const url = await start(t, db);
+  const pages = [];
+
+  for (const page of [1, 2, 3]) {
+    const response = await fetch(
+      `${url}?bloodGroup=A%2B&districtId=1&upazilaId=11&page=${page}&pageSize=3`,
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.page, page);
+    assert.equal(body.pageSize, 3);
+    assert.equal(body.total, matchingNames.length);
+    pages.push(body);
+  }
+
+  assert.deepEqual(pages.map(({ items }) => items.length), [3, 3, 2]);
+  const returnedNames = pages.flatMap(({ items }) => items.map(({ name }) => name));
+  assert.deepEqual(returnedNames, matchingNames);
+  assert.equal(new Set(returnedNames).size, matchingNames.length);
+  assert.deepEqual(
+    await (
+      await fetch(`${url}?bloodGroup=A%2B&districtId=1&upazilaId=11&page=2&pageSize=3`)
+    ).json(),
+    pages[1],
+  );
+
+  const beyondLastPage = await fetch(
+    `${url}?bloodGroup=A%2B&districtId=1&upazilaId=11&page=4&pageSize=3`,
+  );
+  assert.deepEqual(await beyondLastPage.json(), {
+    items: [],
+    page: 4,
+    pageSize: 3,
+    total: matchingNames.length,
+  });
+});
+
 test("public donor search requires valid active filters and rejects malformed queries", async (t) => {
   const { db } = createDb([donor()]);
   const url = await start(t, db);
@@ -189,6 +241,10 @@ test("public donor search requires valid active filters and rejects malformed qu
     ["bloodGroup=A%2B&districtId=3&upazilaId=11", 400],
     ["bloodGroup=A%2B&districtId=1&upazilaId=11&debug=true", 400],
     ["bloodGroup=A%2B&districtId=1&upazilaId=11&page=0", 400],
+    ["bloodGroup=A%2B&districtId=1&upazilaId=11&page=10001", 400],
+    ["bloodGroup=A%2B&districtId=1&upazilaId=11&pageSize=0", 400],
+    ["bloodGroup=A%2B&districtId=1&upazilaId=11&pageSize=51", 400],
+    ["bloodGroup=A%2B&districtId=1&upazilaId=11&limit=3", 400],
     ["bloodGroup=A%2B&districtId=1&upazilaId=11&page=1&page=2", 400],
   ];
   for (const [query, status] of cases)
