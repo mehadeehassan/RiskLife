@@ -34,6 +34,13 @@ async function setup(t, empty = false) {
   const calls = [];
   const db = {
     collection(name) {
+      if (name === "funding") return {
+        aggregate([match, group]) {
+          assert.deepEqual(match.$match, { environment: "sandbox", state: "paid", currency: "BDT", verifiedAt: { $type: "date" } });
+          assert.equal(group.$group.total.$sum, "$amountMinor");
+          return { toArray: async () => [{ total: 12345 }] };
+        },
+      };
       if (name === "user")
         return {
           countDocuments: async (filter) => {
@@ -147,7 +154,7 @@ test("staff receive real all-request totals and active donor counts", async (t) 
     assert.equal(metrics.activeDonors, 7);
     assert(!("recentActivity" in metrics));
     assert.equal(metrics.totalRequests, 10);
-    assert.equal("totalPaidMinor" in metrics, false);
+    assert.equal(metrics.totalPaidMinor, 12345);
     assert.deepEqual(metrics.requestCounts, {
       pending: 3,
       inprogress: 2,

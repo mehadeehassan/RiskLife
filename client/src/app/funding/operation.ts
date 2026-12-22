@@ -6,8 +6,8 @@ async function digest(value: string) {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function operationSlot(account: string) {
-  return "risklife.funding.sandbox." + await digest(account);
+export async function operationSlot(account: string, environment = "sandbox") {
+  return "risklife.funding." + environment + "." + await digest(account);
 }
 
 export function validAmount(value: string) {

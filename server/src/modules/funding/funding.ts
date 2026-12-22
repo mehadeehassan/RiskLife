@@ -23,7 +23,8 @@ export async function ensureFundingIndexes(db: Db) {
 
 function receipt(row: Document) {
   const { tranId, amountMinor, currency, state, createdAt, updatedAt } = row;
-  return { tranId, amountMinor, currency, state, createdAt, updatedAt,
+  return { tranId, amountMinor, currency, createdAt, updatedAt,
+    state: state === "paid" && !(row.verifiedAt instanceof Date) ? "risk_hold" : state,
     ...(row.verifiedAt && { verifiedAt: row.verifiedAt, paidAt: row.paidAt }),
     ...(row.checkoutStage === "rejected" && { checkoutStage: "rejected" }),
   };
@@ -87,7 +88,7 @@ export function fundingRouter(
     const idempotencyKey = req.get("Idempotency-Key");
     if (!idempotencyKey || !keyPattern.test(idempotencyKey))
       return res.status(400).json({ error: "Invalid checkout key." });
-    if (!settings) return res.status(503).json({ error: "Sandbox checkout is not configured." });
+    if (!settings) return res.status(503).json({ error: "Hosted checkout is not configured." });
     const row = await funding.findOne({
       payerId: new ObjectId(req.actor.id), environment, idempotencyKey,
     });
@@ -105,7 +106,7 @@ export function fundingRouter(
       return res.status(400).json({ error: "Supply a valid Idempotency-Key." });
     const input = checkoutInput(req.body, req.actor);
     if (!input) return res.status(422).json({ error: "Invalid BDT amount or payer information." });
-    if (!settings) return res.status(503).json({ error: "Sandbox checkout is not configured." });
+    if (!settings) return res.status(503).json({ error: "Hosted checkout is not configured." });
 
     const payerId = new ObjectId(req.actor.id);
     const tranId = randomBytes(15).toString("hex");

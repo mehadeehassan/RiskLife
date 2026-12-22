@@ -93,13 +93,17 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     if (row.checkoutStage === "rejected") return finish(409, "rejected_checkout");
     if (row.state !== "pending") {
       if (valId && row.valId && row.valId !== valId) return finish(409, "validation_mismatch");
-      return finish(200, "duplicate_callback");
+      if (!valId || row.state !== "paid") return finish(200, "duplicate_callback");
     }
 
     let evidence: Fields | undefined;
+    let sessionRisk = false;
     if (!valId) {
       if (!validId(row.sessionKey)) return finish(503, "missing_session");
       const query = await gatewayQuery(settings, send, { sessionkey: row.sessionKey });
+      log("session_query_received", id);
+      if (query.APIConnect !== "DONE") return finish(503, "session_query_failed");
+      sessionRisk = query.risk_level !== undefined && query.risk_level !== 0 && query.risk_level !== "0";
       const issue = mismatch(query, row, settings);
       if (issue) return finish(409, issue);
       if (query.sessionkey !== row.sessionKey) return finish(409, "session_mismatch");
@@ -111,6 +115,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     if (!evidence && validId(valId)) {
       evidence = await gatewayQuery(settings, send, { val_id: valId });
       log("validation_received", id);
+      if (evidence.status === "INVALID") return finish(400, "invalid_validation");
       if (evidence.val_id !== valId) return finish(409, "validation_mismatch");
       const issue = mismatch(evidence, row, settings);
       if (issue) return finish(409, issue);
@@ -121,15 +126,17 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     const checkDuplicate = async () => {
       const current = await funding.findOne(filter);
       if (current?.state === "pending") return finish(503, "verification_unresolved");
+      if (current?.state === "paid" && (!(current.verifiedAt instanceof Date) || !validId(current.valId)))
+        return finish(409, "missing_prior_evidence");
       if (!current || (valId && current.valId !== valId) ||
           (bank && current.bankTranId !== bank)) return finish(409, "conflicting_evidence");
       return finish(200, "duplicate_callback");
     };
-    if (evidence.status === "VALIDATED") return await checkDuplicate();
+    if (row.state === "paid" || evidence.status === "VALIDATED") return await checkDuplicate();
 
     let state: string;
     if (evidence.status === "VALID" && valId) {
-      state = evidence.risk_level === "0" || evidence.risk_level === 0 ? "paid" : "risk_hold";
+      state = !sessionRisk && (evidence.risk_level === "0" || evidence.risk_level === 0) ? "paid" : "risk_hold";
     } else if (evidence.status === "CANCELLED") state = "canceled";
     else if (evidence.status === "FAILED" || evidence.status === "EXPIRED") state = "failed";
     else if (evidence.status === "UNATTEMPTED") return finish(200, "unattempted");
@@ -138,7 +145,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     const now = new Date();
     const change = {
       state, updatedAt: now, lastCheckedAt: now,
-      ...(valId && { valId }), ...(bank && { bankTranId: bank }),
+      ...(validId(valId) && { valId }), ...(validId(bank) && { bankTranId: bank }),
       ...(state === "paid" && { verifiedAt: now, paidAt: now }),
       ...(typeof evidence.tran_date === "string" && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(evidence.tran_date)
         && { gatewayDate: evidence.tran_date }),

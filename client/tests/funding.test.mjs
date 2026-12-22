@@ -28,6 +28,7 @@ test("funding operations stay scoped to the account, preserve keys and reject ch
   assert(key);
   assert.equal(readOperation(await operationSlot("account-one")).key, key);
   assert.equal(readOperation(await operationSlot("account-two")), null);
+  assert.equal(readOperation(await operationSlot("account-one", "live")), null);
   assert.equal(await reserve(slot, "100.00", body), key);
   assert.equal(await reserve(slot, "100.00", body.replace("Street", "Road")), null);
   assert.equal(await reserve(slot, "200.00", body), null);

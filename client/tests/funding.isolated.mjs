@@ -44,6 +44,9 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   const lookups = [];
   let recovery = "missing";
   let history = "normal";
+  let payment = "pending";
+  let reads = 0;
+  let checks = 0;
   const firstRead = Promise.withResolvers();
   const firstSubmit = Promise.withResolvers();
   await page.route("**/*", async (route) => {
@@ -53,6 +56,20 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     if (url.startsWith(origin + "/")) return route.continue();
     if (!url.startsWith(api + "/funding")) return route.abort();
     const headers = { "Access-Control-Allow-Origin": origin };
+    if (url.endsWith("/" + tranId + "/reconcile")) {
+      checks++;
+      assert.equal(req.method(), "POST");
+      return route.fulfill({ headers, json: { checked: true } });
+    }
+    if (url.endsWith("/" + tranId)) {
+      reads++;
+      return route.fulfill({ headers, json: { tranId, state: payment, amountMinor: 1050 } });
+    }
+    if (url.startsWith(api + "/funding?")) {
+      const items = payment === "paid" ? [{ payerName: "Fixture", amountMinor: 1050, paidAt: "2026-12-22T00:00:00Z" }] : [];
+      return route.fulfill({ headers, json: { items, pageSize: 10, total: items.length,
+        environment: "sandbox", totalPaidMinor: items.length * 1050 } });
+    }
     if (req.method() === "POST") {
       submissions.push({ key: req.headers()["idempotency-key"], body: req.postDataJSON() });
       if (submissions.length === 1) {
@@ -72,12 +89,12 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     await firstRead.promise;
     if (history === "error") return route.fulfill({ status: 503, headers, json: {} });
     const second = url.includes("page=2");
-    const states = history === "empty" ? [] : second ? ["paid"] : ["pending", "failed", "canceled"];
+    const states = history === "empty" ? [] : second ? ["paid"] : [payment, "failed", "canceled"];
     return route.fulfill({ headers, json: {
       items: states.map((state, i) => ({
         tranId: i === 0 ? tranId : String(i).repeat(30), state, amountMinor: 1050, createdAt: "2026-01-01T12:00:00Z",
       })),
-      total: states.length ? 4 : 0, pageSize: 3,
+      environment: "sandbox", total: states.length ? 4 : 0, pageSize: 3,
     } });
   });
   await page.goto(origin + "/funding");
@@ -172,12 +189,35 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   }
   recovery = "ready";
   await button("Check again").click();
-  await button("Resume checkout").waitFor();
+  await button("Resume checkout").waitFor({ timeout: 10000 });
   recovery = "CHECKOUT_EXPIRED";
   await button("Resume checkout").click();
   await page.getByText(/link has expired/).first().waitFor();
   assert.equal(submissions.length, 3);
   assert.equal(lookups.at(-1), submissions[2].key);
+  await button("Check payment").click();
+  await page.getByText("Payment status refreshed.").waitFor();
+  assert.equal(checks, 1);
+  payment = "paid";
+  await page.getByText("Payment verified", { exact: true }).waitFor();
+  await page.getByText("Sandbox total · BDT 10.50").waitFor();
+  await page.getByText("Verified", { exact: true }).waitFor();
+  await page.getByRole("table", { name: "Verified contributions in BDT" }).waitFor();
+  assert.equal(await page.getByText("Funding payment confirmed.").count(), 1);
+  for (const width of [320, 375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
+  }
+  const terminalReads = reads;
+  await delay(4300);
+  assert.equal(reads, terminalReads);
+  for (const [state, message] of [["risk_hold", "Additional verification required"],
+    ["canceled", "Checkout was canceled"], ["failed", "Checkout reported a failure"]]) {
+    payment = state;
+    await page.reload();
+    await page.getByText(message, { exact: true }).waitFor();
+    assert.equal(await page.getByText("Payment verified").count(), 0);
+  }
   await page.addInitScript(() => Object.defineProperty(globalThis, "sessionStorage", {
     get() { throw new globalThis.DOMException("Storage denied", "SecurityError"); },
   }));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, Banknote, CircleAlert, Clock3, CreditCard, HeartHandshake, LockKeyhole, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,7 +15,8 @@ import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import { toast } from "@/lib/toast-store";
 
 type Receipt = { tranId: string; amountMinor: number; createdAt: string; state: string; checkoutStage?: string };
-type History = { items: Receipt[]; total: number; pageSize: number };
+type Environment = "sandbox" | "live";
+type History = { environment: Environment; items: Receipt[]; total: number; pageSize: number };
 
 async function fundingRequest(path: string, options: RequestInit = {}) {
   const { data } = await authClient.token();
@@ -32,6 +33,7 @@ function money(amount: number) {
 }
 
 function Status({ item }: { item: Receipt }) {
+  if (item.state === "risk_hold") return <Badge variant="warning">Under review</Badge>;
   if (item.state === "paid") return <Badge variant="success">Verified</Badge>;
   if (item.state === "failed" || item.checkoutStage === "rejected")
     return <Badge variant="destructive">{item.checkoutStage === "rejected" ? "Checkout rejected" : "Failed"}</Badge>;
@@ -39,11 +41,82 @@ function Status({ item }: { item: Receipt }) {
   return <Badge variant="warning"><Clock3 aria-hidden="true" /> Pending</Badge>;
 }
 
-function HistoryPanel({ reference }: { reference: string | null }) {
+type Ledger = {
+  items: { payerName: string; amountMinor: number; paidAt: string }[];
+  totalPaidMinor: number; total: number; pageSize: number; environment: Environment;
+};
+
+function LedgerPanel({ refresh }: { refresh: number }) {
   const [page, setPage] = useState(1);
-  const [reload, setReload] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const [ledger, setLedger] = useState<Ledger | null>();
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setLedger(undefined);
+      const response = await fundingRequest("?page=" + page);
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (active) setLedger(result);
+    }
+    void load().catch(() => { if (active) setLedger(null); });
+    return () => { active = false; };
+  }, [page, retry, refresh]);
+  return (
+    <section className="mt-9 min-w-0" aria-labelledby="ledger">
+      <h2 id="ledger" className="display mb-4 text-2xl text-wine sm:text-3xl">Verified community funding</h2>
+      {ledger === undefined && <Skeleton className="h-24" />}
+      {ledger === null && <Button variant="outline" onClick={() => setRetry(retry + 1)}>Retry ledger</Button>}
+      {ledger && <Card className="min-w-0 space-y-4">
+        <p className="break-words font-semibold tabular-nums text-wine">
+          {ledger.environment === "live" ? "Live" : "Sandbox"} total · {money(ledger.totalPaidMinor / 100)}
+        </p>
+        {!ledger.total && <p>No verified contributions yet.</p>}
+        {ledger.items.length > 0 && <table className="w-full table-fixed text-left text-sm [overflow-wrap:anywhere]">
+          <caption className="sr-only">Verified contributions in BDT</caption>
+          <thead className="text-muted-foreground">
+            <tr><th scope="col">Contributor and date</th><th scope="col" className="text-right">Amount</th></tr>
+          </thead>
+          <tbody>
+            {ledger.items.map((entry, index) => (
+              <tr key={index} className="border-t">
+                <td className="py-3">{entry.payerName}
+                  <time className="block text-xs text-muted-foreground" dateTime={entry.paidAt}>
+                    {formatBangladeshDateTime(entry.paidAt)}
+                  </time>
+                </td>
+                <td className="text-right font-semibold tabular-nums">{money(entry.amountMinor / 100)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>}
+        {ledger.total > ledger.pageSize && <nav aria-label="Ledger pages" className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous entries</Button>
+          <span>Page {page}</span>
+          <Button variant="outline" disabled={page * ledger.pageSize >= ledger.total} onClick={() => setPage(page + 1)}>Next entries</Button>
+        </nav>}
+      </Card>}
+    </section>
+  );
+}
+
+function HistoryPanel({ refresh, onChange, onEnvironment }: {
+  refresh: number; onChange: () => void; onEnvironment: (env: Environment) => void;
+}) {
+  const [page, setPage] = useState(1);
   const [history, setHistory] = useState<History | null>();
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [checking, setChecking] = useState("");
+  async function checkPayment(id: string) {
+    setChecking(id);
+    try {
+      const response = await fundingRequest("/" + id + "/reconcile", { method: "POST" });
+      if (!response.ok) throw new Error();
+      onChange();
+      toast.info("Payment status refreshed.", { id: "funding-check" });
+    } catch {
+      toast.error("Could not confirm payment. Check again later before paying again.", { id: "funding-check" });
+    } finally { setChecking(""); }
+  }
 
   useEffect(() => {
     let active = true;
@@ -52,25 +125,20 @@ function HistoryPanel({ reference }: { reference: string | null }) {
       const response = await fundingRequest("/my?page=" + page);
       if (!response.ok) throw new Error();
       const result: History = await response.json();
-      let own = result.items.find((item) => item.tranId === reference);
-      if (reference && !own) {
-        const detail = await fundingRequest("/" + reference);
-        if (detail.ok) own = await detail.json();
-      }
       if (active) {
         setHistory(result);
-        setReceipt(own ?? null);
+        onEnvironment(result.environment);
       }
     }
     void load().catch(() => { if (active) setHistory(null); });
     return () => { active = false; };
-  }, [page, reload, reference]);
+  }, [page, refresh, onEnvironment]);
 
   return (
     <section aria-labelledby="history" className="mt-9 min-w-0">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 id="history" className="display text-2xl text-wine sm:text-3xl">Funding history</h2>
-        <Button variant="outline" size="sm" disabled={history === undefined} onClick={() => setReload(reload + 1)}>
+        <Button variant="outline" size="sm" disabled={history === undefined} onClick={onChange}>
           <RefreshCw aria-hidden="true" /> {history === null ? "Retry" : "Refresh"}
         </Button>
       </div>
@@ -81,12 +149,6 @@ function HistoryPanel({ reference }: { reference: string | null }) {
         </div>
       )}
       {history === null && <Card role="alert">Couldn’t load funding history. Use Retry to check again.</Card>}
-      {history && reference && (
-        <p role="status" className="mb-3 text-sm font-medium">
-          {receipt ? `Returned checkout · ${money(receipt.amountMinor / 100)} · ${receipt.state}`
-            : "No matching checkout was found for this account."}
-        </p>
-      )}
       {history && !history.items.length && (
         <Card className="flex items-center gap-4">
           <Banknote className="shrink-0 text-primary" aria-hidden="true" />
@@ -97,7 +159,7 @@ function HistoryPanel({ reference }: { reference: string | null }) {
       )}
       <ul className="grid min-w-0 gap-3 md:gap-0 md:divide-y md:rounded-3xl md:border md:bg-card md:shadow-card">
         {history?.items.map((item) => (
-          <li key={item.tranId} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border bg-card p-4 md:grid-cols-[1fr_1.4fr_auto] md:rounded-none md:border-0 md:bg-transparent md:px-6 md:py-5">
+          <li key={item.tranId} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border bg-card p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] md:rounded-none md:border-0 md:bg-transparent md:px-6 md:py-5">
             <div className="min-w-0">
               <strong className="block [overflow-wrap:anywhere] text-lg tabular-nums text-wine">{money(item.amountMinor / 100)}</strong>
               <time dateTime={item.createdAt} className="text-xs text-muted-foreground">{formatBangladeshDateTime(item.createdAt)}</time>
@@ -106,7 +168,12 @@ function HistoryPanel({ reference }: { reference: string | null }) {
               <p className="text-xs font-medium text-muted-foreground">Transaction reference</p>
               <code className="break-all text-xs">{item.tranId}</code>
             </div>
-            <div className="justify-self-end"><Status item={item} /></div>
+            <div className="grid justify-items-end gap-1"><Status item={item} />
+              {item.state === "pending" && item.checkoutStage !== "rejected" &&
+                <Button size="sm" variant="outline" disabled={!!checking} onClick={() => checkPayment(item.tranId)}>
+                  {checking === item.tranId ? "Checking…" : "Check payment"}
+                </Button>}
+            </div>
           </li>
         ))}
       </ul>
@@ -123,11 +190,75 @@ function HistoryPanel({ reference }: { reference: string | null }) {
 
 const returns = {
   success: [Clock3, "Awaiting verification", "Your checkout returned. Payment has not been confirmed. Check your history before taking further action."],
-  cancel: [XCircle, "Checkout was canceled", "The gateway reported cancellation. Check the original attempt below before retrying."],
-  fail: [CircleAlert, "Checkout reported a failure", "Check the saved attempt first. Only start over when the server confirms checkout was rejected."],
+  cancel: [XCircle, "Checkout was canceled", "The return page indicates cancellation. Check the original attempt below before retrying."],
+  fail: [CircleAlert, "Checkout reported a failure", "Review the saved payment status before starting another attempt."],
 } as const;
 
+function ReturnResult({ notice, reference, onChange, refresh, onTerminal }: {
+  notice: keyof typeof returns; reference: string | null; onChange: () => void; refresh: number; onTerminal: () => void;
+}) {
+  const [receipt, setReceipt] = useState<Receipt | null>();
+  const last = useRef("");
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const delays = [2000, 4000, 8000];
+    async function read(attempt: number) {
+      if (!reference) return;
+      const response = await fundingRequest("/" + reference);
+      if (!response.ok) throw new Error();
+      const item: Receipt = await response.json();
+      if (!active || item.tranId !== reference) return;
+      setReceipt(item);
+      if (item.state === "pending" && attempt < delays.length)
+        timer = setTimeout(() => run(attempt + 1), delays[attempt]);
+    }
+    function run(attempt: number) {
+      void read(attempt).catch(() => { if (active) setReceipt(null); });
+    }
+    run(0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [reference, refresh]);
+
+  const state = receipt?.state;
+  const outcome = state === "paid" ? "verified" : state === "risk_hold" ? "hold" :
+    state === "failed" ? "fail" : state === "canceled" ? "cancel" : notice;
+  useEffect(() => {
+    if ((reference && !state) || last.current === outcome) return;
+    last.current = outcome;
+    const opts = { id: "funding-result" };
+    if (outcome === "verified") toast.success("Funding payment confirmed.", opts);
+    if (outcome === "hold") toast.warning("Payment under review.", opts);
+    if (outcome === "fail") toast.error("Checkout unsuccessful. Check your history.", opts);
+    if (outcome === "cancel") toast.info("Checkout cancellation reported.", opts);
+    if (outcome === "success") toast.info("Confirmation is still pending.", opts);
+    if (state && state !== "pending") onTerminal();
+  }, [outcome, reference, state, onTerminal]);
+
+  const [Icon, title, copy] = outcome === "verified"
+    ? [ShieldCheck, "Payment verified", "Thank you for supporting RiskLife."] as const
+    : outcome === "hold" ? [Clock3, "Additional verification required", "Please wait for review before paying again."] as const
+    : returns[outcome];
+  if (reference && receipt === undefined) return <Skeleton className="mb-5 h-24" />;
+  return (
+    <div role="status" className="mb-5 flex items-start gap-3 rounded-2xl border border-primary/15 bg-blush/40 p-4 text-wine">
+      <Icon className="shrink-0" aria-hidden="true" />
+      <div className="min-w-0">
+        <strong>{receipt === null ? "Could not retrieve this payment" : title}</strong>
+        {receipt !== null && <p className="mt-1 text-sm">{copy}</p>}
+        {receipt && <>
+          <p className="mt-2 text-sm">Returned checkout · {money(receipt.amountMinor / 100)} · {state === "risk_hold" ? "under review" : state}</p>
+          <code className="break-all text-xs">{receipt.tranId}</code>
+        </>}
+        {reference && (!state || state === "pending") &&
+          <Button className="mt-2 flex" size="sm" variant="outline" onClick={onChange}>Refresh status</Button>}
+      </div>
+    </div>
+  );
+}
+
 const guidance = {
+  hold: "Additional verification required. Wait for review before attempting another payment.",
   checking: "Checking for an existing checkout…",
   missing: "No reservation found yet. Re-enter the original billing details to retry with the same key.",
   resume: "A checkout is already open. Continue only if you have not submitted payment.",
@@ -155,13 +286,24 @@ export function Funding({ account, phone, notice, reference }: {
   const activeKey = useRef("");
   const valid = validAmount(amount);
   const editable = mode === "new" || mode === "missing";
-  const [Icon, title, copy] = returns[notice ?? "success"];
+  const [environment, setEnvironment] = useState<Environment>();
+  const [statusCheck, setStatusCheck] = useState(0);
+  const changed = useCallback(() => {
+    setRefresh((n) => n + 1);
+    setCheck((n) => n + 1);
+  }, []);
+
+  const recheck = useCallback(() => {
+    setStatusCheck((n) => n + 1);
+    changed();
+  }, [changed]);
 
   useEffect(() => {
     let active = true;
     async function restore() {
       setMode("checking");
-      slot.current = await operationSlot(account);
+      if (!environment) return;
+      slot.current = await operationSlot(account, environment);
       const saved = readOperation(slot.current);
       if (!active) return;
       if (!saved) return setMode("new");
@@ -186,7 +328,7 @@ export function Funding({ account, phone, notice, reference }: {
       active = false;
       window.removeEventListener("pageshow", resetBusy);
     };
-  }, [account, check]);
+  }, [account, check, environment]);
 
   function startAnother() {
     try {
@@ -260,15 +402,10 @@ export function Funding({ account, phone, notice, reference }: {
             Help keep donor search and blood request coordination available to communities across Bangladesh.
           </p>
         </div>
-        <Badge className="gap-2 bg-blush/60 text-wine"><ShieldCheck /> Hosted checkout · Sandbox</Badge>
+        <Badge className="gap-2 bg-blush/60 text-wine"><ShieldCheck /> Hosted checkout {environment && (environment === "live" ? "· Live" : "· Sandbox")}</Badge>
       </header>
 
-      {notice && (
-        <div role="status" className="mb-5 flex items-start gap-3 rounded-2xl border border-primary/15 bg-blush/40 p-4 text-wine">
-          <Icon className="shrink-0" aria-hidden="true" />
-          <div><strong>{title}</strong><p className="mt-1 text-sm">{copy}</p></div>
-        </div>
-      )}
+      {notice && <ReturnResult key={notice + reference} notice={notice} reference={reference} onChange={recheck} onTerminal={changed} refresh={statusCheck} />}
 
       <form onSubmit={submit} aria-busy={busy} className="grid min-w-0 items-start gap-5 xl:grid-cols-[1.55fr_1fr]">
         <Card className="min-w-0 p-5 sm:p-7">
@@ -337,7 +474,7 @@ export function Funding({ account, phone, notice, reference }: {
               <ArrowUpRight aria-hidden="true" />
             </Button>
             <p className="mt-4 text-xs leading-relaxed text-blush">
-              Test mode only. Your account name, email and billing details are shared with SSLCommerz.
+              {environment === "sandbox" && "Test mode only."} Your account name, email and billing details are shared with SSLCommerz. Members can see your name, amount and date after verification.
             </p>
           </section>
           <aside className="space-y-4 px-2 text-sm leading-relaxed text-muted-foreground">
@@ -355,7 +492,8 @@ export function Funding({ account, phone, notice, reference }: {
           </aside>
         </div>
       </form>
-      <HistoryPanel key={refresh} reference={reference} />
+      <HistoryPanel refresh={refresh} onChange={recheck} onEnvironment={setEnvironment} />
+      <LedgerPanel refresh={refresh} />
     </div>
   );
 }
@@ -372,14 +510,15 @@ async function interpret(response: Response): Promise<Result> {
   const data = await response.json();
   if (response.status === 422 && data.code === "CHECKOUT_REJECTED") return { mode: "rejected" };
   if (response.status === 202 && data.code === "CHECKOUT_EXPIRED") return { mode: "expired" };
+  if (response.ok && data.state === "risk_hold") return { mode: "hold" };
   if (response.ok && ["paid", "failed", "canceled"].includes(data.state)) return { mode: "terminal" };
   if (response.ok && data.state === "pending" && typeof data.checkoutUrl === "string") {
     const url = new URL(data.checkoutUrl);
-    if (url.origin === "https://sandbox.sslcommerz.com" && !url.username && !url.password)
+    if (url.origin === (data.environment === "live" ? "https://securepay.sslcommerz.com" : "https://sandbox.sslcommerz.com") && !url.username && !url.password)
       return { mode: "resume", url: url.href };
   }
   if (response.status === 409) return { mode: "unknown", message: "This key belongs to different details. Check your history." };
-  if (response.status === 503) return { mode: "unknown", message: "Sandbox checkout is currently unavailable." };
+  if (response.status === 503) return { mode: "unknown", message: "Hosted checkout is currently unavailable." };
   if (response.status === 429) return { mode: "unknown", message: "Too many attempts. Please wait a minute." };
   if (response.status === 401 || response.status === 403)
     return { mode: "unknown", message: "Sign in again to continue." };

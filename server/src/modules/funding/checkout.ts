@@ -44,7 +44,6 @@ export async function startCheckout(
     store_id: settings.storeId, store_passwd: settings.password, tran_id: tranId,
     total_amount: (input.amountMinor / 100).toFixed(2), currency: input.currency,
     ipn_url: new URL("/api/funding/ipn", settings.callbackBase).href,
-    ipn_url: new URL("/api/funding/ipn", settings.callbackBase).href,
     success_url: settings.callbackBase + "/success",
     fail_url: settings.callbackBase + "/fail",
     cancel_url: settings.callbackBase + "/cancel",

@@ -52,13 +52,14 @@ The P08 featured feed and P09 public listing require explicit `visibility: "publ
 | Method | Endpoint | Purpose | Authentication | Allowed roles | Request data | Expected response | Validation and ownership |
 |---|---|---|---|---|---|---|---|
 | POST | `/funding` | Begin checkout | JWT | Member | Idempotency-Key and billing JSON below | 201 receipt with checkoutUrl, 200 replay or 202 pending | Active member, 409 on changed input |
-| POST | `/funding/ipn` | Server notification (planned P16) | Provider validation | Gateway | Form fields incl. tran_id, val_id, status, signature | 200 acknowledged or retryable 503 | Verify before credit, reject forged events, idempotent |
-| POST | `/funding/return/:outcome` | Browser return | Untrusted form | Gateway via browser | success, fail or cancel path, form identifiers | 303 to /funding with outcome and optional tranId | No database mutation or verification. |
-| GET | `/funding` | Member ledger (planned P16) | JWT | Member | Paging | Paid name, amount, paidAt | Current environment, no receipt IDs or raw gateway data |
-| GET | `/funding/checkout` | Recover existing checkout | JWT | Member | Idempotency-Key header | Owner-only replay or recovery code below | Scoped to payer and sandbox, never initiates, 404 when missing |
-| GET | `/funding/my` | My attempts | JWT | Member | page 1–99999, pageSize 1–50 | Paged sandbox receipts, newest first | Always scoped to current payer |
-| GET | `/funding/:tranId` | Receipt state | JWT | Member | Transaction ID | Own sandbox receipt | Query by payer and transaction, otherwise 404 |
-| GET | `/dashboard/metrics` | Dashboard analytics | JWT | D,A,V | None | Role-scoped request status totals, 30 Dhaka-day request buckets; staff also receive activeDonors, donors receive assignedDonationCounts, totalAssigned and recentActivity | No-store; donor request counts are limited to their own requests; staff see aggregate totals only. No payment metrics until verified funding is implemented. |
+| POST | `/funding/ipn` | Server notification (P16) | Provider validation | Gateway | Form fields incl. tran_id, val_id, status, signature | 200 acknowledged or retryable 503 | Verify before credit, reject forged events, idempotent |
+| POST | `/funding/return/:outcome` | Browser return | Untrusted form | Gateway via browser | success, fail or cancel path, form identifiers | 303 to /funding with outcome and optional tranId | Attempt validation before redirect. No credit from browser fields. |
+| GET | `/funding` | Member ledger (P16) | JWT | Member | Paging | Paid name, amount, paidAt | Current environment, no receipt IDs or raw gateway data |
+| GET | `/funding/checkout` | Recover existing checkout | JWT | Member | Idempotency-Key header | Owner-only replay or recovery code below | Scoped to payer and current environment, never initiates, 404 when missing |
+| GET | `/funding/my` | My attempts | JWT | Member | page 1–99999, pageSize 1–50 | Paged receipts, newest first | Always scoped to current payer |
+| POST | `/funding/:tranId/reconcile` | Check existing payment | JWT | Payer | Empty body, no query | 200 checked, re-read receipt | Never initiates. Shares checkout rate limit. |
+| GET | `/funding/:tranId` | Receipt state | JWT | Member | Transaction ID | Own receipt | Query by payer and transaction, otherwise 404 |
+| GET | `/dashboard/metrics` | Dashboard analytics | JWT | D,A,V | None | Role-scoped request status totals, 30 Dhaka-day request buckets; staff also receive activeDonors, donors receive assignedDonationCounts, totalAssigned and recentActivity | No-store; donor request counts are limited to their own requests; staff see aggregate totals only. Staff receive totalPaidMinor and fundingEnvironment. |
 | GET | `/dashboard/request-trends` | Optional graph | JWT | A | period=day/week/month, from, to | Ordered bucket/count pairs | Bounded range, local calendar, fill gaps |
 | POST | `/chat` | Donation education | Public | All | message | Answer and clinician notice | Rate and size limits, no records or model selection |
 
@@ -70,17 +71,17 @@ A receipt contains `tranId`, `amountMinor` (poisha), `currency`, `state`, `creat
 
 | Outcome | Client handling |
 |---|---|
-| 201 new session or 200 replay with checkoutUrl | Open only the approved sandbox origin after explicit action. Check again on resume. |
+| 201 new session or 200 replay with checkoutUrl | Open only the configured gateway origin after explicit action. Check again on resume. |
 | 202 CHECKOUT_EXPIRED | The 15-minute application replay window ended. Keep the record and key. Do not open the old URL or replace the session. |
 | 202 CHECKOUT_UNCONFIRMED | A request is in flight, ambiguous or missing session evidence. Check again using GET. Seek operator review if unresolved. |
 | 422 CHECKOUT_REJECTED | Explicit gateway initiation rejection without session evidence. The old key is closed to initiation. Only an explicit new attempt may use a fresh key and transaction reference. Ordinary 422 validation errors are different. |
 | 502 invalid or uncertain response, 504 timeout | Keep the key. Query the existing attempt. No automatic gateway retry. |
 | 404 on checkout recovery | Re-enter original billing details to retry the same POST with the original key. No automatic key rotation. |
-| 503 unavailable | Check sandbox configuration before retrying. |
+| 503 unavailable | Check gateway configuration before retrying. |
 
 GET /funding/checkout and repeated POSTs never issue a second gateway session for the same payer/key. Neither endpoint verifies payment. History and individual receipt responses exclude gateway URLs, session keys, billing details and fingerprints.
 
-The public form POST accepts `success`, `fail` and `cancel` paths. Only a well-formed 30-character lowercase hex `tran_id` can accompany the fixed redirect. The protected UI reads the payer's actual record. Browser return text is untrusted. [Sandbox setup](environment-variables.md) and [future settlement](security-plan.md).
+The public form POST accepts `success`, `fail` and `cancel` paths. Only a well-formed 30-character lowercase hex `tran_id` can accompany the fixed redirect. The protected UI reads the payer's actual record. Browser return text is untrusted. [Sandbox setup](environment-variables.md) and [verification controls](security-plan.md).
 
 For browser coverage, use a temporary workspace copy without local environment files or build output and with dependencies inside the copy. Run `NEXT_PUBLIC_API_URL=http://127.0.0.1:43985/api npm run build --workspace=client`, then `node --test client/tests/funding.isolated.mjs`. Leave ports 33985 and 43985 free. This uses a fixture identity and intercepted checkout navigation, never the provider.
 
@@ -126,3 +127,11 @@ Blood group fields remain label-valued for backward compatibility: existing `A+`
 `PATCH /api/users/:id/role` accepts exactly `{role:"donor"|"volunteer"|"admin"}`. The target must be another active user, and the requested role must differ from the current role. All six distinct transitions among donor, volunteer and admin are supported. An active admin may be changed to donor or volunteer only when at least one other active admin remains. Self-targets are forbidden. `PATCH /api/users/:id/status` accepts exactly `{status:"blocked"}` or `{status:"active"}`. The last active admin cannot be blocked. Both mutation responses return the updated safe user fields plus the transactionally current `activeAdminCount` so the UI can update the affected row and last-admin controls without reloading. Invalid transitions return 409, missing IDs return 400 and missing users return 404. Donors and volunteers receive 403; missing or invalid sessions receive 401.
 
 Both mutation routes recheck the active admin from MongoDB inside a transaction that writes the singleton `adminControl` lock. Role/status writes use conditional predicates; blocking deletes every target session in the same transaction, immediately invalidating existing bearer tokens. Unblocking creates no session; the member must sign in again. Concurrent administrator role changes and blocking serialize, and the final active admin cannot be demoted or blocked. The bootstrap runbook promotes the first admin out of band; there is no public bootstrap endpoint.
+
+### P16 reconciliation and verified funding
+
+`POST /api/funding/ipn` and the three return paths accept URL-encoded forms up to 16 KiB and 100 parameters without cookies or a bearer token. Use the existing lowercase 30-hex tran_id and provider val_id. Check verify_sign and verify_key when present. A negative or unattempted notification or a return without a validation ID can trigger a query by the stored session key. Only canonical server evidence can change a record. Returns redirect even on unresolved validation.
+
+IPN returns 200 for processed or matching repeated notifications, 400 for invalid fields, 404 for unknown transactions, 409 for conflicts, 413 for oversized forms and 503 with Retry-After 30 for temporary or unresolved verification. Acknowledgement does not imply payment. Owner reconciliation returns 404 for another payer. Never send validation IDs from the funding UI.
+
+`GET /api/funding/my` includes environment. Private receipts use pending, paid (Verified), failed, canceled and risk_hold with paidAt and verifiedAt on confirmed payments. `GET /api/funding` uses the same pagination as my and returns environment, page, pageSize, total, totalPaidMinor and items containing only payerName, amountMinor and paidAt. Active members only. Staff metrics sum the same verified BDT rows. See [state transitions](database-design.md#p16-funding-ledger).
