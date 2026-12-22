@@ -14,11 +14,12 @@ const tranId = "a".repeat(30);
 const checkoutUrl = "https://sandbox.sslcommerz.com/gwprocess/v4/pay.php?fixture=1";
 
 test("isolated funding UI guards, form, retries, checkout navigation and unverified returns", { timeout: 45000 }, async (t) => {
+  let role = "donor";
   const server = createServer((req, res) => {
     res.setHeader("Content-Type", "application/json");
     if (req.url === "/api/auth/token") return res.end(JSON.stringify({ token: "fixture" }));
     if (req.url === "/api/auth/me") return res.end(JSON.stringify({
-      id: "fixture", role: "donor", status: "active", name: "Fixture", email: "fixture@example.invalid",
+      id: "fixture", role, status: "active", name: "Fixture", email: "fixture@example.invalid",
     }));
     res.writeHead(404).end();
   });
@@ -56,6 +57,20 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     if (url.startsWith(origin + "/")) return route.continue();
     if (!url.startsWith(api + "/funding")) return route.abort();
     const headers = { "Access-Control-Allow-Origin": origin };
+    if (url.startsWith(api + "/funding/reconciliation")) {
+      assert.equal(role, "admin");
+      if (req.method() === "POST") {
+        assert(url.endsWith("/" + tranId));
+        payment = "paid";
+        return route.fulfill({ headers, json: { checked: true } });
+      }
+      const items = payment === "paid" ? [] : [{
+        tranId, payerName: "Historical contributor", state: "pending", amountMinor: 1050,
+        createdAt: "2026-01-01T12:00:00Z", lastCheckedAt: "2026-01-02T12:00:00Z",
+        reconciliationAction: "retry", reconciliationIssue: "gateway_unavailable",
+      }];
+      return route.fulfill({ headers, json: { items, pageSize: 10, total: items.length, environment: "sandbox" } });
+    }
     if (url.endsWith("/" + tranId + "/reconcile")) {
       checks++;
       assert.equal(req.method(), "POST");
@@ -183,6 +198,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     await page.goto(origin + "/funding?outcome=" + outcome + "&tranId=" + tranId);
     await page.getByText(text).waitFor();
     await page.getByText(/Returned checkout.*pending/).waitFor();
+    await page.getByText(/Checkout could not be confirmed/).waitFor();
     await button("Check again").waitFor();
     assert.equal(JSON.parse(await saved()).key, submissions[2].key);
     assert.equal(await page.getByText(/payment successful/i).count(), 0);
@@ -190,6 +206,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   recovery = "ready";
   await button("Check again").click();
   await button("Resume checkout").waitFor({ timeout: 10000 });
+  assert.equal(new globalThis.URL(page.url()).pathname, "/funding");
   recovery = "CHECKOUT_EXPIRED";
   await button("Resume checkout").click();
   await page.getByText(/link has expired/).first().waitFor();
@@ -218,6 +235,23 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     await page.getByText(message, { exact: true }).waitFor();
     assert.equal(await page.getByText("Payment verified").count(), 0);
   }
+  assert.equal(await button("Recheck").count(), 0);
+  role = "volunteer";
+  await page.goto(origin + "/funding");
+  await page.getByText("Verified community funding").waitFor();
+  assert.equal(await page.getByText("Unresolved payments").count(), 0);
+  role = "admin";
+  payment = "pending";
+  await page.reload();
+  await page.getByText("Historical contributor").waitFor();
+  await page.getByText(/gateway unavailable/).waitFor();
+  await page.setViewportSize({ width: 320, height: 900 });
+  assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
+  await button("Recheck").click();
+  await page.getByText("No unresolved payments").waitFor();
+  await page.getByText("Sandbox total · BDT 10.50").waitFor();
+  await page.reload();
+  await page.getByText("Verified", { exact: true }).waitFor();
   await page.addInitScript(() => Object.defineProperty(globalThis, "sessionStorage", {
     get() { throw new globalThis.DOMException("Storage denied", "SecurityError"); },
   }));

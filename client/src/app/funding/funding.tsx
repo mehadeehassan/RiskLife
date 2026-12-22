@@ -14,7 +14,9 @@ import { formatBangladeshDateTime } from "@/lib/bangladesh-time";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import { toast } from "@/lib/toast-store";
 
-type Receipt = { tranId: string; amountMinor: number; createdAt: string; state: string; checkoutStage?: string };
+type Receipt = { tranId: string; amountMinor: number; createdAt: string; state: string; checkoutStage?: string;
+  payerName?: string; lastCheckedAt?: string; reconciliationIssue?: string; reconciliationAction?: string;
+};
 type Environment = "sandbox" | "live";
 type History = { environment: Environment; items: Receipt[]; total: number; pageSize: number };
 
@@ -100,18 +102,24 @@ function LedgerPanel({ refresh }: { refresh: number }) {
   );
 }
 
-function HistoryPanel({ refresh, onChange, onEnvironment }: {
+function HistoryPanel({ refresh, onChange, onEnvironment, queue = false }: {
+  queue?: boolean;
   refresh: number; onChange: () => void; onEnvironment: (env: Environment) => void;
 }) {
   const [page, setPage] = useState(1);
   const [history, setHistory] = useState<History | null>();
+  const heading = queue ? "Unresolved payments" : "Funding history";
+  const section = queue ? "reconciliation" : "history";
   const [checking, setChecking] = useState("");
   async function checkPayment(id: string) {
     setChecking(id);
     try {
-      const response = await fundingRequest("/" + id + "/reconcile", { method: "POST" });
-      if (!response.ok) throw new Error();
+      const path = queue ? "/reconciliation/" + id : "/" + id + "/reconcile";
+      const response = await fundingRequest(path, { method: "POST" });
       onChange();
+      if (response.status === 409 || response.status === 400)
+        return toast.warning("Payment needs review. Keep the reference and do not pay again.", { id: "funding-check" });
+      if (!response.ok) throw new Error();
       toast.info("Payment status refreshed.", { id: "funding-check" });
     } catch {
       toast.error("Could not confirm payment. Check again later before paying again.", { id: "funding-check" });
@@ -122,38 +130,42 @@ function HistoryPanel({ refresh, onChange, onEnvironment }: {
     let active = true;
     async function load() {
       setHistory(undefined);
-      const response = await fundingRequest("/my?page=" + page);
+      const response = await fundingRequest((queue ? "/reconciliation" : "/my") + "?page=" + page);
       if (!response.ok) throw new Error();
       const result: History = await response.json();
       if (active) {
+        if (page > 1 && !result.items.length) {
+          setPage(Math.max(1, Math.ceil(result.total / result.pageSize)));
+          return;
+        }
         setHistory(result);
-        onEnvironment(result.environment);
+        if (!queue) onEnvironment(result.environment);
       }
     }
     void load().catch(() => { if (active) setHistory(null); });
     return () => { active = false; };
-  }, [page, refresh, onEnvironment]);
+  }, [page, refresh, onEnvironment, queue]);
 
   return (
-    <section aria-labelledby="history" className="mt-9 min-w-0">
+    <section aria-labelledby={section} className="mt-9 min-w-0">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 id="history" className="display text-2xl text-wine sm:text-3xl">Funding history</h2>
+        <h2 id={section} className="display text-2xl text-wine sm:text-3xl">{heading}</h2>
         <Button variant="outline" size="sm" disabled={history === undefined} onClick={onChange}>
           <RefreshCw aria-hidden="true" /> {history === null ? "Retry" : "Refresh"}
         </Button>
       </div>
       {history === undefined && (
         <div role="status" className="space-y-2">
-          <span className="sr-only">Loading funding history…</span>
+          <span className="sr-only">Loading {heading.toLowerCase()}…</span>
           <Skeleton className="h-20" /><Skeleton className="h-20" />
         </div>
       )}
-      {history === null && <Card role="alert">Couldn’t load funding history. Use Retry to check again.</Card>}
+      {history === null && <Card role="alert">Couldn’t load {heading.toLowerCase()}. Use Retry to check again.</Card>}
       {history && !history.items.length && (
         <Card className="flex items-center gap-4">
           <Banknote className="shrink-0 text-primary" aria-hidden="true" />
-          <div><strong>No funding attempts yet</strong>
-            <p className="text-sm text-muted-foreground">Your checkout references and payment status will appear here.</p>
+          <div><strong>{queue ? "No unresolved payments" : "No funding attempts yet"}</strong>
+            <p className="text-sm text-muted-foreground">{queue ? "Pending checkouts will appear here." : "Your checkout references and payment status will appear here."}</p>
           </div>
         </Card>
       )}
@@ -165,20 +177,27 @@ function HistoryPanel({ refresh, onChange, onEnvironment }: {
               <time dateTime={item.createdAt} className="text-xs text-muted-foreground">{formatBangladeshDateTime(item.createdAt)}</time>
             </div>
             <div className="order-last col-span-full min-w-0 md:order-none md:col-span-1">
+              {queue && <div className="mb-2 text-sm [overflow-wrap:anywhere]">
+                <strong>{item.payerName}</strong>
+                <p>Last check · {item.lastCheckedAt ? formatBangladeshDateTime(item.lastCheckedAt) : "No recorded check"}</p>
+                {item.reconciliationIssue && <p className="capitalize text-wine">
+                  {item.reconciliationAction} · {item.reconciliationIssue.replaceAll("_", " ")}
+                </p>}
+              </div>}
               <p className="text-xs font-medium text-muted-foreground">Transaction reference</p>
               <code className="break-all text-xs">{item.tranId}</code>
             </div>
             <div className="grid justify-items-end gap-1"><Status item={item} />
               {item.state === "pending" && item.checkoutStage !== "rejected" &&
                 <Button size="sm" variant="outline" disabled={!!checking} onClick={() => checkPayment(item.tranId)}>
-                  {checking === item.tranId ? "Checking…" : "Check payment"}
+                  {checking === item.tranId ? "Checking…" : queue ? "Recheck" : "Check payment"}
                 </Button>}
             </div>
           </li>
         ))}
       </ul>
       {history && history.total > history.pageSize && (
-        <nav aria-label="Funding history" className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+        <nav aria-label={heading} className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
           <Button size="sm" variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
           <span>Page {page} of {Math.ceil(history.total / history.pageSize)}</span>
           <Button size="sm" variant="outline" disabled={page * history.pageSize >= history.total} onClick={() => setPage(page + 1)}>Next</Button>
@@ -272,7 +291,8 @@ const guidance = {
 
 type Mode = keyof typeof guidance;
 
-export function Funding({ account, phone, notice, reference }: {
+export function Funding({ account, phone, notice, reference, admin }: {
+  admin: boolean;
   account: string; phone: string; notice: keyof typeof returns | null; reference: string | null;
 }) {
   const [amount, setAmount] = useState("");
@@ -463,12 +483,16 @@ export function Funding({ account, phone, notice, reference }: {
             </div>
             {mode !== "new" && <p role="status" className="mb-4 text-sm leading-relaxed">{guidance[mode]}</p>}
             {error && <p role="alert" className="mb-3 text-sm font-medium text-blush">{error}</p>}
-            <Button type={editable || mode === "resume" ? "submit" : "button"}
+            <Button key={mode} type={editable || mode === "resume" ? "submit" : "button"}
               disabled={busy || mode === "checking"}
               onClick={editable || mode === "resume" ? undefined :
-                mode === "terminal" || mode === "rejected" ? (event) => { event.preventDefault(); startAnother(); } : () => setCheck(check + 1)}
+                (event) => {
+                  event.preventDefault();
+                  if (mode === "terminal" || mode === "rejected") startAnother();
+                  else setCheck(check + 1);
+                }}
               className="min-h-12 w-full bg-blush px-3 text-wine hover:bg-white focus-visible:outline-white">
-              {busy ? "Opening checkout…" : mode === "resume" ? "Resume checkout" :
+              {busy ? "Opening checkout…" : mode === "checking" ? "Checking checkout…" : mode === "resume" ? "Resume checkout" :
                 mode === "terminal" || mode === "rejected" ? "Start another attempt" :
                 editable ? "Continue to SSLCommerz" : "Check again"}
               <ArrowUpRight aria-hidden="true" />
@@ -494,6 +518,7 @@ export function Funding({ account, phone, notice, reference }: {
       </form>
       <HistoryPanel refresh={refresh} onChange={recheck} onEnvironment={setEnvironment} />
       <LedgerPanel refresh={refresh} />
+      {admin && <HistoryPanel queue refresh={refresh} onChange={recheck} onEnvironment={setEnvironment} />}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { ObjectId } from "mongodb";
 import express from "express";
 import { readFundingEnv } from "../src/config/env.ts";
 import { ensureFundingIndexes, fundingRouter } from "../src/modules/funding/funding.ts";
+import { totalPaidMinor } from "../src/modules/funding/verification.ts";
 import { parseAmount } from "../src/modules/funding/checkout.ts";
 
 const env = {
@@ -27,6 +28,7 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
   const calls = [];
   const indexes = [];
   const match = (row, query) => Object.entries(query).every(([key, value]) =>
+    value?.$ne !== undefined ? row[key] !== value.$ne :
     value?.$type === "date" ? row[key] instanceof Date : value instanceof ObjectId ? value.equals(row[key]) : row[key] === value);
   const collection = {
     createIndexes(specs) { indexes.push(...specs); },
@@ -37,6 +39,10 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
     },
     findOne(query) { return rows.find((row) => match(row, query)); },
     updateOne(query, update) {
+      if (this.failWrite && update.$set.state) {
+        this.failWrite = false;
+        throw new Error("Simulated storage failure");
+      }
       const row = this.findOne(query);
       if (!row) return { matchedCount: 0 };
       for (const key of ["bankTranId", "valId"])
@@ -88,7 +94,7 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
   const get = (path, role = "donor") => globalThis.fetch(base + path, { headers: { authorization: role } });
   const restore = (role = "donor", key = "fixture-operation-01") =>
     globalThis.fetch(base + "/checkout", { headers: { authorization: role, "Idempotency-Key": key } });
-  return { rows, calls, actors, post, get, indexes, base, restore };
+  return { rows, calls, actors, post, get, indexes, base, restore, db, collection };
 }
 
 test("BDT decimal boundaries and sandbox-only configuration", () => {
@@ -289,14 +295,19 @@ async function payment(t, synchronize = false) {
   let validating = 0;
   const proof = { status: "VALID", amount: "100.05", currency_type: "BDT", currency_amount: "100.05",
     val_id: "validation-one", bank_tran_id: "bank-one", risk_level: "0", tran_date: "2026-12-22 10:00:00" };
+  const query = {};
   const api = await fixture(t, async (url, init) => {
     if (init.method === "POST") return Response.json(gateway);
     assert.equal(url.origin, settings.gateway);
     assert.equal(url.searchParams.get("store_id"), settings.storeId);
     assert.equal(init.redirect, "error");
+    if (url.searchParams.has("tran_id")) {
+      assert.equal(url.searchParams.get("tran_id"), proof.tran_id);
+      return Response.json({ APIConnect: "DONE", no_of_trans_found: 1, element: [proof], ...query });
+    }
     if (url.searchParams.has("sessionkey")) {
       assert.equal(url.searchParams.get("sessionkey"), gateway.sessionkey);
-      return Response.json({ ...proof, sessionkey: gateway.sessionkey, APIConnect: "DONE" });
+      return Response.json({ ...proof, sessionkey: gateway.sessionkey, APIConnect: "DONE", ...query });
     }
     assert.equal(url.pathname, "/validator/api/validationserverAPI.php");
     // Both HTTP handlers must have read pending before either can attempt its write.
@@ -318,7 +329,7 @@ async function payment(t, synchronize = false) {
   const check = (role, body) => globalThis.fetch(api.base + "/" + tranId + "/reconcile", {
     method: "POST", headers: { authorization: role }, body,
   });
-  return { ...api, proof, notify, check, row: api.rows[0], tranId };
+  return { ...api, proof, query, notify, check, row: api.rows[0], tranId };
 }
 
 for (const [label, patch, code, state = "pending"] of [
@@ -330,7 +341,7 @@ for (const [label, patch, code, state = "pending"] of [
   ["wrong currency", { currency_type: "USD" }, 409],
   ["wrong store", { store_id: "other" }, 409],
   ["wrong environment", { environment: "live" }, 409],
-  ["unmatched VALIDATED", { status: "VALIDATED" }, 503],
+  ["unmatched VALIDATED", { status: "VALIDATED", bank_tran_id: "" }, 409],
   ["timeout", { failure: "timeout" }, 503],
   ["malformed", { failure: "invalid" }, 503],
   ["unavailable", { failure: "http" }, 503],
@@ -439,4 +450,109 @@ test("live host selection is explicit and constrained to production HTTPS withou
   assert.equal(config.gateway, "https://securepay.sslcommerz.com");
   assert.equal(config.environment, "live");
   assert.equal(settings.gateway, "https://sandbox.sslcommerz.com");
+});
+
+for (const status of ["VALID", "VALIDATED"]) {
+  test("legacy reservation recovered once using session and validation " + status, async (t) => {
+    const { proof, row, check, calls, get, db } = await payment(t);
+    delete row.merchant;
+    delete row.checkoutStage;
+    proof.status = status;
+    assert.equal((await check("donor")).status, 200);
+    assert.equal(row.state, "paid");
+    const before = row.verifiedAt;
+    assert.equal((await check("donor")).status, 200);
+    assert.equal(calls.length, 3);
+    assert.equal(row.verifiedAt, before);
+    assert.equal((await (await get("/my")).json()).items[0].state, "paid");
+    for (const role of ["volunteer", "admin", "donor"]) {
+      const ledger = await (await get("", role)).json();
+      assert.equal(ledger.total, 1);
+      assert.equal(ledger.totalPaidMinor, 10005);
+    }
+    assert.equal(await totalPaidMinor(db, "sandbox"), 10005);
+  });
+}
+
+test("merchant-scoped reference lookup requires one unambiguous result", async (t) => {
+  const { proof, query, row, check } = await payment(t);
+  delete row.sessionKey;
+  proof.status = "VALIDATED";
+  query.no_of_trans_found = 2;
+  assert.equal((await check("donor")).status, 409);
+  assert.equal(row.reconciliationIssue, "ambiguous_reference");
+  assert.equal(row.state, "pending");
+  query.no_of_trans_found = 1;
+  assert.equal((await check("donor")).status, 200);
+  assert.equal(row.state, "paid");
+});
+
+for (const [patch, reason] of [
+  [{ bank_tran_id: "different" }, "conflicting_evidence"],
+  [{ val_id: "" }, "missing_validation"],
+  [{ amount: "1000.00" }, "amount_mismatch"],
+  [{ currency_type: "USD" }, "currency_mismatch"],
+  [{ store_id: "other" }, "merchant_mismatch"],
+  [{ sessionkey: "other" }, "session_mismatch"],
+]) test("manual review on inconsistent VALIDATED evidence " + reason, async (t) => {
+  const { proof, row, query, check } = await payment(t);
+  proof.status = "VALIDATED";
+  Object.assign(query, patch);
+  assert.equal((await check("donor")).status, 409);
+  assert.equal(row.reconciliationAction, "review");
+  assert.equal(row.reconciliationIssue, reason);
+  assert.equal(row.state, "pending");
+  assert(row.lastCheckedAt instanceof Date);
+});
+
+test("timeout then failed database write can recover VALIDATED without a second checkout", async (t) => {
+  const { proof, row, check, collection, calls } = await payment(t);
+  proof.failure = "timeout";
+  assert.equal((await check("donor")).status, 503);
+  assert.equal(row.reconciliationIssue, "timeout");
+  delete proof.failure;
+  collection.failWrite = true;
+  assert.equal((await check("donor")).status, 503);
+  assert.equal(row.state, "pending");
+  assert.equal(row.reconciliationAction, "retry");
+  assert.equal(row.reconciliationIssue, "database_update_failure");
+  proof.status = "VALIDATED";
+  assert.equal((await check("donor")).status, 200);
+  assert.equal(row.state, "paid");
+  assert.equal(row.reconciliationIssue, undefined);
+  assert.equal(calls.filter(([, init]) => init.method === "POST").length, 1);
+});
+
+test("manual reconciliation and IPN compete for one credit", async (t) => {
+  const { proof, check, notify, db, row } = await payment(t, true);
+  proof.status = "VALIDATED";
+  const results = await Promise.all([check("donor"), notify()]);
+  assert.deepEqual(results.map((r) => r.status), [200, 200]);
+  assert.equal(row.state, "paid");
+  assert.equal(await totalPaidMinor(db, "sandbox"), 10005);
+});
+
+test("only admins can inspect unresolved rows and trigger a gateway-only recheck", async (t) => {
+  const { get, base, tranId, row, check, proof, actors } = await payment(t);
+  const recheck = (authorization, body) => globalThis.fetch(base + "/reconciliation/" + tranId,
+    { method: "POST", headers: { authorization }, body });
+  for (const role of ["donor", "volunteer", ""]) {
+    assert.equal((await get("/reconciliation", role)).status, role ? 403 : 401);
+    assert.equal((await recheck(role)).status, role ? 403 : 401);
+  }
+  assert.equal((await check("admin")).status, 404);
+  assert.equal((await recheck("admin", "paid")).status, 400);
+  proof.failure = "http";
+  assert.equal((await recheck("admin")).status, 503);
+  const report = await (await get("/reconciliation?pageSize=1", "admin")).json();
+  assert.equal(report.items[0].reconciliationIssue, "gateway_unavailable");
+  assert.equal(report.items[0].tranId, tranId);
+  assert.equal(report.items[0].payerName, row.payerName);
+  assert.doesNotMatch(JSON.stringify(report), /merchant|sessionKey|checkoutUrl|payerEmail|payerId|bankTranId|valId|fingerprint/i);
+  delete proof.failure;
+  assert.equal((await recheck("admin")).status, 200);
+  assert.equal(row.state, "paid");
+  assert.equal((await (await get("/reconciliation", "admin")).json()).total, 0);
+  actors.admin.status = "blocked";
+  assert.equal((await recheck("admin")).status, 403);
 });

@@ -32,7 +32,7 @@ function signatureMatches(form: Fields, password: string) {
 }
 
 async function gatewayQuery(settings: FundingSettings, send: typeof fetch,
-  query: { val_id: string } | { sessionkey: string }) {
+  query: { val_id: string } | { sessionkey: string } | { tran_id: string }) {
   const api = "val_id" in query ? "validationserverAPI.php" : "merchantTransIDvalidationAPI.php";
   const url = new URL("/validator/api/" + api, settings.gateway);
   url.search = new URLSearchParams({
@@ -42,36 +42,66 @@ async function gatewayQuery(settings: FundingSettings, send: typeof fetch,
     method: "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) throw new Error("Gateway unavailable");
-  const result = await response.json();
-  if (!result || typeof result !== "object" || Array.isArray(result) ||
-      !("status" in result) || typeof result.status !== "string" ||
+  const body: unknown = await response.json();
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid gateway response");
+  const result = body as Fields;
+  if ("tran_id" in query) {
+    if (result.APIConnect !== "DONE") throw new Error("Transaction lookup failed");
+    if ((result.no_of_trans_found !== 1 && result.no_of_trans_found !== "1") || !Array.isArray(result.element) || result.element.length !== 1)
+      return { status: "AMBIGUOUS" } as Fields;
+    const entry: unknown = result.element[0];
+    if (!entry || typeof entry !== "object" || !("status" in entry) || typeof entry.status !== "string") throw new Error("Incomplete gateway record");
+    return { ...entry, APIConnect: "DONE" } as Fields;
+  }
+  if (typeof result.status !== "string" ||
       ("APIConnect" in result && result.APIConnect !== "DONE"))
     throw new Error("Unexpected validation response");
-  return result as Fields;
+  return result;
 }
 
 function mismatch(data: Fields, row: Document, settings: FundingSettings) {
+  if (data.store_id !== undefined && data.store_id !== settings.storeId) return "merchant_mismatch";
+  if (data.environment !== undefined && data.environment !== settings.environment) return "environment_mismatch";
   if (data.tran_id !== row.tranId ||
-      (data.store_id !== undefined && data.store_id !== settings.storeId) ||
-      (data.environment !== undefined && data.environment !== settings.environment) ||
       (data.sessionkey && row.sessionKey && data.sessionkey !== row.sessionKey))
     return "identity_mismatch";
   if (row.currency !== "BDT" || (data.currency ?? data.currency_type) !== "BDT" ||
       (data.currency_type !== undefined && data.currency_type !== "BDT")) return "currency_mismatch";
-  if (parseAmount(data.amount) !== row.amountMinor ||
+  if (!Number.isSafeInteger(row.amountMinor) || parseAmount(data.amount) !== row.amountMinor ||
       (data.currency_amount !== undefined && parseAmount(data.currency_amount) !== row.amountMinor))
     return "amount_mismatch";
 }
 
 // The funding document is the ledger entry. A single conditional write is the only credit.
 export async function reconcile(db: Db, settings: FundingSettings | null, send: typeof fetch,
-  form: Fields, source: "ipn" | "return" | "owner", owner?: ObjectId) {
+  form: Fields, source: "ipn" | "return" | "owner" | "admin", owner?: ObjectId) {
   const id = form?.tran_id;
   if (typeof id !== "string" || !transaction.test(id)) return 400;
-  const finish = (status: number, event: string) => {
-    log(event, id);
+  if (source === "owner" && !owner) return 401;
+  log("reconciliation_started", id);
+  const funding = db.collection("funding");
+  const filter = { tranId: id, environment: settings?.environment, ...(owner && { payerId: owner }) };
+  let pending = false;
+  let stage = "database_lookup_failure";
+
+  // Never let a failed attempt overwrite a concurrent settlement.
+  async function finish(status: number, event: string) {
+    log(event, filter.tranId);
+    if (pending && status >= 400) log("validation_failed", filter.tranId);
+    if (pending && (status >= 400 || event === "unattempted")) {
+      const action = status === 503 ? "retry" : event === "unattempted" ? "waiting" : "review";
+      if (action === "review") log("manual_review_required", filter.tranId);
+      try {
+        await funding.updateOne({ ...filter, state: "pending" }, {
+          $set: { lastCheckedAt: new Date(), reconciliationIssue: event, reconciliationAction: action },
+        });
+      } catch {
+        log("database_diagnostic_failure", filter.tranId);
+        return 503;
+      }
+    }
     return status;
-  };
+  }
   if (source === "ipn") log("ipn_received", id);
   if (!settings) return finish(503, "unconfigured");
   let valId = form.val_id;
@@ -80,37 +110,48 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
       (valId !== undefined && !validId(valId)) ||
       (source === "ipn" && !valId && !["FAILED", "CANCELLED", "EXPIRED", "UNATTEMPTED"].includes(String(form.status))))
     return finish(400, "invalid_fields");
-  if ((form.store_id !== undefined && form.store_id !== settings.storeId) ||
-      !signatureMatches(form, settings.password)) return finish(400, "invalid_callback");
+  if (form.store_id !== undefined && form.store_id !== settings.storeId) return finish(400, "merchant_mismatch");
+  if (!signatureMatches(form, settings.password)) return finish(400, "invalid_callback");
 
-  const funding = db.collection("funding");
-  const filter = { tranId: id, environment: settings.environment, ...(owner && { payerId: owner }) };
   try {
     const row = await funding.findOne(filter);
     if (!row) return finish(404, "unknown_transaction");
     log("transaction_found", id);
-    if (row.merchant && row.merchant !== merchant(settings)) return finish(409, "merchant_mismatch");
     if (row.checkoutStage === "rejected") return finish(409, "rejected_checkout");
     if (row.state !== "pending") {
       if (valId && row.valId && row.valId !== valId) return finish(409, "validation_mismatch");
+      if (row.state === "paid") log("already_verified", id);
       if (!valId || row.state !== "paid") return finish(200, "duplicate_callback");
     }
 
+    pending = row.state === "pending";
+    if (row.merchant !== undefined && row.merchant !== merchant(settings)) return finish(409, "merchant_mismatch");
+    stage = "gateway_unavailable";
     let evidence: Fields | undefined;
-    let sessionRisk = false;
+    let lookup: Fields | undefined;
+
+    // Prefer the original session. A lost initiation response can leave only the merchant reference.
+    const lookupPayment = async () => {
+      if (validId(row.sessionKey)) return gatewayQuery(settings, send, { sessionkey: row.sessionKey });
+      if (row.sessionKey || !row.merchant) return undefined;
+      return gatewayQuery(settings, send, { tran_id: row.tranId });
+    };
+    const lookupIssue = (data: Fields) => {
+      if (data.status === "AMBIGUOUS") return "ambiguous_reference";
+      if (data.APIConnect !== "DONE") return "incomplete_query";
+      if (row.sessionKey && data.sessionkey !== row.sessionKey) return "session_mismatch";
+      return mismatch(data, row, settings);
+    };
+
     if (!valId) {
-      if (!validId(row.sessionKey)) return finish(503, "missing_session");
-      const query = await gatewayQuery(settings, send, { sessionkey: row.sessionKey });
-      log("session_query_received", id);
-      if (query.APIConnect !== "DONE") return finish(503, "session_query_failed");
-      sessionRisk = query.risk_level !== undefined && query.risk_level !== 0 && query.risk_level !== "0";
-      const issue = mismatch(query, row, settings);
+      lookup = await lookupPayment();
+      if (!lookup) return finish(409, "missing_session");
+      const issue = lookupIssue(lookup);
       if (issue) return finish(409, issue);
-      if (query.sessionkey !== row.sessionKey) return finish(409, "session_mismatch");
-      if (query.status === "VALID" || query.status === "VALIDATED") {
-        if (!validId(query.val_id)) return finish(503, "missing_validation");
-        valId = query.val_id;
-      } else evidence = query;
+      if (lookup.status === "VALID" || lookup.status === "VALIDATED") {
+        if (!validId(lookup.val_id)) return finish(409, "missing_validation");
+        valId = lookup.val_id;
+      } else evidence = lookup;
     }
     if (!evidence && validId(valId)) {
       evidence = await gatewayQuery(settings, send, { val_id: valId });
@@ -132,14 +173,32 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
           (bank && current.bankTranId !== bank)) return finish(409, "conflicting_evidence");
       return finish(200, "duplicate_callback");
     };
-    if (row.state === "paid" || evidence.status === "VALIDATED") return await checkDuplicate();
+    if (!pending) return await checkDuplicate();
+    if (evidence.status === "VALIDATED" && !lookup) {
+      lookup = await lookupPayment();
+      if (!lookup) return finish(409, "missing_session");
+      const issue = lookupIssue(lookup);
+      if (issue) return finish(409, issue);
+    }
+    const success = evidence.status === "VALID" || evidence.status === "VALIDATED";
+    if (lookup && lookup !== evidence) {
+      if (!success || (lookup.status !== "VALID" && lookup.status !== "VALIDATED") ||
+          lookup.val_id !== valId || (lookup.bank_tran_id && lookup.bank_tran_id !== bank))
+        return finish(409, "conflicting_evidence");
+    }
+    if ((row.valId && row.valId !== valId) || (row.bankTranId && row.bankTranId !== bank))
+      return finish(409, "conflicting_evidence");
+    if (evidence.status === "VALIDATED" && (!validId(bank) || lookup?.bank_tran_id !== bank))
+      return finish(409, "missing_bank_match");
+    const sessionRisk = lookup?.risk_level !== undefined && lookup.risk_level !== 0 && lookup.risk_level !== "0";
 
     let state: string;
-    if (evidence.status === "VALID" && valId) {
+    if (success && valId) {
+      log("validation_succeeded", id);
       state = !sessionRisk && (evidence.risk_level === "0" || evidence.risk_level === 0) ? "paid" : "risk_hold";
     } else if (evidence.status === "CANCELLED") state = "canceled";
     else if (evidence.status === "FAILED" || evidence.status === "EXPIRED") state = "failed";
-    else if (evidence.status === "UNATTEMPTED") return finish(200, "unattempted");
+    else if (evidence.status === "UNATTEMPTED" || evidence.status === "PENDING") return finish(200, "unattempted");
     else return finish(503, "unknown_provider_status");
 
     const now = new Date();
@@ -150,16 +209,18 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
       ...(typeof evidence.tran_date === "string" && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(evidence.tran_date)
         && { gatewayDate: evidence.tran_date }),
     };
+    stage = "database_update_failure";
     const result = await funding.updateOne(
       { ...filter, state: "pending", payerId: row.payerId, amountMinor: row.amountMinor, currency: "BDT" },
-      { $set: change, $unset: { checkoutUrl: "" } }, { writeConcern: { w: "majority" } },
+      { $set: change, $unset: { checkoutUrl: "", reconciliationIssue: "", reconciliationAction: "" } }, { writeConcern: { w: "majority" } },
     );
     if (!result.matchedCount) return await checkDuplicate();
+    if (state === "risk_hold") log("manual_review_required", id);
     return finish(200, state === "paid" ? "verified" : state);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === 11000)
       return finish(409, "duplicate_gateway_reference");
-    return finish(503, error instanceof Error && error.name === "TimeoutError" ? "timeout" : "gateway_or_storage_failure");
+    return finish(503, error instanceof Error && error.name === "TimeoutError" ? "timeout" : stage);
   }
 }
 

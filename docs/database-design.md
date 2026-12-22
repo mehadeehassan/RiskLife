@@ -89,12 +89,14 @@ Each funding document is its own ledger entry. No counters, second collection or
 
 | From pending | Required evidence |
 |---|---|
-| paid | Matching VALID, explicit low risk, no conflicting session risk |
+| paid | Matching VALID or corroborated VALIDATED, explicit low risk, no conflicting query risk |
 | risk_hold | Matching VALID with high or unknown risk |
 | failed | Matching FAILED or EXPIRED |
 | canceled | Matching CANCELLED |
-| unchanged | UNATTEMPTED, timeout, invalid, conflicting or incomplete evidence, or VALIDATED without prior confirmation |
+| unchanged | UNATTEMPTED, timeout, invalid, conflicting or incomplete evidence, or VALIDATED without corroboration |
 
 All other states are closed to automated transitions. No automatic release of holds. Investigate unresolved payments with the merchant before considering another attempt. No staff override endpoint. Only paid BDT rows with a verification date in the selected environment count. Sandbox and live totals stay separate.
 
 Partial unique indexes on (environment, valId) and (environment, bankTranId) apply to string references. The ledger uses (environment, state, paidAt descending, _id descending). Keep existing uniqueness and payer-history indexes. Audit existing references before deployment. Index creation requires a configured server and can fail on existing duplicates. Never delete records to force startup.
+
+P16.1 adds the ascending (environment, state, createdAt, _id) queue index. Pending rows may record lastCheckedAt, reconciliationIssue (server-defined category) and reconciliationAction. Diagnostics match pending only, clear on settlement and cannot overwrite a concurrent credit. A failed storage operation can prevent recording the diagnostic itself. Use restricted logs in that case. No new collection, bulk writes or backfill. P15 saved sessionKey without the later merchant digest. A matching original session can still be queried. Without both a session and merchant binding the manual recovery path requires review.

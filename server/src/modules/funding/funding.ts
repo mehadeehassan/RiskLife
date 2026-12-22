@@ -16,6 +16,7 @@ export async function ensureFundingIndexes(db: Db) {
     { key: { environment: 1, valId: 1 }, unique: true, partialFilterExpression: { valId: { $type: "string" } } },
     { key: { environment: 1, bankTranId: 1 }, unique: true, partialFilterExpression: { bankTranId: { $type: "string" } } },
     { key: { environment: 1, state: 1, paidAt: -1, _id: -1 } },
+    { key: { environment: 1, state: 1, createdAt: 1, _id: 1 } },
     { key: { payerId: 1, idempotencyKey: 1 }, unique: true },
     { key: { payerId: 1, environment: 1, createdAt: -1, _id: -1 } },
   ]);
@@ -157,21 +158,39 @@ export function fundingRouter(
     res.status(201).json({ ...receipt(attempt), updatedAt, environment, checkoutUrl: session.checkoutUrl });
   });
 
-  router.post("/:tranId/reconcile", limitCheckout, async (req, res) => {
+  const recheck = (admin: boolean): RequestHandler => async (req, res) => {
     if (!req.actor) return res.sendStatus(401);
     if (req.headers["transfer-encoding"] || Number(req.headers["content-length"] ?? 0) !== 0 ||
         Object.keys(req.query).length) return res.status(400).json({ error: "No input allowed." });
-    const status = await reconcile(db, settings, send, { tran_id: req.params.tranId }, "owner", new ObjectId(req.actor.id));
+    const status = await reconcile(db, settings, send, { tran_id: req.params.tranId },
+      admin ? "admin" : "owner", admin ? undefined : new ObjectId(req.actor.id));
     res.status(status).json(status === 200 ? { checked: true } : { error: "Could not confirm transaction." });
-  });
+  };
+  router.post("/:tranId/reconcile", limitCheckout, recheck(false));
+  router.post("/reconciliation/:tranId", authorize("admin"), limitCheckout, recheck(true));
 
-  router.get(["/", "/my"], async (req, res) => {
+  const list: RequestHandler = async (req, res) => {
     if (!req.actor) return res.sendStatus(401);
     const { page = "1", pageSize = "10" } = req.query;
     if (Object.keys(req.query).some((key) => !["page", "pageSize"].includes(key)) ||
         typeof page !== "string" || !/^[1-9]\d{0,4}$/.test(page) ||
         typeof pageSize !== "string" || !/^[1-9]\d?$/.test(pageSize) || Number(pageSize) > 50)
       return res.status(400).json({ error: "Invalid funding page." });
+    if (req.path === "/reconciliation") {
+      const filter = { environment, state: "pending", checkoutStage: { $ne: "rejected" } };
+      const fields = { _id: 0, payerName: 1, amountMinor: 1, tranId: 1, createdAt: 1, state: 1,
+        lastCheckedAt: 1, reconciliationIssue: 1, reconciliationAction: 1 };
+      const [rows, total] = await Promise.all([
+        funding.find(filter, { projection: fields }).sort({ createdAt: 1, _id: 1 })
+          .skip((Number(page) - 1) * Number(pageSize)).limit(Number(pageSize)).toArray(),
+        funding.countDocuments(filter),
+      ]);
+      const items = rows.map(({ tranId, payerName, amountMinor, createdAt, state, lastCheckedAt,
+        reconciliationIssue, reconciliationAction }) => ({
+        tranId, payerName, amountMinor, createdAt, state, lastCheckedAt, reconciliationIssue, reconciliationAction,
+      }));
+      return res.json({ items, total, page: Number(page), pageSize: Number(pageSize), environment });
+    }
     if (req.path === "/") {
       const filter = paidFilter(environment);
       const [rows, total, totalMinor] = await Promise.all([
@@ -190,7 +209,9 @@ export function fundingRouter(
       funding.countDocuments(filter),
     ]);
     res.json({ environment, items: rows.map(receipt), page: Number(page), pageSize: Number(pageSize), total });
-  });
+  };
+  router.get("/reconciliation", authorize("admin"), list);
+  router.get(["/", "/my"], list);
 
   router.get("/:tranId", async (req, res) => {
     if (!req.actor) return res.sendStatus(401);
