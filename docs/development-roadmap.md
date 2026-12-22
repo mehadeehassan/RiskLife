@@ -170,11 +170,11 @@ P09 implementation status: request create/list/detail/my/history/edit/soft-cance
 
 - **Requirements** R37 R38
 - **Objective and scope** Build shared staff welcome, three summary cards and request-status graph.
-- **Progress note** P09.5 now supplies role-scoped request cards, status charts and 30-day request activity through `GET /api/dashboard/metrics`. This early delivery does not complete P17: verified BDT funding totals (R38) remain blocked on P16, and the P17 acceptance checks must still be completed against verified records.
+- **Progress note** Implemented and verified P17 using the existing role-scoped `GET /api/dashboard/metrics`: a shared Admin/Volunteer welcome, exactly three staff cards, all four request-status counts with text alternative, and the preserved 30-day activity chart. Verified BDT totals use the configured ledger environment; missing configuration is explicitly unavailable, not Sandbox or zero. Mocked unit and isolated production-browser coverage passed; no shared database or live gateway was used.
 - **Dependencies** P14 P16
 - **Expected files or modules** dashboard/page.tsx, C/components/staff-summary, S/modules/dashboard
 - **Acceptance** Admin and volunteer totals match independent records. Zero values render correctly.
-- **Verification** Seed mixed statuses, currencies and environments in test fixtures, compare totals, check donor denial and text alternative.
+- **Verification** Mocked dashboard/funding tests cover role scope, Sandbox/Production selection, unavailable versus configured zero, verified BDT filtering and non-BDT exclusion. Isolated Chromium checks both staff roles, summary values, status counts, empty/activity states and responsive bounds. No live database or provider test was run.
 - **Git milestone** `report verified funding and donation activity to staff`
 
 ## P18 — Donation education

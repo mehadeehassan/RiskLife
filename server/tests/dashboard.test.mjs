@@ -30,23 +30,32 @@ function dayInDhaka(date = new Date()) {
   return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
 }
 
-async function setup(t, empty = false) {
+async function setup(t, {
+  empty = false,
+  environment = "sandbox",
+  fundingConfigured = true,
+  fundingResult = { totalPaidMinor: 12345, uniqueContributors: 2, total: 3 },
+  activeDonorCount = 7,
+} = {}) {
   const calls = [];
+  let fundingQueries = 0;
   const db = {
     collection(name) {
       if (name === "funding") return {
         aggregate([match, group, summary]) {
-          assert.deepEqual(match.$match, { environment: "sandbox", state: "paid", currency: "BDT", verifiedAt: { $type: "date" } });
+          fundingQueries++;
+          assert(fundingConfigured, "Funding aggregation must be skipped when funding is not configured.");
+          assert.deepEqual(match.$match, { environment, state: "paid", currency: "BDT", verifiedAt: { $type: "date" } });
           assert.equal(group.$group.amount.$sum, "$amountMinor");
           assert.equal(summary.$group.totalPaidMinor.$sum, "$amount");
-          return { toArray: async () => [{ totalPaidMinor: 12345, uniqueContributors: 2, total: 3 }] };
+          return { toArray: async () => [fundingResult] };
         },
       };
       if (name === "user")
         return {
           countDocuments: async (filter) => {
             assert.deepEqual(filter, { role: "donor", status: "active" });
-            return 7;
+            return activeDonorCount;
           },
         };
       return {
@@ -92,12 +101,13 @@ async function setup(t, empty = false) {
     next();
   };
   const app = express();
-  app.use("/api/dashboard", dashboardMetricsRouter(db, guard));
+  app.use("/api/dashboard", dashboardMetricsRouter(db, guard, fundingConfigured ? environment : undefined));
   const server = app.listen(0, "127.0.0.1");
   t.after(() => server.close());
   await once(server, "listening");
   return {
     calls,
+    getFundingQueryCount: () => fundingQueries,
     get: (role, query = "") =>
       fetch(
         `http://127.0.0.1:${server.address().port}/api/dashboard/metrics${query}`,
@@ -157,6 +167,9 @@ test("staff receive real all-request totals and active donor counts", async (t) 
     assert.equal(metrics.totalRequests, 10);
     assert.equal(metrics.totalPaidMinor, 12345);
     assert.equal(metrics.uniqueContributors, 2);
+    assert.equal(metrics.fundingAvailable, true);
+    assert.equal(metrics.fundingEnvironment, "sandbox");
+    assert.doesNotMatch(JSON.stringify(metrics), /email|phone|contact|payerId/i);
     assert.deepEqual(metrics.requestCounts, {
       pending: 3,
       inprogress: 2,
@@ -168,12 +181,56 @@ test("staff receive real all-request totals and active donor counts", async (t) 
   assert.deepEqual(calls[0][0].$match, { deletedAt: null });
 });
 
+test("staff funding totals use the configured environment and unavailable is not zero", async (t) => {
+  const live = await setup(t, { environment: "live", fundingResult: {
+    totalPaidMinor: 9087, uniqueContributors: 1, total: 2,
+  } });
+  for (const role of ["admin", "volunteer"]) {
+    const metrics = await (await live.get(role)).json();
+    assert.equal(metrics.fundingAvailable, true);
+    assert.equal(metrics.fundingEnvironment, "live");
+    assert.equal(metrics.totalPaidMinor, 9087);
+    assert.equal(metrics.uniqueContributors, 1);
+  }
+  assert.equal(live.getFundingQueryCount(), 2);
+
+  const unavailable = await setup(t, {
+    fundingConfigured: false,
+    activeDonorCount: 0,
+    fundingResult: { totalPaidMinor: 999999, uniqueContributors: 9, total: 9 },
+  });
+  for (const role of ["admin", "volunteer"]) {
+    const response = await unavailable.get(role);
+    assert.equal(response.status, 200);
+    const metrics = await response.json();
+    assert.equal(metrics.activeDonors, 0);
+    assert.equal(metrics.totalPaidMinor, null);
+    assert.equal(metrics.uniqueContributors, null);
+    assert.equal(metrics.fundingEnvironment, null);
+    assert.equal(metrics.fundingAvailable, false);
+  }
+  assert.equal(unavailable.getFundingQueryCount(), 0);
+
+  const zero = await setup(t, {
+    fundingResult: { totalPaidMinor: 0, uniqueContributors: 0, total: 0 },
+    activeDonorCount: 0,
+  });
+  const zeroMetrics = await (await zero.get("admin")).json();
+  assert.equal(zeroMetrics.fundingAvailable, true);
+  assert.equal(zeroMetrics.totalPaidMinor, 0);
+  assert.equal(zeroMetrics.uniqueContributors, 0);
+  assert.equal(zeroMetrics.activeDonors, 0);
+});
+
 test("unrelated identities cannot override donor scope and empty history stays empty", async (t) => {
-  const { get, calls } = await setup(t, true);
+  const { get, calls } = await setup(t, { empty: true });
   assert.equal((await get("donor", "?userId=" + ids.admin)).status, 400);
   assert.equal(calls.length, 0);
   const metrics = await (await get("donor")).json();
   assert.equal(metrics.totalAssigned, 0);
   assert.equal(metrics.totalRequests, 0);
   assert.deepEqual(metrics.recentActivity, []);
+  assert.equal(metrics.activeDonors, undefined);
+  assert.equal(metrics.fundingAvailable, undefined);
+  assert.equal(metrics.totalPaidMinor, undefined);
 });

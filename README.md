@@ -108,7 +108,7 @@ Run `node --env-file=server/.env --test client/tests/profile.live.mjs` with the 
 
 ### Dashboard analytics
 
-The dashboard uses `GET /api/dashboard/metrics`, which requires the active JWT and returns `Cache-Control: no-store`. Donor metrics cover only that donor's requests plus requests assigned to them; admin and volunteer metrics contain aggregate request status counts and active donor totals. A 30-day daily request series is bucketed and labeled in `Asia/Dhaka`. Recharts presents the live API data with status bar/pie charts and an activity line chart. No sample values or funding totals are shown; funding figures will require verified payment records. Dashboard, request list, and request detail loading use reusable responsive skeletons.
+The dashboard uses `GET /api/dashboard/metrics`, which requires the active JWT and returns `Cache-Control: no-store`. Donor metrics cover only that donor's requests plus requests assigned to them; admin and volunteer metrics share a welcome section and exactly three summary cards: active donors, total requests, and verified BDT funding. Staff also see all four request-status counts in bar/pie charts and an accessible text summary, plus a 30-day activity line chart bucketed in `Asia/Dhaka`. Funding totals use the configured Sandbox or Production ledger; if funding is not configured, the API returns an explicit unavailable state rather than a zero. Dashboard, request list, and request detail loading use reusable responsive skeletons.
 
 Run `node --test server/tests/dashboard.test.mjs` for offline scope and authorization checks. It uses a simulated database and does not require Atlas.
 

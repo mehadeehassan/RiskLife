@@ -47,7 +47,7 @@ The shared funding directory is role-projected by Express: donors and volunteers
 
 Use request schemas plus MongoDB collection validators for business field types, enums, required fields, nonnegative versions and cross-field invariants. Check references and district membership in services. Do not impose custom validators that break adapter upgrades. Additional location, roles, donors, payment totals, chart aggregates, chatbot history and notification collections are unnecessary. District codes are static strings. Compute dashboard counts and sums on read. Keep audit events in restricted structured logs without medical or payment details.
 
-P09.5 dashboard analytics are computed read-only from `donationRequests` and `user`. They do not persist summaries, introduce collections, or count unverified funding.
+Dashboard analytics are computed read-only from `donationRequests`, `user` and the existing funding ledger. They do not persist summaries or introduce collections. Staff funding uses the configured environment and the authoritative ledger match: `state: "paid"`, `currency: "BDT"` and a BSON-date `verifiedAt`; it sums `amountMinor` in integer poisha. Unique payment references and settlement guards prevent duplicate credit. If funding settings are absent, metrics report funding unavailable with null totals and do not query the Sandbox ledger. Donors receive no staff funding fields.
 
 ## Writes and race conditions
 

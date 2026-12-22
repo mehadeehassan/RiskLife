@@ -20,7 +20,7 @@ import Link from "next/link";
 import { MyDonationRequests } from "@/app/dashboard/my-donation-requests/my-requests";
 import { formatDonationSchedule } from "@/lib/donation-requests";
 import { formatBangladeshDateLabel } from "@/lib/bangladesh-time";
-import { ArrowUpRight, HeartHandshake, CircleCheck, CircleX, ClipboardList, Clock3, UsersRound } from "lucide-react";
+import { ArrowUpRight, HeartHandshake, ClipboardList, UsersRound } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -46,7 +46,23 @@ type CommonMetrics = {
 type Metrics = CommonMetrics &
   (
     | { role: "donor"; assignedDonationCounts: Counts; totalAssigned: number; recentActivity: Activity[] }
-    | { role: "admin" | "volunteer"; activeDonors: number; totalPaidMinor: number; uniqueContributors: number; fundingEnvironment: string }
+    | ({
+        role: "admin" | "volunteer";
+        activeDonors: number;
+      } & (
+        | {
+            fundingAvailable: true;
+            totalPaidMinor: number;
+            uniqueContributors: number;
+            fundingEnvironment: "sandbox" | "live";
+          }
+        | {
+            fundingAvailable: false;
+            totalPaidMinor: null;
+            uniqueContributors: null;
+            fundingEnvironment: null;
+          }
+      ))
   );
 type MetricsState = Metrics | { error: string } | null | undefined;
 
@@ -56,6 +72,11 @@ const statusNames: Record<RequestStatus, string> = {
   inprogress: "In progress",
   done: "Completed",
   canceled: "Canceled",
+};
+const chartStatusNames: Record<RequestStatus, string> = {
+  ...statusNames,
+  inprogress: "In Progress",
+  done: "Done",
 };
 const chartColors = ["#B3183E", "#1D5BBF", "#0F766E", "#C22929"];
 
@@ -74,6 +95,14 @@ function isCounts(value: unknown): value is Counts {
 function isMetrics(value: unknown): value is Metrics {
   if (!isRecord(value)) return false;
   const metrics = value;
+  const requestCounts = metrics.requestCounts;
+  const totalRequests = metrics.totalRequests;
+  const validRequestTotals =
+    typeof totalRequests === "number" &&
+    Number.isSafeInteger(totalRequests) &&
+    totalRequests >= 0 &&
+    isCounts(requestCounts) &&
+    Object.values(requestCounts).reduce((sum, count) => sum + count, 0) === totalRequests;
   const validRoleMetrics =
     metrics.role === "donor"
       ? isCounts(metrics.assignedDonationCounts) && metrics.activeDonors === undefined &&
@@ -84,18 +113,24 @@ function isMetrics(value: unknown): value is Metrics {
           Number.isFinite(Date.parse(event.at)) && statuses.some((s) => s === event.status) &&
           (event.scope === "assigned" || event.scope === "created"))
       : (metrics.role === "admin" || metrics.role === "volunteer") &&
-        Number.isSafeInteger(metrics.totalPaidMinor) && Number.isSafeInteger(metrics.uniqueContributors) &&
         typeof metrics.activeDonors === "number" &&
         Number.isSafeInteger(metrics.activeDonors) &&
         metrics.activeDonors >= 0 &&
-        metrics.assignedDonationCounts === undefined;
+        metrics.assignedDonationCounts === undefined &&
+        (metrics.fundingAvailable === true
+          ? Number.isSafeInteger(metrics.totalPaidMinor) &&
+            (metrics.totalPaidMinor as number) >= 0 &&
+            Number.isSafeInteger(metrics.uniqueContributors) &&
+            (metrics.uniqueContributors as number) >= 0 &&
+            (metrics.fundingEnvironment === "sandbox" || metrics.fundingEnvironment === "live")
+          : metrics.fundingAvailable === false &&
+            metrics.totalPaidMinor === null &&
+            metrics.uniqueContributors === null &&
+            metrics.fundingEnvironment === null);
   return (
     (metrics.role === "donor" || metrics.role === "admin" || metrics.role === "volunteer") &&
     validRoleMetrics &&
-    typeof metrics.totalRequests === "number" &&
-    Number.isSafeInteger(metrics.totalRequests) &&
-    metrics.totalRequests >= 0 &&
-    isCounts(metrics.requestCounts) &&
+    validRequestTotals &&
     Array.isArray(metrics.dailyRequests) &&
     metrics.dailyRequests.length === 30 &&
     metrics.dailyRequests.every((entry) => {
@@ -120,29 +155,53 @@ function MetricCard({
   label,
   value,
   detail,
+  href,
+  linkLabel,
 }: {
   icon: typeof ClipboardList;
   label: string;
-  value: number;
+  value: number | string;
   detail?: string;
+  href?: string;
+  linkLabel?: string;
 }) {
-  return (
-    <Card className="relative overflow-hidden border-border/80 bg-gradient-to-br from-card to-blush/20">
+  const card = (
+    <Card
+      role="group"
+      aria-label={label}
+      className="relative h-full overflow-hidden border-border/80 bg-gradient-to-br from-card to-blush/20"
+    >
       <span className="grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary">
         <Icon size={20} aria-hidden="true" />
       </span>
-      <p className="mt-5 text-sm font-medium text-muted-foreground">{label}</p>
-      <p className="display mt-1 text-4xl text-foreground">{value.toLocaleString("en-BD")}</p>
+      <h3 className="mt-5 text-sm font-medium text-muted-foreground">{label}</h3>
+      <p className="display mt-1 break-words text-4xl text-foreground">
+        {typeof value === "number" ? value.toLocaleString("en-BD") : value}
+      </p>
       {detail && <p className="mt-2 text-xs text-muted-foreground">{detail}</p>}
+      {linkLabel && (
+        <span className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary">
+          {linkLabel} <ArrowUpRight size={15} aria-hidden="true" />
+        </span>
+      )}
     </Card>
   );
+  return href ? (
+    <Link
+      href={href}
+      className="block rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+    >
+      {card}
+    </Link>
+  ) : card;
 }
 
-function AnalyticsSkeleton() {
+function AnalyticsSkeleton({ role }: { role: Actor["role"] }) {
+  const summaryCardCount = role === "donor" ? 4 : 3;
   return (
     <section aria-label="Loading dashboard analytics" role="status" className="mt-8 space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }, (_, index) => (
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {Array.from({ length: summaryCardCount }, (_, index) => (
           <Card key={index} className="space-y-4">
             <Skeleton className="size-11 rounded-2xl" />
             <Skeleton className="h-4 w-2/3" />
@@ -164,70 +223,84 @@ function AnalyticsSkeleton() {
 
 function StatusCharts({ metrics }: { metrics: Metrics }) {
   const statusData = statuses.map((status, index) => ({
-    name: statusNames[status],
+    name: chartStatusNames[status],
     count: metrics.requestCounts[status],
     fill: chartColors[index],
   }));
   const hasRequests = metrics.totalRequests > 0;
   const hasRecentActivity = metrics.dailyRequests.some((entry) => entry.count > 0);
-
-  if (!hasRequests)
-    return (
-      <Card role="status" className="py-8 text-center">
-        <p className="font-semibold">No request activity yet</p>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Request analytics will appear when requests are created.
-        </p>
-      </Card>
-    );
+  const statusSummary = (
+    <div className="mt-5">
+      <h4 className="text-sm font-semibold">Request counts by status</h4>
+      <ul aria-label="Request counts by status" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {statusData.map((entry) => (
+          <li key={entry.name} className="flex items-center justify-between gap-2 rounded-xl bg-muted px-3 py-2 text-sm">
+            <span>{entry.name}</span>
+            <strong className="tabular-nums">{entry.count.toLocaleString("en-BD")}</strong>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 
   return (
     <div className="grid gap-4 xl:grid-cols-2">
-      <Card className="min-w-0">
-        <h3 className="font-semibold">Requests by status</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {metrics.role === "donor"
-            ? "Your created requests, excluding deleted records."
-            : "All current non-deleted community requests."}
-        </p>
-        <div role="group" aria-label="Bar chart showing request counts by status" className="mt-4 h-64 min-w-0">
-          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-            <BarChart data={statusData} accessibilityLayer>
-              <CartesianGrid stroke="#E5DCD7" strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="name" tickLine={false} axisLine={false} />
-              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
-              <Tooltip />
-              <Legend />
-              <Bar dataKey="count" name="Requests" radius={[8, 8, 0, 0]} isAnimationActive={false}>
-                {statusData.map((entry) => (
-                  <Cell key={entry.name} fill={entry.fill} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </Card>
-      <Card className="min-w-0">
-        <h3 className="font-semibold">Request status mix</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {metrics.role === "donor"
-            ? "Status share across your requests."
-            : "Status share across community requests."}
-        </p>
-        <div role="group" aria-label="Pie chart showing the share of requests by status" className="mt-4 h-64 min-w-0">
-          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-            <PieChart accessibilityLayer>
-              <Pie data={statusData} dataKey="count" nameKey="name" outerRadius="72%" paddingAngle={3}>
-                {statusData.map((entry) => (
-                  <Cell key={entry.name} fill={entry.fill} />
-                ))}
-              </Pie>
-              <Tooltip />
-              <Legend />
-            </PieChart>
-          </ResponsiveContainer>
-        </div>
-      </Card>
+      {hasRequests ? (
+        <>
+          <Card className="min-w-0">
+            <h3 className="font-semibold">Requests by status</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {metrics.role === "donor"
+                ? "Your created requests, excluding deleted records."
+                : "All current non-deleted community requests."}
+            </p>
+            <div role="group" aria-label="Bar chart showing request counts by status" className="mt-4 h-64 min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <BarChart data={statusData} accessibilityLayer>
+                  <CartesianGrid stroke="#E5DCD7" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="name" tickLine={false} axisLine={false} />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="count" name="Requests" radius={[8, 8, 0, 0]} isAnimationActive={false}>
+                    {statusData.map((entry) => (
+                      <Cell key={entry.name} fill={entry.fill} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            {statusSummary}
+          </Card>
+          <Card className="min-w-0">
+            <h3 className="font-semibold">Request status mix</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {metrics.role === "donor"
+                ? "Status share across your requests."
+                : "Status share across community requests."}
+            </p>
+            <div role="group" aria-label="Pie chart showing the share of requests by status" className="mt-4 h-64 min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <PieChart accessibilityLayer>
+                  <Pie data={statusData} dataKey="count" nameKey="name" outerRadius="72%" paddingAngle={3}>
+                    {statusData.map((entry) => (
+                      <Cell key={entry.name} fill={entry.fill} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+        </>
+      ) : (
+        <Card role="status" className="min-w-0 py-6 xl:col-span-2">
+          <h3 className="font-semibold">Requests by status</h3>
+          <p className="mt-1 text-sm text-muted-foreground">No requests have been created yet.</p>
+          {statusSummary}
+        </Card>
+      )}
       <Card className="min-w-0 xl:col-span-2">
         <h3 className="font-semibold">Request activity</h3>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -321,7 +394,7 @@ export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
     return () => controller.abort();
   }, [attempt, role]);
 
-  if (metrics === undefined) return <AnalyticsSkeleton />;
+  if (metrics === undefined) return <AnalyticsSkeleton role={role} />;
   if (!metrics || "error" in metrics)
     return (
       <Card role="alert" className="mt-8 flex flex-wrap items-center justify-between gap-4">
@@ -370,42 +443,32 @@ export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
     );
   }
 
-  const cards = [
-    { icon: UsersRound, label: "Active donors", value: metrics.activeDonors },
-    { icon: ClipboardList, label: "Total requests", value: metrics.totalRequests },
-    { icon: Clock3, label: "Pending", value: metrics.requestCounts.pending },
-    { icon: UsersRound, label: "In progress", value: metrics.requestCounts.inprogress },
-    { icon: CircleCheck, label: "Completed", value: metrics.requestCounts.done },
-    { icon: CircleX, label: "Canceled", value: metrics.requestCounts.canceled },
-  ];
+  const fundingValue = metrics.fundingAvailable
+    ? `BDT ${(metrics.totalPaidMinor / 100).toLocaleString("en-BD", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`
+    : "Unavailable";
+  const fundingDetail = metrics.fundingAvailable
+    ? `${metrics.uniqueContributors.toLocaleString("en-BD")} unique contributors · ${
+        metrics.fundingEnvironment === "live" ? "Production" : "Sandbox"
+      }`
+    : "Funding configuration is unavailable.";
 
   return (
     <section aria-label="Dashboard analytics" className="mt-8 space-y-5">
-      <Link href="/funding#contributors" className="group block rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-        <Card className="flex flex-wrap items-center gap-5 border-wine bg-wine text-white transition-shadow hover:shadow-lg">
-          <div className="min-w-0 flex-1 basis-60">
-            <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-blush">
-              <HeartHandshake size={19} aria-hidden /> Verified funding · {metrics.fundingEnvironment}
-            </span>
-            <strong className="display mt-2 block text-3xl tabular-nums [overflow-wrap:anywhere] sm:text-4xl">
-              BDT {(metrics.totalPaidMinor / 100).toLocaleString("en-BD", { minimumFractionDigits: 2 })}
-            </strong>
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
-            <div><strong className="block text-2xl tabular-nums">{metrics.uniqueContributors.toLocaleString("en-BD")}</strong>
-              <span className="text-sm text-blush">Unique contributors</span>
-            </div>
-            <span className="inline-flex items-center gap-2 rounded-full bg-blush px-4 py-3 text-sm font-semibold text-wine group-hover:bg-white">
-              View directory <ArrowUpRight size={16} aria-hidden />
-            </span>
-          </div>
-        </Card>
-      </Link>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {cards.map((card) => (
-          <MetricCard key={card.label} {...card} />
-        ))}
-      </div>
+      <section aria-label="Staff summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <MetricCard icon={UsersRound} label="Active Donors" value={metrics.activeDonors} />
+        <MetricCard icon={ClipboardList} label="Total Requests" value={metrics.totalRequests} />
+        <MetricCard
+          icon={HeartHandshake}
+          label="Verified BDT Funding"
+          value={fundingValue}
+          detail={fundingDetail}
+          href="/funding#contributors"
+          linkLabel="View directory"
+        />
+      </section>
       <StatusCharts metrics={metrics} />
     </section>
   );

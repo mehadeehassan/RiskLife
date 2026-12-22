@@ -31,7 +31,11 @@ export default async function DashboardPage() {
           <DonorIllustrationCard />
         </Card>
       ) : (
-        <Card className="relative grid gap-6 overflow-hidden border-0 bg-wine text-white sm:grid-cols-[minmax(0,1fr)_13rem] sm:items-center sm:p-8 lg:p-10">
+        <Card
+          role="region"
+          aria-label="Staff welcome"
+          className="relative grid gap-6 overflow-hidden border-0 bg-wine text-white sm:grid-cols-[minmax(0,1fr)_13rem] sm:items-center sm:p-8 lg:p-10"
+        >
           <div className="min-w-0 space-y-4">
             <Badge
               variant="success"

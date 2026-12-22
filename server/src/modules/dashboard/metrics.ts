@@ -111,7 +111,11 @@ function recentActivity(db: Db, userId: ObjectId) {
   ]).toArray();
 }
 
-export function dashboardMetricsRouter(db: Db, guard: RequestHandler, environment = "sandbox") {
+export function dashboardMetricsRouter(
+  db: Db,
+  guard: RequestHandler,
+  environment?: "sandbox" | "live",
+) {
   const router = Router({ caseSensitive: true, strict: true });
 
   router.get("/metrics", guard, authorize("donor", "admin", "volunteer"), async (req, res) => {
@@ -164,12 +168,16 @@ export function dashboardMetricsRouter(db: Db, guard: RequestHandler, environmen
         ? Promise.resolve<number | undefined>(undefined)
         : db.collection("user").countDocuments({ role: "donor", status: "active" });
 
+    const fundingSummaryResult =
+      req.actor.role === "donor" || !environment
+        ? Promise.resolve(undefined)
+        : fundingSummary(db, environment);
     const [facets, assignedRows, donorTotal, activity, funding] = await Promise.all([
       requestFacet,
       assignedStatuses,
       activeDonors,
       req.actor.role === "donor" ? recentActivity(db, userId) : [],
-      req.actor.role === "donor" ? undefined : fundingSummary(db, environment),
+      fundingSummaryResult,
     ]);
     const facet = facets[0] ?? { statuses: [], dailyRequests: [] };
     const counts = statusCounts(facet.statuses);
@@ -186,8 +194,13 @@ export function dashboardMetricsRouter(db: Db, guard: RequestHandler, environmen
             totalAssigned: assigned.inprogress + assigned.done + assigned.canceled,
             recentActivity: activity,
           }
-        : { activeDonors: donorTotal ?? 0, totalPaidMinor: funding?.totalPaidMinor,
-            uniqueContributors: funding?.uniqueContributors, fundingEnvironment: environment }),
+        : {
+            activeDonors: donorTotal ?? 0,
+            fundingAvailable: funding !== undefined,
+            totalPaidMinor: funding?.totalPaidMinor ?? null,
+            uniqueContributors: funding?.uniqueContributors ?? null,
+            fundingEnvironment: funding ? environment : null,
+          }),
     };
 
     res.set("Cache-Control", "no-store").json(response);

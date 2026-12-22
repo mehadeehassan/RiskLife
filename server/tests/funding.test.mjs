@@ -2001,6 +2001,7 @@ test("verified directory counts original payers and pages by date and transactio
   for (const state of ["pending", "failed", "canceled", "risk_hold"])
     rows.push({ ...rows[0], tranId: state, state });
   rows.push({ ...rows[0], verifiedAt: undefined }, { ...rows[0], environment: "live" });
+  rows.push({ ...rows[0], tranId: "non-bdt-transaction", currency: "USD" });
   const page = async (n) => (await get("?page=" + n)).json();
   const first = await page(1);
   const second = await page(2);

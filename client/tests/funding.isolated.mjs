@@ -106,6 +106,14 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   let reads = 0;
   let checks = 0;
   let gatewayUnconfigured = false;
+  let dashboardCounts = { pending: 0, inprogress: 0, done: 0, canceled: 0 };
+  let dashboardActiveDonors = 4;
+  let dashboardTotalPaidMinor = 12600;
+  let dashboardUniqueContributors = 3;
+  let dashboardDailyRequests = Array.from({ length: 30 }, (_, index) => ({
+    date: "2026-11-" + String(index + 1).padStart(2, "0"), count: 0,
+  }));
+  let dashboardFundingAvailable = true;
   const firstRead = Promise.withResolvers();
   const firstSubmit = Promise.withResolvers();
   const mockRoute = async (route) => {
@@ -115,11 +123,21 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     if (url.startsWith(origin + "/")) return route.continue();
     if (url === api + "/dashboard/metrics") {
       return route.fulfill({ headers: { "Access-Control-Allow-Origin": origin }, json: {
-        role, totalRequests: 0, activeDonors: 4, totalPaidMinor: 12600, uniqueContributors: 3,
-        fundingEnvironment: "sandbox", requestCounts: { pending: 0, inprogress: 0, done: 0, canceled: 0 },
-        dailyRequests: Array.from({ length: 30 }, (_, index) => ({
-          date: "2026-11-" + String(index + 1).padStart(2, "0"), count: 0,
-        })),
+        role,
+        totalRequests: Object.values(dashboardCounts).reduce((sum, count) => sum + count, 0),
+        activeDonors: dashboardActiveDonors,
+        ...(dashboardFundingAvailable
+          ? {
+              fundingAvailable: true, totalPaidMinor: dashboardTotalPaidMinor,
+              uniqueContributors: dashboardUniqueContributors,
+              fundingEnvironment: "sandbox",
+            }
+          : {
+              fundingAvailable: false, totalPaidMinor: null, uniqueContributors: null,
+              fundingEnvironment: null,
+            }),
+        requestCounts: dashboardCounts,
+        dailyRequests: dashboardDailyRequests,
       } });
     }
     if (!url.startsWith(api + "/funding")) return route.abort();
@@ -302,6 +320,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     await page.setViewportSize({ width, height: 900 });
     assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
     for (const control of [rowPayAgain, rowCheckStatus]) {
+      await control.waitFor({ state: "visible" });
       const bounds = await control.boundingBox();
       assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1, String(width));
     }
@@ -557,10 +576,76 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await page.locator("section[aria-labelledby=history]").getByText("Verified", { exact: true }).waitFor();
   directorySize = 12;
   await page.goto(origin + "/dashboard");
-  const card = page.getByRole("link", { name: /Verified funding.*View directory/i });
+  const welcome = page.getByRole("region", { name: "Staff welcome" });
+  await welcome.waitFor();
+  assert.match(await welcome.innerText(), /Welcome back/);
+  const summary = page.getByRole("region", { name: "Staff summary" });
+  const cardGroups = summary.getByRole("group");
+  await summary.waitFor();
+  assert.equal(await cardGroups.count(), 3);
+  for (const label of ["Active Donors", "Total Requests", "Verified BDT Funding"])
+    await summary.getByRole("group", { name: label }).waitFor();
+  await summary.getByText("BDT 126.00", { exact: true }).waitFor();
+  await summary.getByText("4", { exact: true }).waitFor();
+  for (const width of [320, 375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
+    for (const cardGroup of await cardGroups.all()) {
+      const bounds = await cardGroup.boundingBox();
+      assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1, String(width));
+    }
+  }
+  const card = page.locator('a[href="/funding#contributors"]');
   await card.waitFor();
   assert.match(await card.innerText(), /126\.00/);
-  assert.match(await card.innerText(), /3\s*Unique contributors/);
+  assert.match(await card.innerText(), /3 unique contributors.*Sandbox/s);
+  const statusSummary = page.getByRole("list", { name: "Request counts by status" });
+  for (const [label, count] of [["Pending", "0"], ["In Progress", "0"], ["Done", "0"], ["Canceled", "0"]]) {
+    const item = statusSummary.getByRole("listitem").filter({ hasText: label });
+    await item.getByText(count, { exact: true }).waitFor();
+  }
+  await page.getByText("No requests have been created yet.", { exact: true }).waitFor();
+  await page.getByText("No requests were created in the last 30 days.", { exact: true }).waitFor();
+  dashboardCounts = { pending: 3, inprogress: 2, done: 4, canceled: 1 };
+  dashboardDailyRequests = dashboardDailyRequests.map((entry, index) => ({ ...entry, count: index === 29 ? 2 : 0 }));
+  await page.reload();
+  await page.getByRole("group", {
+    name: "Bar chart showing request counts by status",
+  }).waitFor();
+  for (const [label, count] of [["Pending", "3"], ["In Progress", "2"], ["Done", "4"], ["Canceled", "1"]]) {
+    const item = page.getByRole("list", { name: "Request counts by status" }).getByRole("listitem")
+      .filter({ hasText: label });
+    await item.getByText(count, { exact: true }).waitFor();
+  }
+  await page.getByRole("group", {
+    name: "Line chart showing requests created per day over the last 30 Bangladesh calendar days",
+  }).waitFor();
+  dashboardFundingAvailable = false;
+  await page.reload();
+  await page.getByRole("group", { name: "Verified BDT Funding" }).getByText("Unavailable", { exact: true }).waitFor();
+  await page.getByText("Funding configuration is unavailable.", { exact: true }).waitFor();
+  assert.equal(await page.getByText("BDT 0.00", { exact: true }).count(), 0);
+  dashboardFundingAvailable = true;
+  dashboardCounts = { pending: 0, inprogress: 0, done: 0, canceled: 0 };
+  dashboardDailyRequests = dashboardDailyRequests.map((entry) => ({ ...entry, count: 0 }));
+  dashboardActiveDonors = 0;
+  dashboardTotalPaidMinor = 0;
+  dashboardUniqueContributors = 0;
+  role = "volunteer";
+  await page.reload();
+  await page.getByRole("region", { name: "Staff welcome" }).waitFor();
+  await page.getByRole("group", { name: "Verified BDT Funding" }).waitFor();
+  assert.equal(await summary.getByRole("group").count(), 3);
+  await summary.getByRole("group", { name: "Active Donors" }).getByText("0", { exact: true }).waitFor();
+  await summary.getByRole("group", { name: "Total Requests" }).getByText("0", { exact: true }).waitFor();
+  await summary.getByRole("group", { name: "Verified BDT Funding" }).getByText("BDT 0.00", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("group", { name: "Verified BDT Funding" }).count(), 1);
+  dashboardActiveDonors = 4;
+  dashboardTotalPaidMinor = 12600;
+  dashboardUniqueContributors = 3;
+  role = "admin";
+  await page.reload();
+  await page.getByRole("region", { name: "Staff welcome" }).waitFor();
   ledgerError = true;
   await card.click();
   await page.waitForURL(origin + "/funding#contributors");
