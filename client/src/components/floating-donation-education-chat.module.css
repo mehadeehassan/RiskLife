@@ -1,0 +1,76 @@
+.root {
+  position: relative;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.launcher,
+.panel {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  pointer-events: auto;
+}
+
+.launcher {
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  animation: gentle-breathe 2.8s ease-in-out infinite;
+}
+
+.launcher:hover,
+.launcher:focus-visible {
+  animation-play-state: paused;
+}
+
+.panel {
+  bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4.5rem);
+  width: min(
+    26rem,
+    calc(
+      100vw - max(1rem, env(safe-area-inset-left)) - max(1rem, env(safe-area-inset-right))
+    )
+  );
+  height: min(
+    38rem,
+    calc(
+      100dvh - max(1rem, env(safe-area-inset-top)) - max(1rem, env(safe-area-inset-bottom)) - 6rem
+    )
+  );
+  transform-origin: bottom right;
+  animation: panel-enter 180ms ease-out both;
+}
+
+.panel[hidden],
+.launcher[hidden] {
+  display: none;
+}
+
+@keyframes gentle-breathe {
+  0%,
+  100% {
+    box-shadow: 0 6px 24px rgb(24 36 51 / 0.14);
+  }
+
+  50% {
+    box-shadow: 0 8px 28px rgb(24 36 51 / 0.2);
+  }
+}
+
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher,
+  .panel {
+    animation: none;
+    transition: none;
+  }
+}

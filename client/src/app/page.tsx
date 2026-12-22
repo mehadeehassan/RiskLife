@@ -7,7 +7,6 @@ import { Featured } from "@/components/home/featured";
 import { buttonVariants } from "@/components/ui/button";
 import { getIdentity } from "@/lib/server-session";
 import { HeroVisual } from "@/components/home/hero-visual";
-import { DonationEducationChat } from "@/components/home/donation-education-chat";
 
 const steps = [
   ["Join the community", "Create your donor profile with your blood group, district and upazila."],
@@ -73,7 +72,6 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <HeroVisual />
         </Container>
         <Featured />
-        <DonationEducationChat />
         <section id="about" className="border-t bg-card py-16 lg:py-24">
           <Container className="grid items-start gap-8 md:grid-cols-[.85fr_1fr]">
             <div>

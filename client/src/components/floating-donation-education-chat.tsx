@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { HeartPulse, LoaderCircle, MessageCircle, RotateCcw, Send } from "lucide-react";
+import { HeartPulse, LoaderCircle, MessageCircle, RotateCcw, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/fields";
+import styles from "./floating-donation-education-chat.module.css";
 
 const messageLimit = 1000;
 const quickQuestions = [
@@ -27,6 +28,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function DonationEducationChat() {
+  const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 0,
@@ -40,26 +42,35 @@ export function DonationEducationChat() {
   const [pending, setPending] = useState(false);
   const [lastFailedMessage, setLastFailedMessage] = useState("");
   const pendingRef = useRef(false);
+  const wasOpen = useRef(false);
+  const launcherRef = useRef<HTMLButtonElement>(null);
   const messageId = useRef(1);
   const formRef = useRef<HTMLFormElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const conversation = conversationRef.current;
     if (conversation) conversation.scrollTop = conversation.scrollHeight;
-  }, [messages, pending]);
+  }, [messages, pending, open]);
+
+  useEffect(() => {
+    if (open) textareaRef.current?.focus();
+    else if (wasOpen.current) launcherRef.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
 
   async function submitMessage(text: string, addUserMessage: boolean) {
     const message = text.trim();
     if (pendingRef.current) return;
     if (!message) {
       setFieldError("Enter a question before sending.");
-      formRef.current?.querySelector("textarea")?.focus();
+      textareaRef.current?.focus();
       return;
     }
     if (message.length > messageLimit) {
       setFieldError("Keep your question to 1,000 characters or fewer.");
-      formRef.current?.querySelector("textarea")?.focus();
+      textareaRef.current?.focus();
       return;
     }
 
@@ -132,23 +143,37 @@ export function DonationEducationChat() {
   }
 
   return (
-    <section id="donation-education" aria-labelledby="education-chat-heading" className="border-t py-14 lg:py-20">
-      <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
-        <div className="mb-6 text-center">
-          <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-blush text-primary">
-            <HeartPulse aria-hidden="true" size={23} />
-          </span>
-          <p className="eyebrow mt-4">Donation education</p>
-          <h2 id="education-chat-heading" className="display mt-2 text-4xl sm:text-5xl">
-            Ask about <em className="text-primary">donating blood.</em>
-          </h2>
-          <p className="mx-auto mt-3 max-w-xl leading-relaxed text-muted-foreground">
-            Get general information about preparation, eligibility guidance, the donation process,
-            and aftercare.
-          </p>
-        </div>
+    <div className={styles.root} data-testid="global-donation-education-chat">
+      <section
+        id="donation-education-chat-panel"
+        role="dialog"
+        aria-labelledby="education-chat-heading"
+        aria-modal="false"
+        hidden={!open}
+        className={styles.panel}
+        data-testid="chat-panel"
+      >
+        <Card className="flex h-full min-h-0 flex-col overflow-hidden p-0 shadow-floating sm:p-0">
+          <header className="flex shrink-0 items-center gap-3 bg-wine px-4 py-3 text-white">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-blush text-primary">
+              <HeartPulse aria-hidden="true" size={20} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 id="education-chat-heading" className="font-semibold">
+                Donation education
+              </h2>
+              <p className="text-xs text-white/75">General information, not medical advice</p>
+            </div>
+            <Button
+              variant="ghost"
+              aria-label="Minimize donation education chat"
+              className="size-11 min-h-11 rounded-full text-white hover:bg-white/15 focus-visible:outline-blush"
+              onClick={() => setOpen(false)}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </header>
 
-        <Card className="overflow-hidden p-0 shadow-floating">
           <div
             ref={conversationRef}
             role="log"
@@ -156,7 +181,7 @@ export function DonationEducationChat() {
             aria-live="polite"
             aria-relevant="additions text"
             aria-busy={pending}
-            className="max-h-[28rem] min-h-64 space-y-4 overflow-y-auto p-4 sm:p-6"
+            className="min-h-24 flex-1 space-y-3 overflow-y-auto p-3 sm:space-y-4 sm:p-4"
             data-testid="chat-conversation"
           >
             {messages.map((message) => (
@@ -165,7 +190,7 @@ export function DonationEducationChat() {
                 className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 <p
-                  className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                  className={`max-w-[88%] break-words whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                     message.role === "user"
                       ? "rounded-br-md bg-primary text-primary-foreground"
                       : "rounded-bl-md bg-muted text-card-foreground"
@@ -187,10 +212,10 @@ export function DonationEducationChat() {
             )}
           </div>
 
-          <div className="border-t bg-background/70 p-4 sm:p-6">
+          <div className="max-h-[62%] shrink-0 overflow-y-auto border-t bg-background/70 p-3 sm:p-4">
             <p className="mb-3 text-xs leading-relaxed text-muted-foreground">{clinicianNotice}</p>
             {!messages.some((message) => message.role === "user") && (
-              <div className="mb-4 flex flex-wrap gap-2" aria-label="Suggested questions">
+              <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Suggested questions">
                 {quickQuestions.map((question) => (
                   <Button
                     key={question}
@@ -198,7 +223,7 @@ export function DonationEducationChat() {
                     size="sm"
                     disabled={pending}
                     onClick={() => void submitMessage(question, true)}
-                    className="h-auto min-h-10 whitespace-normal text-left"
+                    className="h-auto min-h-11 whitespace-normal text-left text-xs"
                   >
                     {question}
                   </Button>
@@ -227,6 +252,7 @@ export function DonationEducationChat() {
                 Your question
               </label>
               <Textarea
+                ref={textareaRef}
                 id="donation-education-question"
                 name="message"
                 value={draft}
@@ -236,7 +262,7 @@ export function DonationEducationChat() {
                 }}
                 onKeyDown={onKeyDown}
                 maxLength={messageLimit}
-                rows={3}
+                rows={2}
                 placeholder="Ask a general question about donating blood…"
                 aria-describedby="chat-character-count chat-field-error"
                 aria-invalid={Boolean(fieldError)}
@@ -265,13 +291,26 @@ export function DonationEducationChat() {
                 {fieldError}
               </p>
             </form>
+            <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+              <MessageCircle aria-hidden="true" size={14} />
+              Avoid sharing personal details.
+            </p>
           </div>
         </Card>
-        <p className="mt-3 flex items-center justify-center gap-2 text-center text-xs text-muted-foreground">
-          <MessageCircle aria-hidden="true" size={14} />
-          Avoid sharing your name, phone number, or other personal details.
-        </p>
-      </div>
-    </section>
+      </section>
+
+      <Button
+        ref={launcherRef}
+        variant="primary"
+        aria-label="Open donation education chat"
+        aria-controls="donation-education-chat-panel"
+        aria-expanded={open}
+        hidden={open}
+        className={`${styles.launcher} size-14 rounded-full shadow-floating focus-visible:outline-offset-4`}
+        onClick={() => setOpen(true)}
+      >
+        <MessageCircle aria-hidden="true" className="size-6" />
+      </Button>
+    </div>
   );
 }
