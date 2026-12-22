@@ -14,6 +14,47 @@ const tranId = "a".repeat(30);
 const contributorTranId = (index) => index.toString(16).padStart(30, "0");
 const checkoutUrl = "https://sandbox.sslcommerz.com/gwprocess/v4/pay.php?fixture=1";
 
+async function contrastRatio(locator) {
+  return locator.evaluate((element) => {
+    const view = element.ownerDocument.defaultView;
+    if (!view) throw new Error("Missing browser window.");
+    const parse = (value) => {
+      const values = value.match(/[\d.]+/g)?.map(Number);
+      if (!values || values.length < 3) throw new Error("Unsupported computed color.");
+      return [values[0], values[1], values[2], values[3] ?? 1];
+    };
+    const over = (front, back) => {
+      const alpha = front[3] + back[3] * (1 - front[3]);
+      return alpha === 0 ? [0, 0, 0, 0] : [
+        (front[0] * front[3] + back[0] * back[3] * (1 - front[3])) / alpha,
+        (front[1] * front[3] + back[1] * back[3] * (1 - front[3])) / alpha,
+        (front[2] * front[3] + back[2] * back[3] * (1 - front[3])) / alpha,
+        alpha,
+      ];
+    };
+    let background = [0, 0, 0, 0];
+    for (let parent = element; parent; parent = parent.parentElement) {
+      background = over(background, parse(view.getComputedStyle(parent).backgroundColor));
+      if (background[3] >= 0.999) break;
+    }
+    const luminance = (color) => {
+      const [red, green, blue] = color.slice(0, 3).map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const foreground = parse(view.getComputedStyle(element).color);
+    const text = luminance(foreground);
+    const surface = luminance(background);
+    return {
+      ratio: (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05),
+      foreground: foreground.slice(0, 3),
+      background: background.slice(0, 3),
+    };
+  });
+}
+
 test("isolated funding UI guards, form, retries, checkout navigation and unverified returns", { timeout: 45000 }, async (t) => {
   let role = "donor";
   let tokenRequests = 0;
@@ -51,6 +92,9 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   page.setDefaultTimeout(5000);
   const submissions = [];
   const checkoutRecoveryCalls = [];
+  const retryRequests = [];
+  let retryResult = { status: 409, json: { state: "paid", code: "verified" } };
+  let retryGate;
   let newTranId;
   const initialFundingTokens = [];
   let history = "normal";
@@ -79,9 +123,22 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
       } });
     }
     if (!url.startsWith(api + "/funding")) return route.abort();
+    const headers = { "Access-Control-Allow-Origin": origin };
+    const retryMatch = new globalThis.URL(url).pathname.match(/\/funding\/([a-f0-9]{30})\/retry$/);
+    if (retryMatch) {
+      assert.equal(req.method(), "POST");
+      const body = req.postDataJSON();
+      retryRequests.push({ tranId: retryMatch[1], body });
+      if (retryGate) {
+        const gate = retryGate;
+        retryGate = undefined;
+        gate.started.resolve();
+        await gate.response.promise;
+      }
+      return route.fulfill({ status: retryResult.status, headers, json: retryResult.json });
+    }
     if (url === api + "/funding?page=1" || url === api + "/funding/my?page=1")
       initialFundingTokens.push(req.headers()["authorization"]);
-    const headers = { "Access-Control-Allow-Origin": origin };
     if (url.startsWith(api + "/funding/reconciliation")) {
       assert.equal(role, "admin");
       if (req.method() === "POST") {
@@ -95,7 +152,8 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
         const status = adminCheckCode === "gateway_unavailable" || adminCheckCode === "gateway_configuration" ? 503 : 409;
         return route.fulfill({ status, headers, json: { error: "Safe fixture response.", code: adminCheckCode } });
       }
-      const items = payment === "paid" ? [] : [{
+      const replaced = payment === "replaced";
+      const items = payment === "paid" || replaced ? [] : [{
         tranId, payerName: "Historical contributor", state: payment, amountMinor: 1050,
         createdAt: "2026-01-01T12:00:00Z", lastCheckedAt: "2026-01-02T12:00:00Z",
         ...(payment === "review"
@@ -103,7 +161,16 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
             gatewayResponseCategory: "ambiguous_transaction" }
           : { reconciliationAction: "retry", reconciliationIssue: "gateway_unavailable" }),
       }];
-      return route.fulfill({ headers, json: { items, pageSize: 10, total: items.length, environment: "sandbox" } });
+      return route.fulfill({ headers, json: {
+        items, pageSize: 10, total: items.length, environment: "sandbox",
+        replacedItems: replaced ? [{
+          tranId, payerName: "Historical contributor", state: "pending", amountMinor: 1050,
+          createdAt: "2026-01-01T12:00:00Z", replacedBy: String(8).repeat(30),
+        }] : [],
+        possibleDoublePayments: replaced
+          ? [{ tranIds: [tranId, String(8).repeat(30)] }]
+          : [],
+      } });
     }
     if (url.endsWith("/" + tranId + "/reconcile")) {
       checks++;
@@ -117,7 +184,10 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     }
     if (url.endsWith("/" + tranId)) {
       reads++;
-      return route.fulfill({ headers, json: { tranId, state: payment, amountMinor: 1050 } });
+      return route.fulfill({ headers, json: {
+        tranId, state: payment, amountMinor: 1050,
+        ...(payment === "replaced" && { replacedBy: String(8).repeat(30) }),
+      } });
     }
     const receiptId = new globalThis.URL(url).pathname.match(/\/funding\/([a-f0-9]{30})$/)?.[1];
     if (receiptId) return route.fulfill({ headers, json: {
@@ -213,12 +283,107 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   history = "error";
   await button("Refresh").click();
   await page.getByText(/Couldn’t load funding history/).waitFor();
+  const historySection = page.locator("section[aria-labelledby=history]");
+  const retryHistory = historySection.getByRole("button", { name: "Retry", exact: true });
+  await retryHistory.waitFor({ state: "visible" });
   history = "empty";
-  await button("Retry").click();
+  await retryHistory.click();
   await page.getByText("No funding history yet").waitFor();
   history = "normal";
   await button("Refresh").click();
   await page.getByText(tranId).waitFor();
+  const ownerHistoryBeforeRetry = page.locator("section[aria-labelledby=history]");
+  const rowPayAgain = ownerHistoryBeforeRetry.getByRole("button", { name: "Pay again" });
+  const rowCheckStatus = ownerHistoryBeforeRetry.getByRole("button", { name: "Check status" });
+  await rowPayAgain.waitFor();
+  await rowCheckStatus.waitFor();
+  assert.match(await rowCheckStatus.getAttribute("class"), /border-input/);
+  for (const width of [320, 375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
+    for (const control of [rowPayAgain, rowCheckStatus]) {
+      const bounds = await control.boundingBox();
+      assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1, String(width));
+    }
+  }
+  for (const dark of [false, true]) {
+    await page.locator("html").evaluate((html, enabled) => html.classList.toggle("dark", enabled), dark);
+    const ratio = await contrastRatio(rowPayAgain);
+    assert(ratio.ratio >= 4.5, JSON.stringify({ dark, ...ratio }));
+  }
+  await page.locator("html").evaluate((html) => html.classList.remove("dark"));
+  await rowPayAgain.click();
+  const retryDialog = page.getByRole("dialog", { name: "Pay again?" });
+  const retryDialogElement = page.locator("dialog[aria-labelledby=retry-payment-title]");
+  const dialogPayAgain = retryDialog.getByRole("button", { name: "Pay again", exact: true });
+  const retryWarning = retryDialog.locator("#retry-payment-warning");
+  await retryDialog.getByText(/earlier payment may still complete/).waitFor();
+  await retryDialog.getByText(/saved in your profile/).waitFor();
+  assert.equal(await retryDialog.getByText("BDT 10.50", { exact: true }).count(), 1);
+  assert.match(await retryDialogElement.getAttribute("class"), /m-auto/);
+  assert.match(await retryDialogElement.getAttribute("class"), /max-h-\[90dvh\]/);
+  assert.match(await retryDialogElement.getAttribute("class"), /w-\[min\(26rem,92vw\)\]/);
+  assert.match(await retryDialogElement.getAttribute("class"), /overflow-auto/);
+  assert.match(await retryDialogElement.evaluate((element) =>
+    element.ownerDocument.defaultView.getComputedStyle(element, "::backdrop").backdropFilter), /blur/);
+  for (const width of [320, 375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const dialogBounds = await retryDialogElement.boundingBox();
+    assert(dialogBounds, String(width));
+    assert(Math.abs(dialogBounds.x + dialogBounds.width / 2 - width / 2) <= 1, `horizontal center at ${width}`);
+    assert(Math.abs(dialogBounds.y + dialogBounds.height / 2 - 450) <= 1, `vertical center at ${width}`);
+    assert(dialogBounds.width <= Math.min(width * 0.92, 416) + 1, `width at ${width}`);
+    assert(dialogBounds.height <= 810 + 1, `height at ${width}`);
+    const notNowBounds = await retryDialog.getByRole("button", { name: "Not now" }).boundingBox();
+    const payAgainBounds = await dialogPayAgain.boundingBox();
+    assert(notNowBounds && payAgainBounds && Math.abs(notNowBounds.width - payAgainBounds.width) <= 1,
+      `equal action widths at ${width}`);
+  }
+  await page.keyboard.press("Tab");
+  const focusedButton = await retryDialogElement.evaluate((element) => {
+    const active = element.ownerDocument.activeElement?.closest("button");
+    if (!active) return null;
+    const style = element.ownerDocument.defaultView.getComputedStyle(active);
+    return { visible: active.matches(":focus-visible"), outline: style.outlineStyle, width: style.outlineWidth };
+  });
+  assert(focusedButton?.visible && focusedButton.outline !== "none" && Number.parseFloat(focusedButton.width) >= 2,
+    JSON.stringify(focusedButton));
+  for (const dark of [false, true]) {
+    await page.locator("html").evaluate((html, enabled) => html.classList.toggle("dark", enabled), dark);
+    for (const control of [dialogPayAgain, retryWarning]) {
+      const ratio = await contrastRatio(control);
+      assert(ratio.ratio >= 4.5, JSON.stringify({ dark, ...ratio }));
+    }
+  }
+  await page.locator("html").evaluate((html) => html.classList.remove("dark"));
+  await page.keyboard.press("Escape");
+  await retryDialogElement.waitFor({ state: "hidden" });
+  await retryDialogElement.locator("#retry-payment-title").waitFor({ state: "detached" });
+  assert.equal(await retryDialogElement.locator("#retry-payment-title").count(), 0);
+  await rowPayAgain.click();
+  const cancelRetryDialog = page.getByRole("dialog", { name: "Pay again?" });
+  await cancelRetryDialog.getByRole("button", { name: "Not now" }).click();
+  await retryDialogElement.waitFor({ state: "hidden" });
+  await retryDialogElement.locator("#retry-payment-title").waitFor({ state: "detached" });
+  assert.equal(await retryDialogElement.locator("#retry-payment-title").count(), 0);
+  await rowPayAgain.click();
+  const finalRetryDialog = page.getByRole("dialog", { name: "Pay again?" });
+  const finalPayAgain = finalRetryDialog.getByRole("button", { name: "Pay again", exact: true });
+  const retryGateForSubmit = { started: Promise.withResolvers(), response: Promise.withResolvers() };
+  retryGate = retryGateForSubmit;
+  await finalPayAgain.click();
+  await retryGateForSubmit.started.promise;
+  const openingButton = finalRetryDialog.getByRole("button", { name: "Opening…" });
+  const notNowButton = finalRetryDialog.getByRole("button", { name: "Not now" });
+  await openingButton.waitFor();
+  assert(await openingButton.isDisabled());
+  assert(await notNowButton.isDisabled());
+  await page.keyboard.press("Escape");
+  assert.equal(await retryDialogElement.evaluate((element) => element.open), true);
+  retryGateForSubmit.response.resolve();
+  await page.getByText("Payment verified successfully.", { exact: true }).waitFor();
+  assert.equal(new globalThis.URL(page.url()).pathname, "/funding", "a paid result must not redirect");
+  assert.deepEqual(retryRequests, [{ tranId, body: { phone: profile.phoneNumber } }]);
   const amount = page.getByLabel("Amount (BDT)");
   const presets = ["৳100", "৳500", "৳1,000", "৳2,500"];
   for (const [index, label] of presets.entries()) {
@@ -269,10 +434,10 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await page.reload();
   const ownerHistory = page.locator("section[aria-labelledby=history]");
   await ownerHistory.getByText(tranId).waitFor();
-  await ownerHistory.getByRole("button", { name: "Check payment" }).click();
+  await ownerHistory.getByRole("button", { name: "Check status" }).click();
   await page.getByText("Payment is still pending.", { exact: true }).waitFor();
   ownerCheckCode = "failed";
-  await ownerHistory.getByRole("button", { name: "Check payment" }).click();
+  await ownerHistory.getByRole("button", { name: "Check status" }).click();
   await page.getByText("Gateway confirms payment failed.", { exact: true }).waitFor();
   await page.waitForFunction(() => [...globalThis.document.querySelectorAll("button")]
     .some((item) => item.textContent?.trim() === "Proceed to Payment" && !item.disabled));
@@ -295,6 +460,11 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     await page.getByText(/Returned checkout.*pending/).waitFor();
     assert.equal(await page.getByText(/payment successful/i).count(), 0);
   }
+  payment = "replaced";
+  await page.goto(origin + "/funding?outcome=cancel&tranId=" + tranId);
+  await page.getByText("Paid through a newer attempt", { exact: true }).waitFor();
+  await page.getByRole("link", { name: String(8).repeat(30) }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Pay again" }).count(), 0);
   payment = "review";
   ownerCheckCode = "pending";
   await page.goto(origin + "/funding");
@@ -309,14 +479,14 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await ownerHistory.getByRole("button", { name: "Check payment" }).click();
   await page.getByText("Payment is still pending.", { exact: true }).waitFor();
   await page.waitForFunction(() => [...globalThis.document.querySelectorAll("button")]
-    .some((button) => button.textContent?.trim() === "Check payment" && !button.disabled));
+    .some((button) => button.textContent?.trim() === "Check status" && !button.disabled));
   assert.equal(payment, "pending");
-  await button("Check payment").click();
+  await button("Check status").click();
   await page.getByText("Payment is still pending.", { exact: true }).waitFor();
   await page.waitForFunction(() => [...globalThis.document.querySelectorAll("button")]
-    .some((button) => button.textContent?.trim() === "Check payment" && !button.disabled));
+    .some((button) => button.textContent?.trim() === "Check status" && !button.disabled));
   ownerCheckCode = "failed";
-  await button("Check payment").click();
+  await button("Check status").click();
   await page.getByText("Gateway confirms payment failed.", { exact: true }).waitFor();
   assert.equal(checks, 5);
   payment = "paid";
@@ -341,9 +511,30 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   role = "volunteer";
   await page.goto(origin + "/funding");
   await page.getByText("Verified community funding").waitFor();
-  assert.equal(await page.getByText("Unresolved payments").count(), 0);
+  assert.equal(await page.getByText("Payment follow-up").count(), 0);
   role = "admin";
+  payment = "replaced";
+  await page.goto(origin + "/funding");
+  const followup = page.locator("section[aria-labelledby=reconciliation]");
+  await followup.getByRole("heading", { name: "Payment follow-up" }).waitFor();
+  await followup.getByText("Possible double payment", { exact: true }).waitFor();
+  await followup.getByText("Replaced attempts", { exact: true }).click();
+  await followup.getByText(/Paid through/).waitFor();
+  assert.equal(await followup.getByRole("button", { name: "Recheck" }).count(), 1);
+  for (const width of [320, 375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
+    for (const link of await followup.getByRole("link").all()) {
+      const bounds = await link.boundingBox();
+      assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1, String(width));
+    }
+  }
+  adminCheckCode = "verified";
+  await followup.getByRole("button", { name: "Recheck" }).click();
+  await page.getByText("Payment verified successfully.", { exact: true }).waitFor();
+  await followup.getByText("No payment follow-up items").waitFor();
   payment = "review";
+  adminCheckCode = "gateway_unavailable";
   await page.reload();
   await page.getByText("Historical contributor").waitFor();
   await page.getByText(/gateway ambiguous transaction/).waitFor();
@@ -360,7 +551,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   adminCheckCode = "verified";
   await button("Recheck").click();
   await page.getByText("Payment verified successfully.", { exact: true }).waitFor();
-  await page.getByText("No unresolved payments").waitFor();
+  await page.getByText("No payment follow-up items").waitFor();
   await page.getByText("Sandbox total · BDT 10.50").waitFor();
   await page.reload();
   await page.locator("section[aria-labelledby=history]").getByText("Verified", { exact: true }).waitFor();
@@ -469,6 +660,62 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await formPage.getByRole("button", { name: "Proceed to Payment" }).click();
   await formPage.getByText(/valid email address.*before you can contribute/).waitFor();
   assert.equal(submissions.length, 2);
+  payment = "pending";
+  retryResult = { status: 201, json: { state: "pending", tranId: "b".repeat(30), checkoutUrl, environment: "sandbox" } };
+  await formPage.goto(origin + "/funding?outcome=cancel&tranId=" + tranId);
+  const cancellationBanner = formPage.getByRole("status").filter({ hasText: "Cancellation reported" });
+  const bannerPayAgain = cancellationBanner.getByRole("button", { name: "Pay again" });
+  const bannerCheckStatus = cancellationBanner.getByRole("button", { name: "Check status" });
+  await bannerPayAgain.waitFor();
+  for (const width of [320, 375, 768, 1440]) {
+    await formPage.setViewportSize({ width, height: 900 });
+    assert(await formPage.evaluate(() =>
+      globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
+    const payBounds = await bannerPayAgain.boundingBox();
+    const statusBounds = await bannerCheckStatus.boundingBox();
+    assert(payBounds && statusBounds && payBounds.x >= 0 && statusBounds.x >= 0 &&
+      payBounds.x + payBounds.width <= width + 1 && statusBounds.x + statusBounds.width <= width + 1,
+    `return actions fit at ${width}`);
+    const overlap = payBounds.x < statusBounds.x + statusBounds.width &&
+      payBounds.x + payBounds.width > statusBounds.x &&
+      payBounds.y < statusBounds.y + statusBounds.height &&
+      payBounds.y + payBounds.height > statusBounds.y;
+    assert.equal(overlap, false, `return actions overlap at ${width}`);
+  }
+  for (const dark of [false, true]) {
+    await formPage.locator("html").evaluate((html, enabled) => html.classList.toggle("dark", enabled), dark);
+    const ratio = await contrastRatio(bannerPayAgain);
+    assert(ratio.ratio >= 4.5, JSON.stringify({ dark, ...ratio }));
+  }
+  await formPage.locator("html").evaluate((html) => html.classList.remove("dark"));
+  await formPage.setViewportSize({ width: 1280, height: 720 });
+  await bannerPayAgain.click();
+  const returnRetryDialog = formPage.getByRole("dialog", { name: "Pay again?" });
+  const retryPhone = returnRetryDialog.getByLabel("Mobile number");
+  await retryPhone.waitFor();
+  assert.equal(await retryPhone.inputValue(), "");
+  const returnDialogElement = formPage.locator("dialog[aria-labelledby=retry-payment-title]");
+  for (const width of [320, 375, 768, 1440]) {
+    await formPage.setViewportSize({ width, height: 900 });
+    const dialogBounds = await returnDialogElement.boundingBox();
+    const phoneBounds = await retryPhone.boundingBox();
+    assert(dialogBounds && phoneBounds, String(width));
+    assert(Math.abs(dialogBounds.x + dialogBounds.width / 2 - width / 2) <= 1, `fallback dialog center at ${width}`);
+    assert(phoneBounds.x >= dialogBounds.x && phoneBounds.x + phoneBounds.width <= dialogBounds.x + dialogBounds.width + 1,
+      `fallback input fits at ${width}`);
+    assert(await formPage.evaluate(() =>
+      globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
+  }
+  await formPage.setViewportSize({ width: 1280, height: 720 });
+  await retryPhone.fill("not-a-mobile");
+  const retriesBeforeValidation = retryRequests.length;
+  await returnRetryDialog.getByRole("button", { name: "Pay again", exact: true }).click();
+  await returnRetryDialog.getByText(/valid Bangladesh mobile number/).waitFor();
+  assert.equal(retryRequests.length, retriesBeforeValidation);
+  await retryPhone.fill("01712345678");
+  await returnRetryDialog.getByRole("button", { name: "Pay again", exact: true }).click();
+  await formPage.waitForURL(checkoutUrl);
+  assert.deepEqual(retryRequests.at(-1), { tranId, body: { phone: "01712345678" } });
   profile.name = "Fixture Member";
   profile.email = "fixture@example.invalid";
   profile.phoneNumber = "01712345678";

@@ -27,10 +27,17 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
   const rows = [];
   const calls = [];
   const indexes = [];
-  const match = (row, query) => Object.entries(query).every(([key, value]) =>
-    value?.$ne !== undefined ? row[key] !== value.$ne :
-    Array.isArray(value?.$in) ? value.$in.includes(row[key]) :
-    value?.$type === "date" ? row[key] instanceof Date : value instanceof ObjectId ? value.equals(row[key]) : row[key] === value);
+  const match = (row, query) => Object.entries(query).every(([key, value]) => {
+    if (key === "$or") return value.some((clause) => match(row, clause));
+    if (key === "$and") return value.every((clause) => match(row, clause));
+    if (value?.$ne !== undefined) return row[key] !== value.$ne;
+    if (Array.isArray(value?.$in)) return value.$in.includes(row[key]);
+    if (value?.$exists !== undefined) return Object.hasOwn(row, key) === value.$exists;
+    if (value?.$type === "date") return row[key] instanceof Date;
+    if (value?.$type === "string") return typeof row[key] === "string";
+    if (value instanceof ObjectId) return value.equals(row[key]);
+    return row[key] === value;
+  });
   const collection = {
     createIndexes(specs) { indexes.push(...specs); },
     insertOne(row) {
@@ -79,7 +86,23 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
     find(query) {
       let list = rows.filter((row) => match(row, query));
       return {
-        sort() { return this; },
+        sort(specification) {
+          const fields = Object.entries(specification);
+          list.sort((left, right) => {
+            for (const [field, direction] of fields) {
+              const a = left[field];
+              const b = right[field];
+              const order = a instanceof Date && b instanceof Date
+                ? a.getTime() - b.getTime()
+                : a instanceof ObjectId && b instanceof ObjectId
+                  ? a.toString().localeCompare(b.toString())
+                  : String(a ?? "").localeCompare(String(b ?? ""), undefined, { numeric: true });
+              if (order) return order * direction;
+            }
+            return 0;
+          });
+          return this;
+        },
         skip(n) { list = list.slice(n); return this; },
         limit(n) { list = list.slice(0, n); return this; },
         toArray() { return list; },
@@ -113,6 +136,80 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
 
   const get = (path, role = "donor") => globalThis.fetch(base + path, { headers: { authorization: role } });
   return { rows, calls, actors, post, get, indexes, base, db, collection };
+}
+
+async function retryFixture(t, {
+  initialStatus = "PENDING", childResults = [], beforeChildCheckout, failQueries = false,
+} = {}) {
+  const attempts = new Map();
+  let checkoutCount = 0;
+  const send = async (url, init) => {
+    const target = new globalThis.URL(url);
+    if (target.pathname.endsWith("/gwprocess/v4/api.php")) {
+      checkoutCount++;
+      const form = new URLSearchParams(init.body);
+      const tranId = form.get("tran_id");
+      const amount = form.get("total_amount");
+      const sessionKey = `session-${tranId}`;
+      const attempt = {
+        tran_id: tranId, sessionkey: sessionKey,
+        status: checkoutCount === 1 ? initialStatus : "PENDING",
+        amount, currency: "BDT", currency_type: "BDT", currency_amount: amount,
+        store_id: settings.storeId, environment: settings.environment, risk_level: "0",
+      };
+      if (checkoutCount === 1) {
+        attempts.set(tranId, attempt);
+        if (["VALID", "VALIDATED"].includes(initialStatus)) {
+          attempt.val_id = "validation-parent";
+          attempt.bank_tran_id = "bank-parent";
+        }
+        return Response.json({ ...gateway, sessionkey: sessionKey });
+      }
+      if (beforeChildCheckout) await beforeChildCheckout();
+      const result = childResults.shift() ?? "ready";
+      if (result === "reject")
+        return Response.json({ status: "FAILED", failedreason: "Invalid customer details" });
+      attempts.set(tranId, attempt);
+      return Response.json({
+        status: "SUCCESS", sessionkey: sessionKey, GatewayPageURL: gateway.GatewayPageURL,
+      });
+    }
+    if (failQueries) throw Object.assign(new Error("private fixture"), { name: "TimeoutError" });
+    if (target.pathname.endsWith("/merchantTransIDvalidationAPI.php")) {
+      const sessionKey = target.searchParams.get("sessionkey");
+      const tranId = target.searchParams.get("tran_id") ??
+        [...attempts.values()].find((entry) => entry.sessionkey === sessionKey)?.tran_id;
+      const attempt = attempts.get(tranId);
+      assert(attempt, "merchant query must resolve a known attempt");
+      return Response.json({ APIConnect: "DONE", no_of_trans_found: 1, element: [attempt] });
+    }
+    assert(target.pathname.endsWith("/validationserverAPI.php"));
+    const attempt = [...attempts.values()].find((entry) =>
+      entry.val_id === target.searchParams.get("val_id"));
+    assert(attempt, "validation must use a known transaction");
+    return Response.json(attempt);
+  };
+  const api = await fixture(t, send);
+  const initial = await api.post(input, "donor", "retry-parent-key-01");
+  assert.equal(initial.status, 201);
+  const parent = api.rows[0];
+  const retry = (tranId = parent.tranId, body = { phone: input.phone }, role = "donor") =>
+    globalThis.fetch(`${api.base}/${tranId}/retry`, {
+      method: "POST",
+      headers: { authorization: role, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const ipn = (tranId) => {
+    const attempt = attempts.get(tranId);
+    assert(attempt);
+    return globalThis.fetch(`${api.base}/ipn`, {
+      method: "POST",
+      body: new URLSearchParams({
+        tran_id: tranId, val_id: attempt.val_id, status: attempt.status,
+      }),
+    });
+  };
+  return { ...api, attempts, retry, ipn, parent, checkoutCount: () => checkoutCount };
 }
 
 test("BDT decimal boundaries and sandbox-only configuration", () => {
@@ -331,6 +428,388 @@ test("concurrent retries share one checkout and changed payloads conflict", asyn
   assert.equal((await post({ ...input, phone: "01812345678" })).status, 409);
   assert.equal(calls.length, 1);
   assert.equal(rows.length, 1);
+});
+
+test("a canceled browser return stays pending; retry child verification credits once", async (t) => {
+  const { attempts, base, calls, checkoutCount, get, ipn, parent, retry, rows } = await retryFixture(t);
+  const returnResponse = await globalThis.fetch(`${base}/return/cancel`, {
+    method: "POST", redirect: "manual",
+    body: new URLSearchParams({ tran_id: parent.tranId, status: "CANCELLED" }),
+  });
+  assert.equal(returnResponse.status, 303);
+  assert.equal(parent.state, "pending");
+  assert.equal(calls.length, 1, "browser cancel does not reconcile or change the parent");
+
+  const result = await retry(parent.tranId);
+  assert.equal(result.status, 201);
+  const childReceipt = await result.json();
+  const child = rows.find((row) => row.tranId === childReceipt.tranId);
+  assert(child);
+  assert.equal(child.retryOf, parent.tranId);
+  assert.equal(parent.retriedBy, child.tranId);
+  assert.equal(parent.state, "pending");
+  assert.equal(child.idempotencyKey, `retry:${parent.tranId}:0`);
+  assert.equal(child.amountMinor, parent.amountMinor);
+  assert.equal(child.payerName, parent.payerName);
+  assert.equal(child.payerEmail, "payer@example.invalid");
+  assert.equal(checkoutCount(), 2);
+
+  const history = await (await get("/my")).json();
+  assert.equal(history.total, 1);
+  assert.deepEqual(history.items.map((item) => item.tranId), [child.tranId]);
+
+  const evidence = attempts.get(child.tranId);
+  assert(evidence);
+  evidence.status = "VALID";
+  evidence.val_id = "validation-child";
+  evidence.bank_tran_id = "bank-child";
+  assert.equal((await ipn(child.tranId)).status, 200);
+  assert.equal(child.state, "paid");
+  assert.equal((await ipn(child.tranId)).status, 200);
+  const ledger = await (await get("/", "admin")).json();
+  assert.equal(ledger.total, 1);
+  assert.equal(ledger.totalPaidMinor, child.amountMinor);
+});
+
+test("owner history hides retried unpaid parents but retains paid and review evidence", async (t) => {
+  const api = await retryFixture(t);
+  assert.equal((await api.retry()).status, 201);
+  const child = api.rows[1];
+  const expected = [child.tranId];
+  for (const [index, state, hidden] of [
+    [1, "pending", true], [2, "canceled", true], [3, "failed", true],
+    [4, "paid", false], [5, "risk_hold", false], [6, "review", false],
+  ]) {
+    const tranId = index.toString(16).padStart(30, "0");
+    api.rows.push({
+      ...api.parent, tranId, idempotencyKey: "fixture-history-" + index,
+      state, retriedBy: child.tranId, createdAt: new Date(Date.UTC(2026, 0, index)),
+    });
+    if (!hidden) expected.push(tranId);
+  }
+  const ordinaryFailureId = "a".repeat(30);
+  const ordinaryFailure = {
+    ...api.parent, tranId: ordinaryFailureId, idempotencyKey: "ordinary-failure",
+    state: "failed", createdAt: new Date(Date.UTC(2026, 0, 20)),
+  };
+  delete ordinaryFailure.retriedBy;
+  api.rows.push(ordinaryFailure);
+  expected.push(ordinaryFailureId);
+  const history = await (await api.get("/my?pageSize=50")).json();
+  assert.equal(history.total, expected.length);
+  assert.deepEqual(new Set(history.items.map((item) => item.tranId)), new Set(expected));
+});
+
+test("paid payments and nonowners cannot start a retry", async (t) => {
+  const paid = await retryFixture(t, { initialStatus: "VALID" });
+  const response = await paid.retry();
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).state, "paid");
+  assert.equal(paid.parent.state, "paid");
+  assert.equal(paid.checkoutCount(), 1);
+  assert.equal(paid.rows.length, 1);
+
+  const other = await retryFixture(t);
+  const badBody = await other.retry(other.parent.tranId, { phone: input.phone, amount: "100" });
+  assert.equal(badBody.status, 400);
+  assert.equal((await other.retry(other.parent.tranId, { phone: input.phone }, "other-donor")).status, 404);
+  assert.equal(other.checkoutCount(), 1);
+  assert.equal(other.rows.length, 1);
+  assert.equal(other.calls.length, 1);
+});
+
+test("a rejected parent checkout cannot be retried", async (t) => {
+  const { checkoutCount, parent, retry, rows } = await retryFixture(t);
+  parent.checkoutStage = "rejected";
+  const response = await retry();
+  assert.equal(response.status, 409);
+  assert.equal(checkoutCount(), 1);
+  assert.equal(rows.length, 1);
+});
+
+test("review attempts are never retried even when reconciliation reopens pending", async (t) => {
+  const { checkoutCount, parent, retry, rows } = await retryFixture(t);
+  parent.state = "review";
+  parent.reconciliationAction = "review";
+  const response = await retry();
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).state, "pending");
+  assert.equal(parent.state, "pending");
+  assert.equal(parent.retriedBy, undefined);
+  assert.equal(rows.length, 1);
+  assert.equal(checkoutCount(), 1);
+
+  const held = await retryFixture(t);
+  held.parent.state = "risk_hold";
+  const heldResponse = await held.retry();
+  assert.equal(heldResponse.status, 409);
+  assert.equal((await heldResponse.json()).state, "risk_hold");
+  assert.equal(held.rows.length, 1);
+  assert.equal(held.checkoutCount(), 1);
+});
+
+test("a parent replaced by a verified descendant cannot be retried again", async (t) => {
+  const api = await retryFixture(t);
+  assert.equal((await api.retry()).status, 201);
+  const child = api.rows[1];
+  child.state = "paid";
+  child.verifiedAt = new Date();
+  const response = await api.retry(api.parent.tranId);
+  assert.equal(response.status, 409);
+  const result = await response.json();
+  assert.equal(result.code, "replaced");
+  assert.equal(result.state, "replaced");
+  assert.equal(result.replacedBy, child.tranId);
+  assert.equal(api.rows.length, 2);
+  assert.equal(api.checkoutCount(), 2);
+  assert.equal(api.parent.state, "pending");
+});
+
+test("gateway unavailability during pre-retry reconciliation creates no child", async (t) => {
+  const { checkoutCount, parent, retry, rows } = await retryFixture(t, { failQueries: true });
+  const response = await retry();
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).code, "gateway_unavailable");
+  assert.equal(parent.state, "pending");
+  assert.equal(parent.retriedBy, undefined);
+  assert.equal(rows.length, 1);
+  assert.equal(checkoutCount(), 1);
+});
+
+test("parallel Pay again requests reserve one linked child and one gateway session", async (t) => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const api = await retryFixture(t, {
+    beforeChildCheckout: async () => { entered.resolve(); await release.promise; },
+  });
+  const first = api.retry();
+  await entered.promise;
+  try {
+    const duplicate = await api.retry();
+    assert.equal(duplicate.status, 202);
+    assert.equal((await duplicate.json()).code, "CHECKOUT_UNCONFIRMED");
+  } finally {
+    release.resolve();
+  }
+  const firstResponse = await first;
+  assert.equal(firstResponse.status, 201);
+  assert.equal(api.checkoutCount(), 2);
+  assert.equal(api.rows.length, 2);
+  assert.equal(api.parent.retriedBy, api.rows[1].tranId);
+  assert.equal(api.rows[1].retryOf, api.parent.tranId);
+  assert.equal(api.rows[1].idempotencyKey, `retry:${api.parent.tranId}:0`);
+});
+
+test("rejected retry children get a fresh sequence and late parent IPN stays creditable", async (t) => {
+  const api = await retryFixture(t, { childResults: ["reject", "ready"] });
+  const rejectedResponse = await api.retry();
+  assert.equal(rejectedResponse.status, 422);
+  const rejected = api.rows[1];
+  assert.equal(rejected.checkoutStage, "rejected");
+  assert.equal(rejected.retryOf, api.parent.tranId);
+  assert.equal(api.parent.retriedBy, undefined);
+
+  const readyResponse = await api.retry();
+  assert.equal(readyResponse.status, 201);
+  const child = api.rows[2];
+  assert.equal(child.idempotencyKey, `retry:${api.parent.tranId}:1`);
+  assert.equal(child.retryOf, api.parent.tranId);
+  assert.equal(api.parent.retriedBy, child.tranId);
+
+  for (const [row, validationId, bankReference] of [
+    [child, "validation-child", "bank-child"],
+    [api.parent, "validation-parent-late", "bank-parent-late"],
+  ]) {
+    const evidence = api.attempts.get(row.tranId);
+    evidence.status = "VALID";
+    evidence.val_id = validationId;
+    evidence.bank_tran_id = bankReference;
+    assert.equal((await api.ipn(row.tranId)).status, 200);
+    assert.equal(row.state, "paid");
+    assert.equal((await api.ipn(row.tranId)).status, 200);
+  }
+  assert.equal((await fundingSummary(api.db, "sandbox")).totalPaidMinor, 2 * 10005);
+  const queue = await (await api.get("/reconciliation", "admin")).json();
+  assert.equal(queue.total, 0, "a verified attempt removes the whole retry chain from actionable follow-up");
+  assert.deepEqual(queue.items, []);
+  assert.deepEqual(queue.possibleDoublePayments[0].tranIds.sort(), [api.parent.tranId, child.tranId].sort());
+  assert.equal(api.parent.state, "paid");
+  assert.equal(child.state, "paid");
+  assert.equal(rejected.state, "pending");
+});
+
+test("follow-up shows only the latest unresolved attempt and hides any verified chain", async (t) => {
+  const api = await fixture(t);
+  let id = 0;
+  const nextId = () => (++id).toString(16).padStart(30, "0");
+  const add = (state, options = {}) => {
+    const row = {
+      tranId: nextId(), payerId: new ObjectId(api.actors[options.role ?? "donor"].id),
+      environment: "sandbox", state, amountMinor: 10005, currency: "BDT",
+      payerName: "Fixture", createdAt: new Date(Date.UTC(2026, 0, id)),
+      ...(options.retryOf && { retryOf: options.retryOf }),
+      ...(options.retriedBy && { retriedBy: options.retriedBy }),
+      ...(options.checkoutStage && { checkoutStage: options.checkoutStage }),
+      ...(state === "paid" && { verifiedAt: new Date(Date.UTC(2026, 0, id)) }),
+    };
+    api.rows.push(row);
+    return row;
+  };
+  const link = (parent, child) => {
+    parent.retriedBy = child.tranId;
+    child.retryOf = parent.tranId;
+  };
+
+  const pendingOnly = add("pending");
+  const failedOnly = add("failed");
+  const pendingParent = add("pending");
+  const pendingChild = add("pending");
+  link(pendingParent, pendingChild);
+  const failedPendingParent = add("failed");
+  const failedPendingChild = add("pending");
+  link(failedPendingParent, failedPendingChild);
+  const pendingFailedParent = add("pending");
+  const pendingFailedChild = add("failed");
+  link(pendingFailedParent, pendingFailedChild);
+  const failedParent = add("failed");
+  const failedChild = add("failed");
+  link(failedParent, failedChild);
+  const pendingPaidParent = add("pending");
+  const pendingFailedChild2 = add("failed");
+  const pendingPaidChild = add("paid");
+  link(pendingPaidParent, pendingFailedChild2);
+  link(pendingFailedChild2, pendingPaidChild);
+  const failedPaidParent = add("failed");
+  const failedPaidChild = add("paid");
+  link(failedPaidParent, failedPaidChild);
+  const deepParent = add("failed");
+  const deepChild = add("failed");
+  const deepGrandchild = add("failed");
+  const deepVerified = add("paid");
+  link(deepParent, deepChild);
+  link(deepChild, deepGrandchild);
+  link(deepGrandchild, deepVerified);
+  const rejected = add("pending", { checkoutStage: "rejected", retryOf: pendingParent.tranId });
+
+  const readQueue = async () => (await api.get("/reconciliation", "admin")).json();
+  const report = await readQueue();
+  const ids = report.items.map((item) => item.tranId);
+  assert.equal(report.total, 6);
+  assert.deepEqual(new Set(ids), new Set([
+    pendingOnly.tranId, failedOnly.tranId, pendingChild.tranId,
+    failedPendingChild.tranId, pendingFailedChild.tranId, failedChild.tranId,
+  ]));
+  assert.equal(new Set(ids).size, ids.length);
+  assert(report.items.every((item) => item.state !== "paid"));
+  assert.equal(report.replacedItems.length, 1);
+  assert(report.replacedItems.some((item) =>
+    item.tranId === pendingPaidParent.tranId && item.replacedBy === pendingPaidChild.tranId));
+  assert(report.possibleDoublePayments.length === 0);
+  assert.equal(rejected.checkoutStage, "rejected");
+  assert.deepEqual(await readQueue(), report, "repeated reads must not restore duplicate chain rows");
+  assert.equal((await fundingSummary(api.db, "sandbox")).totalPaidMinor, 3 * 10005);
+  assert.equal(api.rows.find((row) => row.tranId === pendingPaidParent.tranId).state, "pending");
+  assert.equal(api.rows.find((row) => row.tranId === pendingPaidChild.tranId).state, "paid");
+});
+
+test("follow-up filters before paging, preserves unrelated attempts, and safely isolates malformed links", async (t) => {
+  const api = await fixture(t);
+  const donorId = new ObjectId(api.actors.donor.id);
+  const otherId = new ObjectId(api.actors["other-donor"].id);
+  const add = (tranId, state, payerId = donorId, extra = {}) => {
+    const row = {
+      tranId, payerId, environment: "sandbox", state, amountMinor: 10005, currency: "BDT",
+      payerName: "Fixture", createdAt: new Date(Date.UTC(2026, 0, api.rows.length + 1)), ...extra,
+    };
+    api.rows.push(row);
+    return row;
+  };
+  for (let index = 1; index <= 12; index++)
+    add(index.toString(16).padStart(30, "0"), index % 2 ? "pending" : "failed");
+  const parent = add("a".repeat(30), "pending");
+  const child = add("b".repeat(30), "pending");
+  parent.retriedBy = child.tranId;
+  child.retryOf = parent.tranId;
+  const orphan = add("c".repeat(30), "failed", donorId, { retryOf: "d".repeat(30) });
+  const foreignParent = add("e".repeat(30), "pending");
+  const foreignChild = add("f".repeat(30), "failed", otherId, { retryOf: foreignParent.tranId });
+  const unrelatedSamePayerAndAmount = add("1".repeat(30), "failed");
+
+  const first = await (await api.get("/reconciliation?page=1&pageSize=5", "admin")).json();
+  const second = await (await api.get("/reconciliation?page=2&pageSize=5", "admin")).json();
+  const repeated = await (await api.get("/reconciliation?page=1&pageSize=5", "admin")).json();
+  assert.equal(first.total, 17);
+  assert.equal(first.items.length, 5);
+  assert.equal(second.items.length, 5);
+  assert.deepEqual(first.items, repeated.items);
+  assert.equal(new Set([...first.items, ...second.items].map((item) => item.tranId)).size, 10);
+  const third = await (await api.get("/reconciliation?page=3&pageSize=5", "admin")).json();
+  const fourth = await (await api.get("/reconciliation?page=4&pageSize=5", "admin")).json();
+  const all = [...first.items, ...second.items, ...third.items, ...fourth.items];
+  const listed = new Set(all.map((item) => item.tranId));
+  assert(listed.has(child.tranId));
+  assert(!listed.has(parent.tranId));
+  assert(listed.has(orphan.tranId));
+  assert(listed.has(foreignParent.tranId));
+  assert(listed.has(foreignChild.tranId), "cross-payer retry references do not connect attempts");
+  assert(listed.has(unrelatedSamePayerAndAmount.tranId));
+  assert.equal(all.length, first.total);
+});
+
+test("retry cycles and contradictory reverse links fall back to separate attempts", async (t) => {
+  const api = await fixture(t);
+  const payerId = new ObjectId(api.actors.donor.id);
+  const add = (tranId, state, extra = {}) => {
+    const row = {
+      tranId, payerId, environment: "sandbox", state, amountMinor: 10005, currency: "BDT",
+      createdAt: new Date(Date.UTC(2026, 0, api.rows.length + 1)), ...extra,
+    };
+    api.rows.push(row);
+    return row;
+  };
+  const cycleA = add("a".repeat(30), "pending", { retryOf: "b".repeat(30) });
+  const cycleB = add("b".repeat(30), "failed", { retryOf: cycleA.tranId });
+  const claimedParent = add("c".repeat(30), "pending", { retriedBy: "e".repeat(30) });
+  const actualParent = add("d".repeat(30), "pending");
+  const child = add("e".repeat(30), "failed", { retryOf: actualParent.tranId });
+  const report = await (await api.get("/reconciliation", "admin")).json();
+  const ids = new Set(report.items.map((item) => item.tranId));
+  assert(ids.has(cycleA.tranId));
+  assert(ids.has(cycleB.tranId));
+  assert(ids.has(claimedParent.tranId));
+  assert(ids.has(child.tranId));
+  assert(!ids.has(actualParent.tranId), "the valid retryOf edge still resolves to its actual parent");
+});
+
+test("owner history and receipt never show a replaced parent as active pending", async (t) => {
+  const api = await fixture(t);
+  const payerId = new ObjectId(api.actors.donor.id);
+  const parentId = "a".repeat(30);
+  const childId = "b".repeat(30);
+  const parent = {
+    tranId: parentId, payerId, environment: "sandbox", state: "pending", amountMinor: 10005,
+    currency: "BDT", createdAt: new Date("2026-01-01T00:00:00Z"), payerName: "Fixture",
+  };
+  const child = {
+    tranId: childId, payerId, environment: "sandbox", state: "paid", amountMinor: 10005,
+    currency: "BDT", createdAt: new Date("2026-01-02T00:00:00Z"), verifiedAt: new Date(),
+    payerName: "Fixture", retryOf: parentId,
+  };
+  api.rows.push(parent, child);
+
+  const history = await (await api.get("/my")).json();
+  const parentReceipt = history.items.find((item) => item.tranId === parentId);
+  assert.equal(parentReceipt.state, "replaced");
+  assert.equal(parentReceipt.replacedBy, childId);
+  assert.equal(history.items.find((item) => item.tranId === childId).state, "paid");
+  const receipt = await (await api.get("/" + parentId)).json();
+  assert.equal(receipt.state, "replaced");
+  assert.equal(receipt.replacedBy, childId);
+  assert.equal(receipt.tranId, parentId);
+  assert.equal((await api.get("/" + parentId, "other-donor")).status, 404);
+  assert.equal(parent.state, "pending");
+  assert.equal(child.state, "paid");
+  assert.equal((await fundingSummary(api.db, "sandbox")).totalPaidMinor, child.amountMinor);
 });
 
 test("a review attempt stays recoverable while independent payments verify exactly once", async (t) => {
@@ -1005,42 +1484,36 @@ test("missing validation ID on cancellation uses trusted session status", async 
   assert.equal(row.state, "canceled");
 });
 
-test("duplicate cancellation callbacks resolve once and never create funding credit", async (t) => {
+test("browser cancellation returns do not cancel; the matching IPN remains authoritative", async (t) => {
   const { proof, notify, row, get, calls } = await payment(t);
   proof.status = "CANCELLED";
   const first = await notify({ val_id: "", status: "CANCELLED" }, "return/cancel");
   assert.equal(first.status, 303);
-  assert.equal(row.state, "canceled");
-  const latestCheck = row.lastCheckedAt;
-  const gatewayCalls = calls.length;
+  assert.equal(row.state, "pending");
+  assert.equal(row.lastCheckedAt, undefined);
   assert.equal((await notify({ val_id: "", status: "CANCELLED" }, "return/cancel")).status, 303);
+  assert.equal(calls.length, 1, "both browser cancel returns must avoid the gateway");
   assert.equal((await notify({ val_id: "", status: "CANCELLED" })).status, 200);
   assert.equal(row.state, "canceled");
+  const latestCheck = row.lastCheckedAt;
+  assert(latestCheck instanceof Date);
+  const gatewayCalls = calls.length;
+  assert.equal((await notify({ val_id: "", status: "CANCELLED" })).status, 200);
   assert.equal(row.lastCheckedAt, latestCheck);
   assert.equal(calls.length, gatewayCalls);
   assert.equal((await (await get("")).json()).totalPaidMinor, 0);
 });
 
-test("concurrent valid IPN and cancellation callback preserve the verified payment", async (t) => {
-  const { proof, query, notify, row, get, db, collection } = await payment(t);
-  const cancelWaiting = Promise.withResolvers();
-  const paidWritten = Promise.withResolvers();
-  collection.beforeUpdate = async (_query, update) => {
-    if (update.$set.state === "canceled") {
-      cancelWaiting.resolve();
-      await paidWritten.promise;
-    }
-  };
-  collection.afterUpdate = (_row, update) => {
-    if (update.$set.state === "paid") paidWritten.resolve();
-  };
+test("browser cancellation cannot race or downgrade an IPN-verified payment", async (t) => {
+  const { proof, query, notify, row, get, db } = await payment(t);
   proof.status = "VALID";
   query.transactionStatus = "CANCELLED";
-  const cancel = notify({ val_id: "", status: "CANCELLED" }, "return/cancel");
-  await cancelWaiting.promise;
-  const ipn = notify();
-  assert.equal((await ipn).status, 200);
-  assert.equal((await cancel).status, 303);
+  const [cancel, ipn] = await Promise.all([
+    notify({ val_id: "", status: "CANCELLED" }, "return/cancel"),
+    notify(),
+  ]);
+  assert.equal(cancel.status, 303);
+  assert.equal(ipn.status, 200);
   assert.equal(row.state, "paid");
   assert(row.verifiedAt instanceof Date);
   assert.equal((await fundingSummary(db, "sandbox")).totalPaidMinor, 10005);

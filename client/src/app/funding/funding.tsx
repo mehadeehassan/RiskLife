@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUpRight, Banknote, CircleAlert, Clock3, CreditCard, HeartHandshake, LockKeyhole, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import { ArrowUpRight, Banknote, CircleAlert, Clock3, CreditCard, HeartHandshake, LockKeyhole, RefreshCw, RotateCcw, ShieldCheck, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -26,10 +26,15 @@ import { toast } from "@/lib/toast-store";
 type Receipt = { tranId: string; amountMinor: number; createdAt: string; state: string; checkoutStage?: string;
   checkoutFailureCategory?: string; checkoutHttpStatus?: number; checkoutIssueAt?: string;
   payerName?: string; lastCheckedAt?: string; reconciliationIssue?: string; reconciliationAction?: string;
-  reconciliationHttpStatus?: number; gatewayResponseCategory?: string;
+  reconciliationHttpStatus?: number; gatewayResponseCategory?: string; retryOf?: string; retriedBy?: string;
+  replacedBy?: string;
 };
 type Environment = "sandbox" | "live";
-type History = { environment: Environment; items: Receipt[]; total: number; pageSize: number };
+type History = {
+  environment: Environment; items: Receipt[]; total: number; pageSize: number;
+  replacedItems?: Receipt[];
+  possibleDoublePayments?: { tranIds: string[] }[];
+};
 
 let fundingTokenRequest: Promise<string> | undefined;
 
@@ -54,7 +59,17 @@ async function fundingRequest(path: string, options: RequestInit = {}) {
   });
 }
 
+function trustedCheckoutUrl(value: string, environment: unknown) {
+  const url = new URL(value);
+  const expectedOrigin = environment === "live"
+    ? "https://securepay.sslcommerz.com" : "https://sandbox.sslcommerz.com";
+  if (url.origin !== expectedOrigin || url.username || url.password)
+    throw new Error("Untrusted checkout URL");
+  return url.href;
+}
+
 function Status({ item }: { item: Receipt }) {
+  if (item.state === "replaced") return <Badge variant="success">Replaced</Badge>;
   if (item.state === "risk_hold") return <Badge variant="warning">Under review</Badge>;
   if (item.state === "review") return <Badge variant="warning">Awaiting verification</Badge>;
   if (item.state === "paid") return <Badge variant="success">Verified</Badge>;
@@ -121,14 +136,18 @@ function useDirectory(refresh: number) {
   return { ledger, changePage: setPage, retry: () => setRetry((n) => n + 1) };
 }
 
-function HistoryPanel({ refresh, onChange, onEnvironment, onTerminal, queue = false }: {
+const retryButtonStyle = "bg-wine text-white shadow-sm hover:bg-wine/90";
+const visibleFocusStyle = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+
+function HistoryPanel({ refresh, onChange, onEnvironment, onTerminal, onRetry, retryBusy, queue = false }: {
   queue?: boolean;
+  onRetry: (item: Receipt) => void; retryBusy: boolean;
   refresh: number; onChange: () => void; onEnvironment: (env: Environment) => void;
   onTerminal?: () => void;
 }) {
   const [page, setPage] = useState(1);
   const [history, setHistory] = useState<History | null>();
-  const heading = queue ? "Unresolved payments" : "Funding history";
+  const heading = queue ? "Payment follow-up" : "Funding history";
   const section = queue ? "reconciliation" : "history";
   const [checking, setChecking] = useState("");
   async function checkPayment(id: string) {
@@ -201,11 +220,14 @@ function HistoryPanel({ refresh, onChange, onEnvironment, onTerminal, queue = fa
         </div>
       )}
       {history === null && <Card role="alert">Couldn’t load {heading.toLowerCase()}. Use Retry to check again.</Card>}
-      {history && !history.items.length && (
+      {history && !history.items.length && (!queue ||
+        (!history.replacedItems?.length && !history.possibleDoublePayments?.length)) && (
         <Card className="flex items-center gap-4">
           <Banknote className="shrink-0 text-primary" aria-hidden="true" />
-          <div><strong>{queue ? "No unresolved payments" : "No funding history yet"}</strong>
-              <p className="text-sm text-muted-foreground">{queue ? "Pending or review payments will appear here." : "Your contributions and payment status will appear here."}</p>
+          <div><strong>{queue ? "No payment follow-up items" : "No funding history yet"}</strong>
+              <p className="text-sm text-muted-foreground">{queue
+                ? "The latest unresolved attempt in each retry chain will appear here."
+                : "Your contributions and payment status will appear here."}</p>
           </div>
         </Card>
       )}
@@ -225,6 +247,8 @@ function HistoryPanel({ refresh, onChange, onEnvironment, onTerminal, queue = fa
                   {item.checkoutHttpStatus && ` · HTTP ${item.checkoutHttpStatus}`}
                   {item.checkoutIssueAt && ` · ${formatBangladeshDateTime(item.checkoutIssueAt)}`}
                 </p>}
+                {item.retryOf && <p>Retry of <code className="break-all">{item.retryOf}</code></p>}
+                {item.retriedBy && <p>Retried by <code className="break-all">{item.retriedBy}</code></p>}
                 {item.reconciliationIssue && <p className="capitalize text-wine">
                   {reconciliationExplanation(item.reconciliationIssue)}
                   <span className="mt-1 block text-xs text-muted-foreground">
@@ -244,7 +268,18 @@ function HistoryPanel({ refresh, onChange, onEnvironment, onTerminal, queue = fa
               </p>}
             </div>
             <div className="grid justify-items-end gap-1"><Status item={item} />
-              {(item.state === "pending" || item.state === "review") && item.checkoutStage !== "rejected" &&
+              {!queue && item.state === "pending" && item.checkoutStage !== "rejected" && (
+                <div className="flex min-w-0 flex-wrap justify-end gap-2">
+                  <Button size="sm" className={`${retryButtonStyle} ${visibleFocusStyle}`} disabled={retryBusy || !!checking}
+                    onClick={() => onRetry(item)}><RotateCcw aria-hidden="true" />Pay again</Button>
+                  <Button size="sm" variant="outline" className={visibleFocusStyle} disabled={!!checking}
+                    onClick={() => checkPayment(item.tranId)}>
+                    {checking === item.tranId ? "Checking…" : "Check status"}
+                  </Button>
+                </div>
+              )}
+              {(item.state === "pending" || item.state === "review") &&
+                (queue || item.state === "review") && item.checkoutStage !== "rejected" &&
                 <Button size="sm" variant="outline" disabled={!!checking} onClick={() => checkPayment(item.tranId)}>
                   {checking === item.tranId ? "Checking…" : queue ? "Recheck" : "Check payment"}
                 </Button>}
@@ -259,18 +294,78 @@ function HistoryPanel({ refresh, onChange, onEnvironment, onTerminal, queue = fa
           <Button size="sm" variant="outline" disabled={page * history.pageSize >= history.total} onClick={() => setPage(page + 1)}>Next</Button>
         </nav>
       )}
+      {queue && !!history?.replacedItems?.length && (
+        <details className="mt-5 rounded-3xl border bg-card p-5 shadow-card">
+          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-lg text-wine focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            <strong>Replaced attempts</strong>
+            <Badge>{history.replacedItems.length}</Badge>
+          </summary>
+          <ul className="mt-4 divide-y">
+            {history.replacedItems.map((item) => (
+              <li key={item.tranId} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-4">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong>{money(item.amountMinor / 100)}</strong>
+                    <Status item={{ ...item, state: "replaced" }} />
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">Transaction reference · <code>{item.tranId}</code></p>
+                  {item.replacedBy && <p className="text-xs">
+                    Paid through{" "}
+                    <a className="font-medium text-wine underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                      href={`/funding?outcome=success&tranId=${encodeURIComponent(item.replacedBy)}`}>
+                      <code>{item.replacedBy}</code>
+                    </a>
+                  </p>}
+                </div>
+                <Button size="sm" variant="outline" disabled={!!checking}
+                  onClick={() => checkPayment(item.tranId)}>
+                  {checking === item.tranId ? "Checking…" : "Recheck"}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {queue && !!history?.possibleDoublePayments?.length && (
+        <div className="mt-4 space-y-3">
+          {history.possibleDoublePayments.map((payment) => (
+            <Card key={payment.tranIds.join(":")} role="alert" className="border-warning/40 bg-blush/30">
+              <div className="flex items-start gap-3">
+                <CircleAlert className="mt-0.5 shrink-0 text-wine" aria-hidden="true" />
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <strong>Possible double payment</strong>
+                  <p className="text-sm text-muted-foreground">
+                    Multiple attempts in this retry chain were independently verified. Review for a possible refund.
+                  </p>
+                  <ul className="mt-2 space-y-1 text-xs">
+                    {payment.tranIds.map((id) => (
+                      <li key={id}>Verified transaction ·{" "}
+                        <a className="font-medium text-wine underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                          href={`/funding?outcome=success&tranId=${encodeURIComponent(id)}`}>
+                          <code>{id}</code>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
 
 const returns = {
   success: [Clock3, "Awaiting verification", "Your checkout returned. Payment has not been confirmed. Check your history before taking further action."],
-  cancel: [XCircle, "Cancellation reported", "SSLCommerz is being checked. RiskLife will mark this canceled only after matching gateway evidence."],
-  fail: [CircleAlert, "Failure reported", "SSLCommerz is being checked. Review funding history before trying again."],
+  cancel: [XCircle, "Cancellation reported", "A browser return cannot cancel a payment. The attempt remains pending until trusted gateway evidence is received."],
+  fail: [CircleAlert, "Failure reported", "The browser return does not confirm a failed payment. Check status before taking further action."],
 } as const;
 
-function ReturnResult({ notice, reference, onChange, refresh, onTerminal }: {
-  notice: keyof typeof returns; reference: string | null; onChange: () => void; refresh: number; onTerminal: () => void;
+function ReturnResult({ notice, reference, onChange, onRetry, refresh, onTerminal }: {
+  notice: keyof typeof returns; reference: string | null; onChange: () => void; onRetry: (item: Receipt) => void;
+  refresh: number; onTerminal: () => void;
 }) {
   const [receipt, setReceipt] = useState<Receipt | null>();
   const last = useRef("");
@@ -296,7 +391,7 @@ function ReturnResult({ notice, reference, onChange, refresh, onTerminal }: {
   }, [reference, refresh]);
 
   const state = receipt?.state;
-  const outcome = state === "paid" ? "verified" : state === "risk_hold" ? "hold" :
+  const outcome = state === "replaced" ? "replaced" : state === "paid" ? "verified" : state === "risk_hold" ? "hold" :
     state === "failed" ? "failed" : state === "canceled" ? "canceled" :
       state === "review" ? "review" : notice;
   useEffect(() => {
@@ -319,6 +414,7 @@ function ReturnResult({ notice, reference, onChange, refresh, onTerminal }: {
   const messages = {
     ...returns,
     verified: [ShieldCheck, "Payment verified", "Your payment has been verified successfully. Thank you for supporting RiskLife."],
+    replaced: [ShieldCheck, "Paid through a newer attempt", "A newer payment in this retry chain has been verified. This attempt is no longer active."],
     hold: [Clock3, "Additional verification required", "Please wait for review before paying again."],
     review: [CircleAlert, "Payment awaiting verification", "This payment remains in your funding history while we verify it. Use Check payment there to recheck its status."],
     canceled: [XCircle, "Payment canceled", "SSLCommerz confirmed this payment was canceled. You can start a new contribution anytime."],
@@ -336,9 +432,23 @@ function ReturnResult({ notice, reference, onChange, refresh, onTerminal }: {
           <p className="mt-2 text-sm">Returned checkout · {money(receipt.amountMinor / 100)} ·
             {" "}{state === "risk_hold" ? "under review" : state === "review" ? "needs review" : state}</p>
           <code className="break-all text-xs">{receipt.tranId}</code>
+          {state === "replaced" && receipt.replacedBy && <p className="mt-2 text-sm">
+            Paid through{" "}
+            <a className="font-medium text-wine underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              href={`/funding?outcome=success&tranId=${encodeURIComponent(receipt.replacedBy)}`}>
+              <code>{receipt.replacedBy}</code>
+            </a>
+          </p>}
         </>}
-        {reference && (!state || state === "pending") &&
-          <Button className="mt-2 flex" size="sm" variant="outline" onClick={onChange}>Refresh status</Button>}
+        {reference && (!state || state === "pending") && (
+          <div className="mt-2 flex min-w-0 flex-wrap gap-2">
+            {receipt && state === "pending" && receipt.checkoutStage !== "rejected" &&
+              (notice === "cancel" || notice === "fail") &&
+              <Button size="sm" className={`${retryButtonStyle} ${visibleFocusStyle}`}
+                onClick={() => onRetry(receipt)}><RotateCcw aria-hidden="true" />Pay again</Button>}
+            <Button size="sm" variant="outline" className={visibleFocusStyle} onClick={onChange}>Check status</Button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -358,9 +468,15 @@ export function Funding({ name, email, phone, notice, reference, admin }: {
   const directory = useDirectory(refresh);
   const [selected, setSelected] = useState<Contribution | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<ContributionReceipt | null>(null);
+  const [retryTarget, setRetryTarget] = useState<Receipt | null>(null);
+  const [retryPhone, setRetryPhone] = useState("");
+  const [retryError, setRetryError] = useState("");
+  const [retryBusy, setRetryBusy] = useState(false);
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [receiptError, setReceiptError] = useState(false);
   const lock = useRef(false);
+  const retryLock = useRef(false);
+  const retryDialog = useRef<HTMLDialogElement>(null);
   const attemptKey = useRef("");
   const attemptBody = useRef("");
   const valid = validAmount(amount);
@@ -405,6 +521,76 @@ export function Funding({ name, email, phone, notice, reference, admin }: {
     setStatusCheck((n) => n + 1);
     changed();
   }, [changed]);
+  const openRetry = useCallback((item: Receipt) => {
+    setRetryTarget(item);
+    setRetryPhone(normalizeBangladeshPhone(phone) ? phone : "");
+    setRetryError("");
+  }, [phone]);
+
+  useEffect(() => {
+    const dialog = retryDialog.current;
+    if (!dialog) return;
+    if (retryTarget && !dialog.open) dialog.showModal();
+    else if (!retryTarget && dialog.open) dialog.close();
+  }, [retryTarget]);
+
+  async function submitRetry(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!retryTarget || retryLock.current) return;
+    const mobile = normalizeBangladeshPhone(retryPhone);
+    if (!mobile) {
+      setRetryError("Enter a valid Bangladesh mobile number to continue.");
+      return;
+    }
+    retryLock.current = true;
+    setRetryBusy(true);
+    setRetryError("");
+    try {
+      const response = await fundingRequest("/" + encodeURIComponent(retryTarget.tranId) + "/retry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: mobile }),
+      });
+      const result = await response.json() as {
+        code?: string; state?: string; error?: string; checkoutUrl?: string; environment?: Environment;
+      };
+      recheck();
+      if (result.state === "paid" || result.code === "verified") {
+        toast.success("Payment verified successfully.", { id: "funding-retry" });
+        setRetryTarget(null);
+        return;
+      }
+      if (response.ok && typeof result.checkoutUrl === "string") {
+        const checkoutUrl = trustedCheckoutUrl(result.checkoutUrl, result.environment);
+        setRetryTarget(null);
+        window.location.assign(checkoutUrl);
+        return;
+      }
+      const message = result.code === "gateway_unavailable"
+        ? "We could not confirm the current payment with SSLCommerz. No retry was started; check status before trying again."
+        : result.code === "gateway_configuration"
+          ? "SSLCommerz configuration needs attention. No retry was started."
+          : result.code === "manual_review" || ["review", "risk_hold"].includes(result.state ?? "")
+            ? "This payment needs additional verification. No retry was started."
+            : result.code === "retry_already_used"
+              ? "A retry has already been started for this payment. Refresh funding history."
+              : result.code === "not_retryable" || response.status === 409
+                ? "This payment is not eligible for another checkout."
+                : result.error ?? "Could not start a new checkout. Check payment status before trying again.";
+      setRetryError(message);
+      if (response.status === 409 || ["failed", "canceled", "review", "risk_hold"].includes(result.state ?? ""))
+        setRetryTarget(null);
+      toast.warning(message, { id: "funding-retry" });
+    } catch {
+      const message = "Could not confirm the retry request. Check funding history before trying again.";
+      setRetryError(message);
+      toast.error(message, { id: "funding-retry" });
+      recheck();
+    } finally {
+      retryLock.current = false;
+      setRetryBusy(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -449,12 +635,7 @@ export function Funding({ name, email, phone, notice, reference, admin }: {
         return;
       }
       if (response.ok && typeof result.checkoutUrl === "string") {
-        const url = new URL(result.checkoutUrl);
-        const expectedOrigin = result.environment === "live"
-          ? "https://securepay.sslcommerz.com" : "https://sandbox.sslcommerz.com";
-        if (url.origin !== expectedOrigin || url.username || url.password)
-          throw new Error("Untrusted checkout URL");
-        window.location.assign(url.href);
+        window.location.assign(trustedCheckoutUrl(result.checkoutUrl, result.environment));
         redirecting = true;
         return;
       }
@@ -509,7 +690,8 @@ export function Funding({ name, email, phone, notice, reference, admin }: {
         <Badge className="gap-2 bg-blush/60 text-wine"><ShieldCheck /> Hosted checkout {environment && (environment === "live" ? "· Live" : "· Sandbox")}</Badge>
       </header>
 
-      {notice && <ReturnResult key={notice + reference} notice={notice} reference={reference} onChange={recheck} onTerminal={changed} refresh={statusCheck} />}
+      {notice && <ReturnResult key={notice + reference} notice={notice} reference={reference}
+        onChange={recheck} onRetry={openRetry} onTerminal={changed} refresh={statusCheck} />}
 
       <RecentContributors {...directory} open={openContribution} admin={admin} />
       <form onSubmit={submit} aria-busy={busy} className="grid min-w-0 items-start gap-5 xl:grid-cols-[1.55fr_1fr]">
@@ -611,9 +793,46 @@ export function Funding({ name, email, phone, notice, reference, admin }: {
         error={receiptError}
         close={() => setSelected(null)}
       />}
+      <dialog ref={retryDialog} aria-labelledby="retry-payment-title" aria-describedby="retry-payment-warning"
+        className="m-auto max-h-[90dvh] w-[min(26rem,92vw)] overflow-auto rounded-3xl bg-card p-5 text-foreground shadow-card backdrop:bg-wine/40 backdrop:backdrop-blur-sm sm:p-7"
+        onCancel={(event) => { if (retryBusy) event.preventDefault(); }}
+        onClose={() => { if (!retryBusy) setRetryTarget(null); }}>
+        {retryTarget && <form onSubmit={submitRetry} className="grid justify-items-center gap-5">
+          <div className="grid size-14 place-items-center rounded-full bg-blush/60 text-wine">
+            <RotateCcw size={22} aria-hidden="true" />
+          </div>
+          <h2 id="retry-payment-title" className="display text-center text-2xl text-wine">Pay again?</h2>
+          <p className="text-center text-3xl font-semibold tabular-nums text-wine">
+            {money(retryTarget.amountMinor / 100)}
+          </p>
+          <p id="retry-payment-warning" className="w-full rounded-2xl bg-blush/40 p-4 text-center text-sm leading-relaxed text-foreground">
+            Your earlier payment may still complete, so both attempts could be charged. Continue only if you accept that risk.
+          </p>
+          {normalizeBangladeshPhone(phone)
+            ? <p className="w-full text-center text-sm">We’ll use the mobile number saved in your profile.</p>
+            : <label className="grid w-full gap-1.5 text-left text-sm font-semibold">
+              Mobile number
+              <Input type="tel" required autoComplete="tel" maxLength={20} value={retryPhone}
+                aria-invalid={!!retryError} aria-describedby={retryError ? "retry-phone-error" : undefined}
+                placeholder="01XXXXXXXXX" onChange={(event) => {
+                  setRetryPhone(event.target.value);
+                  setRetryError("");
+                }} />
+            </label>}
+          {retryError && <p id="retry-phone-error" role="alert" className="w-full text-sm text-destructive">{retryError}</p>}
+          <div className="grid w-full grid-cols-2 gap-3">
+            <Button type="button" variant="outline" className={`w-full ${visibleFocusStyle}`}
+                disabled={retryBusy} onClick={() => setRetryTarget(null)}>Not now</Button>
+            <Button type="submit" className={`w-full ${retryButtonStyle} ${visibleFocusStyle}`} disabled={retryBusy}>
+                {retryBusy ? "Opening…" : <><RotateCcw aria-hidden="true" />Pay again</>}
+            </Button>
+          </div>
+        </form>}
+      </dialog>
       <HistoryPanel refresh={refresh} onChange={recheck} onEnvironment={setEnvironment}
-        onTerminal={clearCheckoutLock} />
-      {admin && <HistoryPanel queue refresh={refresh} onChange={recheck} onEnvironment={setEnvironment} />}
+        onTerminal={clearCheckoutLock} onRetry={openRetry} retryBusy={retryBusy} />
+      {admin && <HistoryPanel queue refresh={refresh} onChange={recheck} onEnvironment={setEnvironment}
+        onRetry={openRetry} retryBusy={retryBusy} />}
     </div>
   );
 }
