@@ -9,6 +9,14 @@ const validId = (value: unknown): value is string => typeof value === "string" &
 const gatewayStatuses = new Set([
   "VALID", "VALIDATED", "FAILED", "CANCELLED", "CANCELED", "EXPIRED", "PENDING", "UNATTEMPTED",
 ]);
+const reviewIssues = new Set([
+  "gateway_ambiguous_transaction", "gateway_transaction_not_found", "gateway_transaction_mismatch",
+  "gateway_session_mismatch", "gateway_unusable_transaction", "gateway_incomplete_transaction",
+  "gateway_missing_validation", "gateway_malformed_response", "gateway_malformed_json",
+  "gateway_content_type_invalid", "identity_mismatch", "amount_mismatch", "currency_mismatch",
+  "merchant_mismatch", "environment_mismatch", "conflicting_evidence", "missing_validation",
+  "validation_mismatch", "invalid_validation", "missing_bank_match",
+]);
 type Fields = Record<string, unknown>;
 type GatewayQuery = { record: Fields | null; responseCategory: string };
 type ReconciliationResult = {
@@ -56,6 +64,25 @@ function log(event: string, tranId: string, detail?: { category?: string; httpSt
   }));
 }
 
+function transactionRecords(value: unknown, depth = 0): unknown[] | undefined {
+  if (depth > 4) return undefined;
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => transactionRecords(item, depth + 1) ?? [item]);
+  }
+  if (!value || typeof value !== "object") return undefined;
+  const record = value as Fields;
+  if (typeof record.status === "string" || typeof record.tran_id === "string") return [record];
+  for (const key of ["element", "data", "transactions"]) {
+    if (Object.hasOwn(record, key)) return transactionRecords(record[key], depth + 1);
+  }
+  const entries = Object.entries(record);
+  if (entries.length && entries.every(([key]) => /^\d+$/.test(key))) {
+    return entries.sort(([a], [b]) => Number(a) - Number(b))
+      .flatMap(([, item]) => transactionRecords(item, depth + 1) ?? [item]);
+  }
+  return undefined;
+}
+
 // Provider-defined form integrity check when present. It never authorizes payment.
 function signatureMatches(form: Fields, password: string) {
   if (form.verify_sign === undefined && form.verify_key === undefined) return true;
@@ -74,8 +101,9 @@ function signatureMatches(form: Fields, password: string) {
 function safeResponseCategory(body: Fields) {
   if (body.APIConnect === "FAILED") return "api_connect_failed";
   if (body.APIConnect === "DONE") {
-    const records = Array.isArray(body.element) ? body.element : [];
-    const status = records[0] && typeof records[0] === "object" ? (records[0] as Fields).status : body.status;
+    const records = transactionRecords(body.element);
+    const status = records?.[0] && typeof records[0] === "object"
+      ? (records[0] as Fields).status : body.status;
     if (typeof status === "string" && gatewayStatuses.has(status.toUpperCase()))
       return "transaction_" + status.toLowerCase();
     return "api_connect_done";
@@ -195,22 +223,32 @@ async function gatewayQuery(settings: FundingSettings, send: typeof fetch,
     if (validation) {
       if (typeof body.status !== "string")
         throw new GatewayError("gateway_malformed_response", true, response.status, responseCategory);
-      return { record: body, responseCategory };
+      return { record: { ...body, status: body.status.toUpperCase() }, responseCategory };
     }
     if (body.APIConnect !== "DONE")
       throw new GatewayError("gateway_malformed_response", true, response.status, responseCategory);
-    const count = body.no_of_trans_found;
-    const records = body.element;
-    if ((count === 0 || count === "0") && (records === undefined || (Array.isArray(records) && records.length === 0)))
+    const reportedCount = body.no_of_trans_found;
+    const count = Number.isSafeInteger(reportedCount) && (reportedCount as number) >= 0
+      ? reportedCount as number
+      : typeof reportedCount === "string" && /^\d+$/.test(reportedCount)
+        ? Number(reportedCount) : undefined;
+    const records = transactionRecords(body.element);
+    if (count === 0 && (!records || records.length === 0))
       return { record: null, responseCategory: "transaction_not_found" };
-    const countIsOne = count === 1 || count === "1";
-    if (!countIsOne || !Array.isArray(records) || records.length !== 1)
+    if (count !== 1 || !records || records.length !== count)
       throw new GatewayError("gateway_ambiguous_transaction", false, response.status, "ambiguous_transaction");
     const record = records[0];
     if (!record || typeof record !== "object" || Array.isArray(record) ||
         typeof (record as Fields).status !== "string")
       throw new GatewayError("gateway_malformed_response", true, response.status, "invalid_transaction_record");
-    return { record: { ...(record as Fields), APIConnect: "DONE" }, responseCategory };
+    return {
+      record: {
+        ...(record as Fields),
+        status: ((record as Fields).status as string).toUpperCase(),
+        APIConnect: "DONE",
+      },
+      responseCategory,
+    };
   } catch (error) {
     if (error instanceof GatewayError) throw error;
     throw networkError(error, timedOut, phase);
@@ -299,11 +337,11 @@ function diagnosticFor(error: GatewayError): ReconciliationResult["diagnostic"] 
 }
 
 function publicCode(issue: string) {
-  if (issue === "gateway_credentials_invalid" || issue === "gateway_api_connect_failed" || issue === "unconfigured")
+  if (issue === "gateway_credentials_invalid" || issue === "unconfigured")
     return "gateway_configuration";
   if (["gateway_timeout", "gateway_dns_error", "gateway_tls_error", "gateway_connection_error",
       "gateway_network_error", "gateway_response_error", "gateway_http_error",
-      "gateway_content_type_invalid", "gateway_malformed_json", "gateway_malformed_response",
+      "gateway_api_connect_failed", "gateway_content_type_invalid", "gateway_malformed_json", "gateway_malformed_response",
       "gateway_response_too_large"].includes(issue))
     return "gateway_unavailable";
   if (issue === "database_lookup_failure" || issue === "database_update_failure" ||
@@ -318,7 +356,7 @@ function stateMessageCode(state: string) {
   if (state === "paid") return "verified";
   if (state === "failed") return "failed";
   if (state === "canceled") return "canceled";
-  if (state === "risk_hold") return "manual_review";
+  if (state === "risk_hold" || state === "review") return "manual_review";
   return "pending";
 }
 
@@ -334,7 +372,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
   const funding = db.collection("funding");
   const environment = settings?.environment ?? "sandbox";
   const filter = { tranId: id, environment, ...(owner && { payerId: owner }) };
-  let pending = false;
+  let unresolvedState: "pending" | "review" | null = null;
 
   async function finish(
     httpStatus: number,
@@ -342,7 +380,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     options: { state?: string; code?: string; diagnostic?: ReconciliationResult["diagnostic"] } = {},
   ): Promise<ReconciliationResult> {
     const diagnostic = options.diagnostic ??
-      (pending && (httpStatus >= 400 || issue === "unattempted")
+      (unresolvedState && (httpStatus >= 400 || issue === "unattempted")
         ? issue === "unattempted"
           ? { issue: "gateway_pending", action: "waiting" as const, responseCategory: "transaction_pending" }
           : { issue, action: "review" as const }
@@ -351,10 +389,12 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
       category: diagnostic.issue, httpStatus: diagnostic.httpStatus,
       responseCategory: diagnostic.responseCategory,
     });
-    if (pending && diagnostic) {
+    if (unresolvedState && diagnostic) {
       try {
-        await funding.updateOne({ ...filter, state: "pending" }, {
+        const nextState = unresolvedState === "pending" && reviewIssues.has(issue) ? "review" : unresolvedState;
+        const saved = await funding.updateOne({ ...filter, state: unresolvedState }, {
           $set: {
+            ...(nextState !== unresolvedState && { state: nextState, updatedAt: new Date() }),
             lastCheckedAt: new Date(), reconciliationIssue: diagnostic.issue,
             reconciliationAction: diagnostic.action,
             ...(diagnostic.httpStatus !== undefined && { reconciliationHttpStatus: diagnostic.httpStatus }),
@@ -365,6 +405,16 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
             ...(diagnostic.responseCategory === undefined && { gatewayResponseCategory: "" }),
           },
         });
+        if (!saved.matchedCount) {
+          const current = await funding.findOne(filter);
+          if (current && current.state !== "pending" && current.state !== "review") {
+            const state = current.state === "paid" && !(current.verifiedAt instanceof Date)
+              ? "risk_hold" : current.state;
+            return { httpStatus: 200, code: stateMessageCode(state), state };
+          }
+        } else {
+          unresolvedState = nextState;
+        }
       } catch {
         log("database_diagnostic_failure", id, { category: "database_diagnostic_failure" });
         return { httpStatus: 503, code: "temporarily_unavailable" };
@@ -394,10 +444,10 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
   try {
     const row = await funding.findOne(filter);
     if (!row) return finish(404, "unknown_transaction");
-    pending = row.state === "pending";
-    log("transaction_found", id);
+    unresolvedState = row.state === "pending" || row.state === "review" ? row.state : null;
+    log("funding_record_loaded", id);
     if (row.checkoutStage === "rejected") return finish(409, "rejected_checkout");
-    if (!pending) {
+    if (!unresolvedState) {
       if (valId && row.valId && row.valId !== valId)
         return finish(409, "validation_mismatch");
       if (row.state === "paid") log("already_verified", id);
@@ -413,6 +463,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     let evidence: Fields | undefined;
     let lookup: Fields | undefined;
     let lookupCategory: string | undefined;
+    let evidenceCategory: string | undefined;
 
     if (!valId) {
       if (row.sessionKey && !validId(row.sessionKey) && !row.merchant)
@@ -425,11 +476,11 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
           ? error
           : new GatewayError("gateway_network_error", true);
         const diagnostic = diagnosticFor(gatewayError);
-        const retryable = gatewayError.retryable;
-        const credentials = gatewayError.category === "gateway_credentials_invalid" ||
-          gatewayError.category === "gateway_api_connect_failed" || gatewayError.category === "gateway_tls_error";
-        return finish(credentials ? 503 : retryable ? 503 : 409, gatewayError.category, {
-          code: credentials ? "gateway_configuration" : retryable ? "gateway_unavailable" : "manual_review",
+        const credentials = gatewayError.category === "gateway_credentials_invalid";
+        const unavailable = gatewayError.retryable || ["gateway_api_connect_failed", "gateway_tls_error"]
+          .includes(gatewayError.category);
+        return finish(credentials || unavailable ? 503 : 409, gatewayError.category, {
+          code: credentials ? "gateway_configuration" : unavailable ? "gateway_unavailable" : "manual_review",
           diagnostic,
         });
       }
@@ -442,12 +493,16 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
       if (lookup?.status === "VALID" || lookup?.status === "VALIDATED") {
         if (!validId(lookup.val_id)) return finish(409, "missing_validation");
         valId = lookup.val_id;
-      } else evidence = lookup ?? undefined;
+      } else {
+        evidence = lookup ?? undefined;
+        evidenceCategory = lookupCategory;
+      }
     }
 
     if (!evidence && validId(valId)) {
       const validated = await gatewayQuery(settings, send, { val_id: valId });
       evidence = validated.record ?? undefined;
+      evidenceCategory = validated.responseCategory;
       log("validation_received", id, { responseCategory: validated.responseCategory });
       if (!evidence) return finish(409, "missing_validation");
       if (evidence.status === "INVALID") return finish(409, "invalid_validation");
@@ -461,7 +516,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     if (bank && !validId(bank)) return finish(409, "invalid_bank_reference");
     const checkDuplicate = async () => {
       const current = await funding.findOne(filter);
-      if (current?.state === "pending")
+      if (current?.state === "pending" || current?.state === "review")
         return finish(503, "verification_unresolved", { code: "temporarily_unavailable" });
       if (current?.state === "paid" && (!(current.verifiedAt instanceof Date) || !validId(current.valId)))
         return finish(409, "missing_prior_evidence");
@@ -480,11 +535,11 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
         const gatewayError = error instanceof GatewayError
           ? error
           : new GatewayError("gateway_network_error", true);
-        const credentials = gatewayError.category === "gateway_credentials_invalid" ||
-          gatewayError.category === "gateway_api_connect_failed" || gatewayError.category === "gateway_tls_error";
-        const retryable = gatewayError.retryable;
-        return finish(credentials ? 503 : retryable ? 503 : 409, gatewayError.category, {
-          code: credentials ? "gateway_configuration" : retryable ? "gateway_unavailable" : "manual_review",
+        const credentials = gatewayError.category === "gateway_credentials_invalid";
+        const unavailable = gatewayError.retryable || ["gateway_api_connect_failed", "gateway_tls_error"]
+          .includes(gatewayError.category);
+        return finish(credentials || unavailable ? 503 : 409, gatewayError.category, {
+          code: credentials ? "gateway_configuration" : unavailable ? "gateway_unavailable" : "manual_review",
           diagnostic: diagnosticFor(gatewayError),
         });
       }
@@ -505,6 +560,9 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
       return finish(409, "conflicting_evidence");
     if (evidence.status === "VALIDATED" && (!validId(bank) || lookup?.bank_tran_id !== bank))
       return finish(409, "missing_bank_match");
+    log("gateway_transaction_matched", id, {
+      responseCategory: lookupCategory ?? evidenceCategory,
+    });
     const sessionRisk = lookup?.risk_level !== undefined &&
       lookup.risk_level !== 0 && lookup.risk_level !== "0";
 
@@ -514,9 +572,28 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
       state = !sessionRisk && (evidence.risk_level === "0" || evidence.risk_level === 0) ? "paid" : "risk_hold";
     } else if (evidence.status === "CANCELLED" || evidence.status === "CANCELED") state = "canceled";
     else if (evidence.status === "FAILED" || evidence.status === "EXPIRED") state = "failed";
-    else if (evidence.status === "UNATTEMPTED" || evidence.status === "PENDING")
+    else if (evidence.status === "UNATTEMPTED" || evidence.status === "PENDING") {
+      if (row.state === "review") {
+        const now = new Date();
+        const diagnostic = {
+          issue: "gateway_pending",
+          action: "waiting" as const,
+          responseCategory: "transaction_pending",
+        };
+        const reopened = await funding.updateOne(
+          { ...filter, state: "review", payerId: row.payerId, amountMinor: row.amountMinor, currency: "BDT" },
+          { $set: {
+            state: "pending", updatedAt: now, lastCheckedAt: now,
+            reconciliationIssue: diagnostic.issue, reconciliationAction: diagnostic.action,
+            gatewayResponseCategory: diagnostic.responseCategory,
+          }, $unset: { reconciliationHttpStatus: "" } },
+          { writeConcern: { w: "majority" } },
+        );
+        if (!reopened.matchedCount) return await checkDuplicate();
+        unresolvedState = null;
+      }
       return finish(200, "unattempted", { state: "pending" });
-    else return finish(409, "unknown_provider_status");
+    } else return finish(409, "unknown_provider_status");
 
     const now = new Date();
     const change = {
@@ -527,7 +604,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
         && { gatewayDate: evidence.tran_date }),
     };
     const result = await funding.updateOne(
-      { ...filter, state: "pending", payerId: row.payerId, amountMinor: row.amountMinor, currency: "BDT" },
+      { ...filter, state: row.state, payerId: row.payerId, amountMinor: row.amountMinor, currency: "BDT" },
       { $set: change, $unset: {
         checkoutUrl: "", reconciliationIssue: "", reconciliationAction: "",
         reconciliationHttpStatus: "", gatewayResponseCategory: "",
@@ -542,11 +619,12 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     if (error instanceof Error && "code" in error && error.code === 11000)
       return finish(409, "duplicate_gateway_reference");
     if (error instanceof GatewayError) {
-      const credentials = error.category === "gateway_credentials_invalid" ||
-        error.category === "gateway_api_connect_failed" || error.category === "gateway_tls_error";
+      const credentials = error.category === "gateway_credentials_invalid";
+      const unavailable = error.retryable || ["gateway_api_connect_failed", "gateway_tls_error"]
+        .includes(error.category);
       const diagnostic = diagnosticFor(error);
-      return finish(credentials ? 503 : error.retryable ? 503 : 409, error.category, {
-        code: credentials ? "gateway_configuration" : error.retryable ? "gateway_unavailable" : "manual_review",
+      return finish(credentials || unavailable ? 503 : 409, error.category, {
+        code: credentials ? "gateway_configuration" : unavailable ? "gateway_unavailable" : "manual_review",
         diagnostic,
       });
     }

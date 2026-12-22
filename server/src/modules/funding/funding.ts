@@ -19,8 +19,13 @@ const keyPattern = /^[A-Za-z0-9_-]{16,100}$/;
 const projection = {
   paidAt: 1, verifiedAt: 1, checkoutStage: 1, checkoutFailureCategory: 1,
   checkoutHttpStatus: 1, checkoutIssueAt: 1, _id: 0, tranId: 1, amountMinor: 1,
-  currency: 1, state: 1, createdAt: 1, updatedAt: 1,
+  currency: 1, state: 1, createdAt: 1, updatedAt: 1, lastCheckedAt: 1,
+  reconciliationIssue: 1, reconciliationAction: 1, reconciliationHttpStatus: 1,
+  gatewayResponseCategory: 1,
 };
+
+const safeCategory = (value: unknown) =>
+  typeof value === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(value) ? value : undefined;
 
 export async function ensureFundingIndexes(db: Db) {
   await db.collection("funding").createIndexes([
@@ -38,9 +43,23 @@ function receipt(row: Document) {
   const { tranId, amountMinor, currency, state, createdAt, updatedAt } = row;
   const checkoutDiagnostic = state === "pending" &&
     (row.checkoutStage === "rejected" || row.checkoutStage === "unknown");
+  const reconciliationDiagnostic = state === "pending" || state === "review";
   return { tranId, amountMinor, currency, createdAt, updatedAt,
     state: state === "paid" && !(row.verifiedAt instanceof Date) ? "risk_hold" : state,
     ...(row.verifiedAt && { verifiedAt: row.verifiedAt, paidAt: row.paidAt }),
+    ...(reconciliationDiagnostic && row.lastCheckedAt instanceof Date && { lastCheckedAt: row.lastCheckedAt }),
+    ...(reconciliationDiagnostic && safeCategory(row.reconciliationIssue) && {
+      reconciliationIssue: safeCategory(row.reconciliationIssue),
+    }),
+    ...(reconciliationDiagnostic && ["retry", "waiting", "review"].includes(row.reconciliationAction) && {
+      reconciliationAction: row.reconciliationAction,
+    }),
+    ...(reconciliationDiagnostic && Number.isInteger(row.reconciliationHttpStatus) && {
+      reconciliationHttpStatus: row.reconciliationHttpStatus,
+    }),
+    ...(reconciliationDiagnostic && safeCategory(row.gatewayResponseCategory) && {
+      gatewayResponseCategory: safeCategory(row.gatewayResponseCategory),
+    }),
     ...(row.checkoutStage === "rejected" && { checkoutStage: "rejected" }),
     ...(checkoutDiagnostic && isCheckoutFailureCategory(row.checkoutFailureCategory) && {
       checkoutFailureCategory: row.checkoutFailureCategory,
@@ -258,7 +277,7 @@ export function fundingRouter(
         : result.code === "gateway_unavailable" || result.code === "temporarily_unavailable"
           ? "Could not contact SSLCommerz; try again later."
           : result.code === "manual_review"
-            ? "Payment needs manual review."
+            ? "We could not confirm the payment status yet. Your contribution has not been marked successful. Please try again later."
             : result.code === "not_found"
               ? "Payment record not found."
               : result.code === "unauthorized"
@@ -266,7 +285,7 @@ export function fundingRouter(
                 : "Payment check could not be completed.";
       return res.status(result.httpStatus).json({ error: message, code: result.code });
     }
-    const message = result.code === "verified"
+    const message = result.code === "verified" || result.state === "paid"
       ? "Payment verified successfully."
       : result.code === "failed"
         ? "Gateway confirms payment failed."
@@ -288,7 +307,7 @@ export function fundingRouter(
         typeof pageSize !== "string" || !/^[1-9]\d?$/.test(pageSize) || Number(pageSize) > 50)
       return res.status(400).json({ error: "Invalid funding page." });
     if (req.path === "/reconciliation") {
-      const filter = { environment, state: "pending", checkoutStage: { $ne: "rejected" } };
+      const filter = { environment, state: { $in: ["pending", "review"] }, checkoutStage: { $ne: "rejected" } };
       const fields = { _id: 0, payerName: 1, amountMinor: 1, tranId: 1, createdAt: 1, state: 1,
         lastCheckedAt: 1, reconciliationIssue: 1, reconciliationAction: 1,
         reconciliationHttpStatus: 1, gatewayResponseCategory: 1,

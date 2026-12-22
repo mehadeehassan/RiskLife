@@ -16,12 +16,16 @@ const checkoutUrl = "https://sandbox.sslcommerz.com/gwprocess/v4/pay.php?fixture
 
 test("isolated funding UI guards, form, retries, checkout navigation and unverified returns", { timeout: 45000 }, async (t) => {
   let role = "donor";
+  let tokenRequests = 0;
   const profile = {
     name: "Fixture Member", email: "fixture@example.invalid", phoneNumber: "01712345678",
   };
   const server = createServer((req, res) => {
     res.setHeader("Content-Type", "application/json");
-    if (req.url === "/api/auth/token") return res.end(JSON.stringify({ token: "fixture" }));
+    if (req.url === "/api/auth/token") {
+      tokenRequests++;
+      return res.end(JSON.stringify({ token: "fixture-" + tokenRequests }));
+    }
     if (req.url === "/api/auth/me") return res.end(JSON.stringify({
       id: "fixture", role, status: "active", ...profile,
     }));
@@ -47,6 +51,8 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   page.setDefaultTimeout(5000);
   const submissions = [];
   const lookups = [];
+  let newTranId;
+  const initialFundingTokens = [];
   let recovery = "missing";
   let history = "normal";
   let payment = "pending";
@@ -73,6 +79,8 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
       } });
     }
     if (!url.startsWith(api + "/funding")) return route.abort();
+    if (url === api + "/funding?page=1" || url === api + "/funding/my?page=1")
+      initialFundingTokens.push(req.headers()["authorization"]);
     const headers = { "Access-Control-Allow-Origin": origin };
     if (url.startsWith(api + "/funding/reconciliation")) {
       assert.equal(role, "admin");
@@ -88,9 +96,12 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
         return route.fulfill({ status, headers, json: { error: "Safe fixture response.", code: adminCheckCode } });
       }
       const items = payment === "paid" ? [] : [{
-        tranId, payerName: "Historical contributor", state: "pending", amountMinor: 1050,
+        tranId, payerName: "Historical contributor", state: payment, amountMinor: 1050,
         createdAt: "2026-01-01T12:00:00Z", lastCheckedAt: "2026-01-02T12:00:00Z",
-        reconciliationAction: "retry", reconciliationIssue: "gateway_unavailable",
+        ...(payment === "review"
+          ? { reconciliationAction: "review", reconciliationIssue: "gateway_ambiguous_transaction",
+            gatewayResponseCategory: "ambiguous_transaction" }
+          : { reconciliationAction: "retry", reconciliationIssue: "gateway_unavailable" }),
       }];
       return route.fulfill({ headers, json: { items, pageSize: 10, total: items.length, environment: "sandbox" } });
     }
@@ -98,6 +109,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
       checks++;
       assert.equal(req.method(), "POST");
       if (ownerCheckCode === "failed") payment = "failed";
+      else if (ownerCheckCode === "pending") payment = "pending";
       return route.fulfill({ headers, json: {
         checked: true, state: ownerCheckCode === "failed" ? "failed" : "pending",
         code: ownerCheckCode,
@@ -139,23 +151,46 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
           code: "CHECKOUT_REJECTED", state: "pending",
           checkoutFailureCategory: "gateway_parameters_rejected",
         } });
+      if (submissions.length === 3) {
+        recovery = "ready";
+        return route.fulfill({ status: 504, headers, json: {} });
+      }
+      if (submissions.length === 4) {
+        newTranId = "b".repeat(30);
+        return route.fulfill({ status: 201, headers, json: {
+          state: "pending", tranId: newTranId, checkoutUrl,
+        } });
+      }
       return route.fulfill({ status: 201, headers, json: { state: "pending", tranId, checkoutUrl } });
     }
     if (url.endsWith("/checkout")) {
       lookups.push(req.headers()["idempotency-key"]);
       if (recovery === "missing") return route.fulfill({ status: 404, headers, json: {} });
-      if (recovery === "ready") return route.fulfill({ headers, json: { state: "pending", tranId, checkoutUrl } });
+      if (recovery === "ready") return route.fulfill({ headers, json: {
+        state: "pending", tranId: newTranId ?? tranId, checkoutUrl,
+      } });
+      if (recovery === "review") return route.fulfill({ headers, json: {
+        state: "review", tranId, amountMinor: 15000,
+      } });
       return route.fulfill({ status: 202, headers, json: { code: recovery } });
     }
     await firstRead.promise;
     if (history === "error") return route.fulfill({ status: 503, headers, json: {} });
     const second = url.includes("page=2");
-    const states = history === "empty" ? [] : second ? ["paid"] : [payment, "failed", "canceled"];
+    const states = history === "empty" ? [] :
+      second ? ["paid", ...(newTranId ? ["pending"] : [])] : [payment, "failed", "canceled"];
     return route.fulfill({ headers, json: {
       items: states.map((state, i) => ({
-        tranId: i === 0 ? tranId : String(i).repeat(30), state, amountMinor: 1050, createdAt: "2026-01-01T12:00:00Z",
+        tranId: second
+          ? i === 1 && newTranId ? newTranId : String(9).repeat(30)
+          : i === 0 ? tranId : String(i).repeat(30),
+        state, amountMinor: 1050, createdAt: "2026-01-01T12:00:00Z",
+        ...(state === "review" ? {
+          reconciliationAction: "review", reconciliationIssue: "gateway_ambiguous_transaction",
+          gatewayResponseCategory: "ambiguous_transaction",
+        } : {}),
       })),
-      environment: "sandbox", total: states.length ? 4 : 0, pageSize: 3,
+      environment: "sandbox", total: states.length ? newTranId ? 5 : 4 : 0, pageSize: 3,
     } });
   };
   await page.context().route("**/*", mockRoute);
@@ -168,12 +203,14 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   firstRead.resolve();
   await page.getByText("No verified contributions yet.").waitFor();
   await page.getByText(tranId).waitFor();
+  assert.equal(new Set(initialFundingTokens).size, 1,
+    "concurrent funding reads share one in-flight auth token");
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.getByText("Support RiskLife").waitFor();
   assert.equal(await page.getByLabel("Full name").inputValue(), profile.name);
   assert.equal(await page.getByLabel("Email address").inputValue(), profile.email);
   assert.equal(await page.getByLabel("Mobile number").inputValue(), profile.phoneNumber);
-  assert.equal(await page.getByLabel("Full name").getAttribute("readonly"), "");
+  assert.equal(await page.getByLabel("Full name").getAttribute("readonly"), null);
   assert.equal(await page.getByLabel("Email address").getAttribute("readonly"), "");
   for (const label of ["City", "Postcode", "Billing address", "Address"])
     assert.equal(await page.getByLabel(label, { exact: true }).count(), 0, label);
@@ -230,41 +267,61 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   assert(await button("Opening checkout…").isDisabled());
   firstSubmit.resolve();
   await button("Check again").waitFor();
-  const saved = () => page.evaluate(() => Object.entries(globalThis.sessionStorage)
+  const saved = () => page.evaluate(() => Object.entries(globalThis.localStorage)
     .find(([key]) => key.startsWith("risklife.funding."))?.[1]);
   const original = await saved();
-  assert.equal(JSON.parse(original).key, submissions[0].key);
+  assert.equal(JSON.parse(original).activeKey, submissions[0].key);
   assert.doesNotMatch(original, /Fixture|01712345678|sandbox.sslcommerz/);
   assert.deepEqual(submissions[0].body, {
-    amount: "125.05", currency: "BDT", phone: "01712345678",
+    amount: "125.05", currency: "BDT", phone: "01712345678", name: "Fixture Member",
   });
   await page.reload();
-  await page.getByText(/No reservation found/).waitFor();
+  await page.getByText(/No reservation was found/).waitFor();
   assert.equal(await amount.inputValue(), "125.05");
   assert.equal(lookups.at(-1), submissions[0].key);
-  await page.getByLabel("Mobile number").fill("01712345678");
-  await amount.fill("150");
-  await submit.click();
-  await page.getByText(/Use the same amount/).waitFor();
-  assert.equal(submissions.length, 1);
-  await amount.fill("125.05");
   await submit.click();
   await page.getByRole("region", { name: "Checkout summary" })
     .getByText(/SSLCommerz rejected a checkout field.*No payment was confirmed/).waitFor();
+  assert.equal(submissions.length, 2);
+  assert.equal(submissions[1].key, submissions[0].key);
+  assert.deepEqual(submissions[1].body, submissions[0].body);
   await button("Start another attempt").waitFor();
-  assert.equal(await saved(), original);
   await button("Start another attempt").click();
   await submit.waitFor();
-  assert.equal(await saved(), undefined);
+  const afterNewAttempt = JSON.parse(await saved());
+  assert.equal(afterNewAttempt.operations.length, 1);
+  assert.equal(afterNewAttempt.operations[0].key, submissions[0].key);
+  await amount.fill("150");
+  await page.getByLabel("Mobile number").fill("01812345678");
+  await page.getByLabel("Full name").fill("Updated Receipt Name");
   await submit.click();
-  await page.waitForURL(checkoutUrl);
+  await button("Check again").waitFor();
   assert.equal(submissions.length, 3);
   assert.notEqual(submissions[2].key, submissions[0].key);
+  assert.deepEqual(submissions[2].body, {
+    amount: "150.00", currency: "BDT", phone: "01812345678", name: "Updated Receipt Name",
+  });
+  assert.equal(JSON.parse(await saved()).operations.length, 2);
+  await button("Start a separate payment").click();
+  await page.getByText(/previous attempt remains saved and may still complete/).waitFor();
+  await button("Keep checking previous attempt").click();
+  assert.equal(submissions.length, 3);
+  await button("Check again").click();
+  await button("Resume checkout").waitFor();
+  await button("Start a separate payment").click();
+  await button("Continue with a separate payment").click();
+  assert.equal(JSON.parse(await saved()).operations.length, 2);
+  await page.getByText("Saved payment attempts").click();
+  await page.locator("details").getByRole("listitem").filter({ hasText: "BDT 150.00" })
+    .getByRole("button", { name: "Recover attempt" }).click();
+  await button("Resume checkout").waitFor();
+  await button("Resume checkout").click();
+  await page.waitForURL(checkoutUrl);
   recovery = "CHECKOUT_UNCONFIRMED";
   assert(submissions[0].key);
   assert.deepEqual(submissions[0], submissions[1]);
   assert.equal(submissions[0].body.amount, "125.05");
-  for (const [outcome, text] of [["cancel", /Checkout was canceled/], ["fail", /reported a failure/],
+  for (const [outcome, text] of [["cancel", /Cancellation reported/], ["fail", /Failure reported/],
     ["success", /Awaiting verification/]]) {
     await page.goto(origin + "/funding?outcome=" + outcome + "&tranId=" + tranId);
     await page.getByText(text).waitFor();
@@ -272,9 +329,18 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     await page.getByRole("region", { name: "Checkout summary" })
       .locator("p[role=alert]").filter({ hasText: "Checkout could not be confirmed" }).waitFor();
     await button("Check again").waitFor();
-    assert.equal(JSON.parse(await saved()).key, submissions[2].key);
+    assert.equal(JSON.parse(await saved()).activeKey, submissions[2].key);
     assert.equal(await page.getByText(/payment successful/i).count(), 0);
   }
+  await page.getByText("Saved payment attempts").click();
+  await button("Recover attempt").click();
+  await page.getByRole("region", { name: "Checkout summary" })
+    .locator("p[role=alert]").filter({ hasText: "Checkout could not be confirmed" }).waitFor();
+  assert.equal(lookups.at(-1), submissions[0].key);
+  await button("Recover attempt").click();
+  await page.getByRole("region", { name: "Checkout summary" })
+    .locator("p[role=alert]").filter({ hasText: "Checkout could not be confirmed" }).waitFor();
+  assert.equal(lookups.at(-1), submissions[2].key);
   recovery = "ready";
   await button("Check again").click();
   await button("Resume checkout").waitFor({ timeout: 10000 });
@@ -284,18 +350,65 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await page.getByText(/link has expired/).first().waitFor();
   assert.equal(submissions.length, 3);
   assert.equal(lookups.at(-1), submissions[2].key);
+  payment = "review";
+  ownerCheckCode = "pending";
+  recovery = "review";
+  await page.goto(origin + "/funding");
+  const ownerHistory = page.locator("section[aria-labelledby=history]");
+  const checkoutSummary = page.getByRole("region", { name: "Checkout summary" });
+  await ownerHistory.getByText("Awaiting verification", { exact: true }).waitFor();
+  await checkoutSummary.getByText(/previous payment is awaiting verification/i).waitFor();
+  assert.equal(await ownerHistory.getByText(/gateway_ambiguous_transaction|ambiguous transaction/i).count(), 0);
+  assert.equal(await ownerHistory.getByRole("button", { name: "Make Another Payment" }).count(), 1);
+  await page.reload();
+  await checkoutSummary.getByText(/previous payment is awaiting verification/i).waitFor();
+  await ownerHistory.getByText(tranId).waitFor();
+  assert.equal(await checkoutSummary.locator("[role=alert]").count(), 0);
+  assert.equal(await checkoutSummary.getByRole("button", { name: "Make Another Payment" }).count(), 1);
+  const previousKeys = JSON.parse(await saved()).operations.map((operation) => operation.key);
+  await ownerHistory.getByRole("button", { name: "Make Another Payment" }).click();
+  await page.getByText(/previous attempt remains saved and may still complete/).waitFor();
+  await button("Continue with a separate payment").click();
+  assert.equal(JSON.parse(await saved()).operations.length, previousKeys.length);
+  await submit.click();
+  await button("Opening checkout…").waitFor();
+  await page.waitForURL(checkoutUrl);
+  assert.equal(submissions.length, 4);
+  assert.notEqual(newTranId, tranId);
+  assert.notEqual(submissions[3].key, previousKeys[0]);
+  assert.notEqual(submissions[3].key, previousKeys[1]);
+
+  recovery = "ready";
+  await page.goto(origin + "/funding");
+  await button("Resume checkout").waitFor();
+  const separateOperations = JSON.parse(await saved());
+  assert.equal(separateOperations.operations.length, previousKeys.length + 1);
+  assert(previousKeys.every((key) => separateOperations.operations.some((operation) => operation.key === key)));
+  assert.equal(separateOperations.activeKey, submissions[3].key);
+  await ownerHistory.getByText("Awaiting verification", { exact: true }).waitFor();
+  await ownerHistory.getByText(tranId).waitFor();
+  await button("Next").click();
+  await ownerHistory.getByText(newTranId, { exact: true }).waitFor();
+  await ownerHistory.getByText("Pending", { exact: true }).waitFor();
+  await button("Previous").click();
+  await ownerHistory.getByRole("button", { name: "Check payment" }).click();
+  await page.getByText("Payment is still pending.", { exact: true }).waitFor();
+  await page.waitForFunction(() => [...globalThis.document.querySelectorAll("button")]
+    .some((button) => button.textContent?.trim() === "Check payment" && !button.disabled));
+  assert.equal(payment, "pending");
   await button("Check payment").click();
   await page.getByText("Payment is still pending.", { exact: true }).waitFor();
+  await page.waitForFunction(() => [...globalThis.document.querySelectorAll("button")]
+    .some((button) => button.textContent?.trim() === "Check payment" && !button.disabled));
   ownerCheckCode = "failed";
   await button("Check payment").click();
   await page.getByText("Gateway confirms payment failed.", { exact: true }).waitFor();
-  assert.equal(checks, 2);
+  assert.equal(checks, 3);
   payment = "paid";
-  await page.getByText("Payment verified", { exact: true }).waitFor();
+  await page.reload();
   await page.getByText("Sandbox total · BDT 10.50").waitFor();
   await page.locator("section[aria-labelledby=history]").getByText("Verified", { exact: true }).waitFor();
   await page.getByRole("table", { name: "Verified contributions in BDT" }).waitFor();
-  assert.equal(await page.getByText("Funding payment confirmed.").count(), 1);
   for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
@@ -303,11 +416,10 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   const terminalReads = reads;
   await delay(4300);
   assert.equal(reads, terminalReads);
-  for (const [state, message] of [["risk_hold", "Additional verification required"],
-    ["canceled", "Checkout was canceled"], ["failed", "Checkout reported a failure"]]) {
+  for (const [state, label] of [["risk_hold", "Under review"], ["canceled", "Cancelled"], ["failed", "Failed"]]) {
     payment = state;
     await page.reload();
-    await page.getByText(message, { exact: true }).waitFor();
+    await page.locator("section[aria-labelledby=history]").getByText(label, { exact: true }).first().waitFor();
     assert.equal(await page.getByText("Payment verified").count(), 0);
   }
   assert.equal(await button("Recheck").count(), 0);
@@ -316,10 +428,10 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await page.getByText("Verified community funding").waitFor();
   assert.equal(await page.getByText("Unresolved payments").count(), 0);
   role = "admin";
-  payment = "pending";
+  payment = "review";
   await page.reload();
   await page.getByText("Historical contributor").waitFor();
-  await page.getByText(/gateway unavailable/).waitFor();
+  await page.getByText(/gateway ambiguous transaction/).waitFor();
   await page.setViewportSize({ width: 320, height: 900 });
   assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
   await button("Recheck").click();
@@ -329,7 +441,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await page.getByText("Gateway credentials or configuration need attention.", { exact: true }).waitFor();
   adminCheckCode = "manual_review";
   await button("Recheck").click();
-  await page.getByText("Payment needs manual review.", { exact: true }).waitFor();
+  await page.getByText(/We could not confirm the payment status yet/).first().waitFor();
   adminCheckCode = "verified";
   await button("Recheck").click();
   await page.getByText("Payment verified successfully.", { exact: true }).waitFor();
@@ -441,11 +553,48 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await missingAmount.fill("500");
   await formPage.getByRole("button", { name: "Proceed to Payment" }).click();
   await formPage.getByText(/valid email address.*before you can contribute/).waitFor();
-  assert.equal(submissions.length, 3);
-  await page.addInitScript(() => Object.defineProperty(globalThis, "sessionStorage", {
+  assert.equal(submissions.length, 4);
+  profile.name = "Fixture Member";
+  profile.email = "fixture@example.invalid";
+  profile.phoneNumber = "01712345678";
+  recovery = "ready";
+  const intentContext = await browser.newContext({ serviceWorkers: "block" });
+  t.after(() => intentContext.close());
+  intentContext.setDefaultTimeout(5000);
+  await intentContext.addCookies([{ name: "better-auth.session_token", value: "fixture", url: origin }]);
+  await intentContext.route("**/*", mockRoute);
+  const intentPage = await intentContext.newPage();
+  const secondIntentPage = await intentContext.newPage();
+  intentPage.setDefaultTimeout(5000);
+  secondIntentPage.setDefaultTimeout(5000);
+  await intentPage.goto(origin + "/funding");
+  await secondIntentPage.goto(origin + "/funding");
+  await intentPage.getByLabel("Full name").waitFor();
+  await secondIntentPage.getByLabel("Full name").waitFor();
+  await intentPage.getByLabel("Amount (BDT)").fill("500");
+  await intentPage.getByRole("button", { name: "Proceed to Payment" }).click();
+  await intentPage.waitForURL(checkoutUrl);
+  const originalIntent = submissions.at(-1);
+  const secondIntentButton = (name) => secondIntentPage.getByRole("button", { name, exact: true });
+  await secondIntentButton("Resume checkout").waitFor();
+  await secondIntentButton("Resume checkout").click();
+  await secondIntentPage.waitForURL(checkoutUrl);
+  assert(lookups.includes(originalIntent.key));
+  await intentPage.goto(origin + "/funding");
+  const intentButton = (name) => intentPage.getByRole("button", { name, exact: true });
+  await intentButton("Resume checkout").waitFor();
+  await intentButton("Start a separate payment").click();
+  await intentButton("Continue with a separate payment").click();
+  await intentButton("Proceed to Payment").click();
+  await intentPage.waitForURL(checkoutUrl);
+  const separateIntent = submissions.at(-1);
+  assert.notEqual(separateIntent.key, originalIntent.key);
+  assert.deepEqual(separateIntent.body, originalIntent.body);
+  const completedSubmissions = submissions.length;
+  await page.addInitScript(() => Object.defineProperty(globalThis, "localStorage", {
     get() { throw new globalThis.DOMException("Storage denied", "SecurityError"); },
   }));
   await page.reload();
-  await page.getByText(/Secure tab storage is unavailable/).waitFor();
-  assert.equal(submissions.length, 3);
+  await page.getByText(/Secure payment-attempt storage is unavailable/).waitFor();
+  assert.equal(submissions.length, completedSubmissions);
 });

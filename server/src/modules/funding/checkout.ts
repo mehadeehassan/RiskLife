@@ -105,9 +105,9 @@ export function checkoutInput(body: Record<string, unknown>, actor: { name: stri
   const phone = normalizeBangladeshPhone(body.phone);
   const profileName = validText(actor.name) ? actor.name.trim() : null;
   const submittedName = validText(body.name) ? body.name.trim() : null;
-  const name = profileName ?? submittedName;
+  const name = body.name === undefined ? profileName : submittedName;
   if (!amountMinor || body.currency !== "BDT" || !phone || !name ||
-      (profileName !== null && body.name !== undefined) || !validEmail(actor.email))
+      (body.name !== undefined && !submittedName) || !validEmail(actor.email))
     return null;
   return {
     amountMinor, currency: "BDT", phone, name, email: actor.email,
