@@ -494,7 +494,7 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
               <ArrowUpRight aria-hidden="true" />
             </Button>
             <p className="mt-4 text-xs leading-relaxed text-blush">
-              {environment === "sandbox" && "Test mode only."} Your profile name, email and mobile number are sent to SSLCommerz. No billing address is requested. After verification, members can see your name, amount, transaction reference and payment and verification times.
+              {environment === "sandbox" && "Test mode only."} Your profile name, email and mobile number are sent to SSLCommerz. No billing address is requested. After verification, members can see your name, contribution amount, funding date and verified status.
             </p>
           </section>
           <aside className="space-y-4 px-2 text-sm leading-relaxed text-muted-foreground">

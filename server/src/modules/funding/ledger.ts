@@ -28,8 +28,7 @@ function contribution(row: Document) {
   const name = typeof row.payerName === "string" ? row.payerName.trim() : "";
   return {
     payerName: name && !/@|(?:\p{N}[\s()+.-]*){7}/u.test(name) ? name : "Community contributor",
-    amountMinor: row.amountMinor, tranId: row.tranId, state: "paid",
-    paidAt: row.paidAt ?? row.verifiedAt, verifiedAt: row.verifiedAt,
+    amountMinor: row.amountMinor, state: "paid", paidAt: row.paidAt ?? row.verifiedAt,
   };
 }
 

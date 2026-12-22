@@ -111,8 +111,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
       if (ledgerError) return route.fulfill({ headers, status: 503, json: {} });
       const entries = Array.from({ length: payment === "paid" ? directorySize : 0 }, (_, index) => ({
         payerName: "Contributor " + (index + 1), amountMinor: 1050, state: "paid",
-        paidAt: "2026-12-22T00:00:00Z", verifiedAt: "2026-12-22T00:01:00Z",
-        tranId: index ? String(index).padStart(30, "0") : tranId,
+        paidAt: "2026-12-22T00:00:00Z",
       }));
       const current = Number(new globalThis.URL(url).searchParams.get("page"));
       return route.fulfill({ headers, json: {
@@ -340,12 +339,15 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await directory.getByText(/Sandbox total · BDT 126.00/).waitFor();
   assert.equal(await recent.getByRole("button").count(), 5);
   assert.equal(await directory.getByRole("row").count(), 10);
+  assert.equal(await recent.getByText(tranId).count(), 0);
+  assert.equal(await directory.getByText(tranId).count(), 0);
   const dialog = page.getByRole("dialog", { name: "Contribution details" });
   for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await recent.getByRole("button").first().press("Enter");
-    await dialog.getByText(tranId).waitFor();
-    await dialog.getByText("Verified at").waitFor();
+    await dialog.getByText("Contributor 1").waitFor();
+    await dialog.getByText("Funding date").waitFor();
+    assert.equal(await dialog.getByText(/Transaction ID|Verified at/).count(), 0);
     assert(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth));
     await page.keyboard.press("Escape");
     await page.locator("dialog[aria-labelledby=contribution-title]").waitFor({ state: "detached" });

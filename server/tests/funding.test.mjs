@@ -84,7 +84,8 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
   };
   const db = { collection(name) { assert.equal(name, "funding"); return collection; } };
   await ensureFundingIndexes(db);
-  const actors = Object.fromEntries(["donor", "volunteer", "admin"].map((role) => [role, {
+  const actors = Object.fromEntries([["donor", "donor"], ["other-donor", "donor"], ["volunteer", "volunteer"],
+    ["admin", "admin"]].map(([key, role]) => [key, {
     id: new ObjectId().toString(), role, status: "active", name: "Fixture", email: "payer@example.invalid",
   }]));
   const guard = (req, res, next) => {
@@ -194,12 +195,30 @@ test("hosted checkout binds payer, reserves once and never leaks merchant or ses
   assert.deepEqual(history.items, [detail]);
   assert.doesNotMatch(JSON.stringify([history, data]), /fixture-only|fixture-store|private-session|payerId|requestFingerprint|idempotencyKey/);
   assert.equal(detail.checkoutUrl, undefined);
-  assert.equal((await get("/" + data.tranId, "admin")).status, 404);
+  assert.equal((await get("/" + data.tranId, "admin")).status, 200);
   assert.equal((await get("/my?payerId=1")).status, 400);
   assert.equal((await (await get("/my", "volunteer")).json()).total, 0);
   assert.equal((await post(input, "volunteer")).status, 201);
   assert.equal((await post(input, "admin")).status, 201);
   assert.equal((await (await get("/my")).json()).total, 1);
+});
+
+test("donors and volunteers can read only their own receipts while admins can read any authorized receipt", async (t) => {
+  const { post, get } = await fixture(t);
+  const donor = await (await post(input, "donor", "donor-privacy-key-01")).json();
+  const volunteer = await (await post(input, "volunteer", "volunteer-privacy-key")).json();
+  assert.equal((await get("/" + donor.tranId, "donor")).status, 200);
+  assert.equal((await get("/" + volunteer.tranId, "volunteer")).status, 200);
+  assert.equal((await get("/" + volunteer.tranId, "donor")).status, 404);
+  assert.equal((await get("/" + donor.tranId, "volunteer")).status, 404);
+  for (const tranId of [donor.tranId, volunteer.tranId]) {
+    const response = await get("/" + tranId, "admin");
+    assert.equal(response.status, 200);
+    const receipt = await response.json();
+    assert.equal(receipt.tranId, tranId);
+    assert.equal(receipt.amountMinor, 10005);
+    assert.doesNotMatch(JSON.stringify(receipt), /payerEmail|payerId|sessionKey|checkoutUrl|merchant|bankTranId|valId/i);
+  }
 });
 
 test("concurrent retries share one checkout and changed payloads conflict", async (t) => {
@@ -625,8 +644,9 @@ test("unknown, unsigned malformed and forged notifications cannot insert or chan
   assert.equal(rows[0].state, "pending");
 });
 
-test("a different donor cannot reconcile another payer's funding attempt", async (t) => {
+test("donors and volunteers cannot reconcile another payer's funding attempt", async (t) => {
   const { check, calls, row } = await payment(t);
+  assert.equal((await check("other-donor")).status, 404);
   assert.equal((await check("volunteer")).status, 404);
   assert.equal(row.state, "pending");
   assert.equal(calls.length, 1);
@@ -658,7 +678,8 @@ for (const order of ["ipn first", "return first", "concurrent"]) {
     const ledger = await (await get("", "volunteer")).json();
     assert.equal(ledger.totalPaidMinor, 10005);
     assert.equal(ledger.total, 1);
-    assert.deepEqual(Object.keys(ledger.items[0]).sort(), ["amountMinor", "paidAt", "payerName", "state", "tranId", "verifiedAt"]);
+    assert.deepEqual(Object.keys(ledger.items[0]).sort(), ["amountMinor", "paidAt", "payerName", "state"]);
+    assert.deepEqual(Object.keys(ledger.recent[0]).sort(), ["amountMinor", "paidAt", "payerName", "state"]);
     const receipt = await (await get("/" + tranId)).json();
     assert.equal(receipt.state, "paid");
     assert.doesNotMatch(JSON.stringify(receipt), /valId|bankTranId|checkoutUrl|sessionKey|merchant/);
@@ -838,17 +859,21 @@ test("verified directory counts original payers and pages by date and transactio
   assert.equal(first.uniqueContributors, 2);
   assert.equal(first.items.length, 10);
   assert.equal(second.items.length, 2);
-  assert.deepEqual(first.recent.map((item) => Number(item.tranId)), [2, 12, 11, 10, 9]);
+  assert.deepEqual(first.recent.map((item) => item.payerName),
+    ["Same name", "Same name", "Same name", "Same name", "Same name"]);
   assert.deepEqual(second.recent, first.recent);
-  assert.equal(new Set(all.map((item) => item.tranId)).size, 12);
+  assert.equal(new Set(all.map((item) => item.payerName)).size, 2);
   assert.equal(all.at(-1).payerName, "Community contributor");
   assert(all.every((item) => item.state === "paid"));
-  assert.doesNotMatch(JSON.stringify([first, second]), /private|payerId|sessionKey|bankTranId|payerEmail/);
+  const publicFields = ["amountMinor", "paidAt", "payerName", "state"].sort();
+  assert(all.every((item) => Object.keys(item).sort().join() === publicFields.join()));
+  assert(first.recent.every((item) => Object.keys(item).sort().join() === publicFields.join()));
+  assert.doesNotMatch(JSON.stringify([first, second]), /private|payerId|payerEmail|phone|address|sessionKey|bankTranId|valId|tranId|verifiedAt|checkoutUrl|gateway/i);
   assert.deepEqual((await page(3)).items, []);
   assert.equal((await get("?page=0")).status, 400);
   assert.equal((await get("?pageSize=51")).status, 400);
   assert.equal((await get("?total=1")).status, 400);
-  assert.equal((await get("/" + all[0].tranId)).status, 404);
+  assert.equal((await get("/" + String(12).padStart(30, "0"))).status, 404);
   assert.equal((await get("", "")).status, 401);
   actors.volunteer.status = "blocked";
   assert.equal((await get("", "volunteer")).status, 403);
@@ -864,5 +889,6 @@ test("missing payer identity preserves credit without inventing a contributor or
   assert.equal(result.totalPaidMinor, 10005);
   assert.equal(result.uniqueContributors, 0);
   assert.equal(result.items[0].payerName, "Community contributor");
-  assert.equal(result.recent[0].tranId, row.tranId);
+  assert.deepEqual(Object.keys(result.recent[0]).sort(), ["amountMinor", "paidAt", "payerName", "state"]);
+  assert.equal(JSON.stringify(result).includes(row.tranId), false);
 });

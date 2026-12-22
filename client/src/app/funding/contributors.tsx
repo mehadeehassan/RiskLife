@@ -9,11 +9,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatBangladeshDateTime } from "@/lib/bangladesh-time";
 
 export type Contribution = {
-  tranId: string;
   payerName: string;
   amountMinor: number;
   paidAt: string;
-  verifiedAt?: string;
   state: "paid";
 };
 
@@ -66,8 +64,8 @@ export function RecentContributors({ ledger, open, retry }: Props) {
       {!ledger ? <LoadState retry={retry} loading={ledger === undefined} /> :
         ledger.recent.length === 0 ? <p className="text-sm text-muted-foreground">Verified payments will appear here.</p> :
         <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-          {ledger.recent.map((item) => (
-            <li key={item.tranId} className="min-w-0">
+          {ledger.recent.map((item, index) => (
+            <li key={`${item.paidAt}-${item.payerName}-${item.amountMinor}-${index}`} className="min-w-0">
               <button type="button" aria-haspopup="dialog" onClick={() => open(item)}
                 className="grid h-full w-full grid-cols-[1fr_auto] items-center gap-1 rounded-2xl border bg-card p-3 text-left text-sm transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-primary sm:flex sm:flex-col sm:items-start sm:gap-2 sm:p-4">
                 <span className="w-full truncate font-semibold text-wine">{item.payerName}</span>
@@ -109,18 +107,15 @@ export function Directory({ ledger, open, retry, changePage }: Props & { changeP
             <table className="w-full table-fixed text-left text-sm">
               <caption className="sr-only">Verified contributions in BDT</caption>
               <tbody>
-                {ledger.items.map((item) => (
-                  <tr key={item.tranId} className="border-b last:border-0">
+                {ledger.items.map((item, index) => (
+                  <tr key={`${item.paidAt}-${item.payerName}-${item.amountMinor}-${index}`} className="border-b last:border-0">
                     <td className="p-0">
                       <button type="button" aria-haspopup="dialog" onClick={() => open(item)}
-                        className="grid w-full min-w-0 gap-2 p-4 text-left [overflow-wrap:anywhere] hover:bg-blush/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:grid-cols-[1.3fr_1fr_auto] md:items-center md:gap-5 md:p-5">
+                        className="grid w-full min-w-0 gap-2 p-4 text-left [overflow-wrap:anywhere] hover:bg-blush/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:grid-cols-[1.3fr_1fr] md:items-center md:gap-5 md:p-5">
                         <span><strong className="text-wine">{item.payerName}</strong>
                           <time dateTime={item.paidAt} className="mt-1 block text-xs text-muted-foreground">{formatBangladeshDateTime(item.paidAt)}</time>
                         </span>
-                        <span className="text-xs text-muted-foreground">Transaction reference
-                          <code className="mt-1 block break-all text-foreground">{item.tranId}</code>
-                        </span>
-                        <span className="flex flex-wrap items-center gap-2 md:grid md:justify-items-end">
+                        <span className="flex flex-wrap items-center gap-2 md:grid md:grid-cols-[1fr_auto] md:justify-items-end">
                           <strong className="tabular-nums">{money(item.amountMinor / 100)}</strong>
                           <span className="flex items-center gap-1"><Verified /><ArrowUpRight size={15} aria-hidden /></span>
                         </span>
@@ -158,8 +153,6 @@ export function ContributionDialog({ item, close }: { item: Contribution; close:
       <dl className="space-y-4 text-sm [overflow-wrap:anywhere]">
         <div><dt className="text-muted-foreground">Contributor</dt><dd className="font-semibold">{item.payerName}</dd></div>
         <div><dt className="text-muted-foreground">Funding date</dt><dd>{formatBangladeshDateTime(item.paidAt)}</dd></div>
-        <div><dt className="text-muted-foreground">Transaction ID</dt><dd><code className="break-all">{item.tranId}</code></dd></div>
-        {item.verifiedAt && <div><dt className="text-muted-foreground">Verified at</dt><dd>{formatBangladeshDateTime(item.verifiedAt)}</dd></div>}
       </dl>
     </dialog>
   );

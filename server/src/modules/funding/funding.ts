@@ -237,7 +237,8 @@ export function fundingRouter(
     if (!req.actor) return res.sendStatus(401);
     const tranId = req.params.tranId;
     if (!transaction.test(tranId)) return res.status(400).json({ error: "Invalid reference." });
-    const row = await funding.findOne({ payerId: new ObjectId(req.actor.id), environment, tranId }, { projection });
+    const filter = { environment, tranId, ...(req.actor.role !== "admin" && { payerId: new ObjectId(req.actor.id) }) };
+    const row = await funding.findOne(filter, { projection });
     if (!row) return res.status(404).json({ error: "Funding record not found." });
     res.json(receipt(row));
   });
