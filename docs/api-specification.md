@@ -67,7 +67,7 @@ The P08 featured feed and P09 public listing require explicit `visibility: "publ
 
 ### P15 hosted checkout
 
-Send a new random UUID in `Idempotency-Key` (16–100 ASCII letters, digits, hyphens or underscores). POST JSON to `/api/funding` with exactly `amount` (decimal string from 10 to 500000 BDT, up to two decimal places), `currency` ("BDT"), `phone` (Bangladesh mobile), `address` and `city` (1–50 characters), and `postcode` (four digits, nonzero first digit). The server supplies Bangladesh and the verified account name and email (each up to 50 characters). Rate limit 20 submissions per active account per minute per process.
+Send a new random UUID in `Idempotency-Key` (16–100 ASCII letters, digits, hyphens or underscores). POST JSON to `/api/funding` with exactly `amount` (decimal string from 10 to 500000 BDT, up to two decimal places), `currency` ("BDT") and `phone` (Bangladesh mobile). The server derives payer identity and email from the authenticated account. An optional `name` (1–50 characters) is accepted only when the profile name is absent or unusable for the gateway; it never overrides a valid profile name. The gateway receives only customer name, email and phone; optional address, city, postcode and country fields are omitted rather than fabricated. Rate limit 20 submissions per active account per minute per process.
 
 A receipt contains `tranId`, `amountMinor` (poisha), `currency`, `state`, `createdAt` and `updatedAt`. A rejected initiation also exposes `checkoutStage: "rejected"`. The initial payment state is always pending. A reused POST key with different normalized inputs returns 409. Only the reservation winner calls the gateway.
 
@@ -78,10 +78,10 @@ A receipt contains `tranId`, `amountMinor` (poisha), `currency`, `state`, `creat
 | 202 CHECKOUT_UNCONFIRMED | A request is in flight, ambiguous or missing session evidence. Check again using GET. Seek operator review if unresolved. |
 | 422 CHECKOUT_REJECTED | Explicit gateway initiation rejection without session evidence. The old key is closed to initiation. Only an explicit new attempt may use a fresh key and transaction reference. Ordinary 422 validation errors are different. |
 | 502 invalid or uncertain response, 504 timeout | Keep the key. Query the existing attempt. No automatic gateway retry. |
-| 404 on checkout recovery | Re-enter original billing details to retry the same POST with the original key. No automatic key rotation. |
+| 404 on checkout recovery | Re-enter the original amount and mobile number (and the same fallback name when required) to retry the same POST with the original key. No automatic key rotation. |
 | 503 unavailable | Check gateway configuration before retrying. |
 
-GET /funding/checkout and repeated POSTs never issue a second gateway session for the same payer/key. Neither endpoint verifies payment. History and individual receipt responses exclude gateway URLs, session keys, billing details and fingerprints.
+GET /funding/checkout and repeated POSTs never issue a second gateway session for the same payer/key. Neither endpoint verifies payment. History and individual receipt responses exclude gateway URLs, session keys, contact details and fingerprints.
 
 The public form POST accepts `success`, `fail` and `cancel` paths. Only a well-formed 30-character lowercase hex `tran_id` can accompany the fixed redirect. The protected UI reads the payer's actual record. Browser return text is untrusted. [Sandbox setup](environment-variables.md) and [verification controls](security-plan.md).
 
@@ -132,7 +132,7 @@ Both mutation routes recheck the active admin from MongoDB inside a transaction 
 
 ### P16 reconciliation and verified funding
 
-`POST /api/funding/ipn` and the three return paths accept URL-encoded forms up to 16 KiB and 100 parameters without cookies or a bearer token. Use the existing lowercase 30-hex tran_id and provider val_id. Check verify_sign and verify_key when present. A negative or unattempted notification or a return without a validation ID can trigger a query by the stored session key. Only canonical server evidence can change a record. Returns redirect even on unresolved validation.
+`POST /api/funding/ipn` and the three return paths accept URL-encoded forms up to 16 KiB and 100 parameters without cookies or a bearer token. Use the existing lowercase 30-hex tran_id and provider val_id. Check verify_sign and verify_key when present. Owner and admin rechecks share the same service: query `merchantTransIDvalidationAPI.php` by the stored sessionkey first, then retry that official query by tran_id if the session lookup errors or yields no usable transaction. Validate HTTP status, JSON content type, response shape and `APIConnect`; use the environment-selected merchant credentials and request `format=json`. VALID/VALIDATED evidence is independently checked through `validationserverAPI.php`. Only canonical server evidence can change a record. Returns redirect even on unresolved validation.
 
 IPN returns 200 for processed or matching repeated notifications, 400 for invalid fields, 404 for unknown transactions, 409 for conflicts, 413 for oversized forms and 503 with Retry-After 30 for temporary or unresolved verification. Acknowledgement does not imply payment. Owner reconciliation returns 404 for another payer. Never send validation IDs from the funding UI.
 
@@ -140,6 +140,6 @@ IPN returns 200 for processed or matching repeated notifications, 400 for invali
 
 ### P16.1 historical recovery
 
-Use the existing owner endpoint or the separate admin recheck. Both accept only a 30-character lowercase hex reference, no body or query, and share the initiation rate limit. HTTP 200 means processed. Refresh the receipt for actual state. HTTP 409 means evidence conflicts or requires review, 503 indicates unavailable verification/storage, 400 rejects invalid input or validation and 404 conceals unknown or unowned references. No new checkout is initiated.
+Use the existing owner endpoint or the separate admin recheck. Both accept only a 30-character lowercase hex reference, no body or query, and share the initiation rate limit. HTTP 200 returns `{checked:true,state,code,message}` with the result (`verified`, `failed`, `canceled`, `pending`, or `manual_review`). HTTP 409 means evidence conflicts or requires review; HTTP 503 distinguishes gateway unavailability, gateway credential/configuration trouble, and temporary storage failure using safe codes and messages. HTTP 400 rejects invalid input and 404 conceals unknown or unowned references. No new checkout is initiated and no raw response, credentials or stack trace is returned.
 
-GET /api/funding/reconciliation returns environment, page, pageSize, total and items with tranId, payerName, amountMinor, createdAt, state, optional lastCheckedAt, reconciliationIssue and reconciliationAction (waiting, retry or review). Same bounds as personal history. Only active admins may inspect this queue. Volunteers keep the verified ledger and staff aggregate. No non-owner access to private receipts. See the [diagnostic procedure](system-architecture.md#investigating-a-pending-payment).
+GET /api/funding/reconciliation returns environment, page, pageSize, total and items with tranId, payerName, amountMinor, createdAt, state, optional lastCheckedAt, reconciliationIssue, reconciliationAction (waiting, retry or review), reconciliationHttpStatus and sanitized gatewayResponseCategory. Diagnostics contain no raw payload or customer billing data. Same bounds as personal history. Only active admins may inspect this queue. Volunteers keep the verified ledger and staff aggregate. No non-owner access to private receipts. See the [diagnostic procedure](system-architecture.md#investigating-a-pending-payment).

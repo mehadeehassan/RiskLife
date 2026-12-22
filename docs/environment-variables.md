@@ -32,7 +32,7 @@ No new variables. The server seed reads the existing secret MONGODB_URI includin
 
 Register a [sandbox store](https://developer.sslcommerz.com/registration/) and use only its paired ID and password in the server secret environment. Leave both blank to disable initiation (503). Partial credentials or invalid mode stop startup. Never prefix credentials with NEXT_PUBLIC_. Use a dedicated test MongoDB database with index privileges.
 
-The Express origin `BETTER_AUTH_URL` supplies `/api/funding/return/success`, `/fail` and `/cancel` under the same return prefix. The browser redirects to `CLIENT_ORIGIN/funding`. Set reachable HTTPS origins for deployed testing, keeping the JWT issuer and public client API base aligned. Local HTTP loopback is for development only. No separate callback variables are needed. Start the configured test deployment with `npm run dev`. Sign in, open Funding and use sandbox billing details only. Never enable live funding before verified settlement.
+The Express origin `BETTER_AUTH_URL` supplies `/api/funding/return/success`, `/fail` and `/cancel` under the same return prefix. The browser redirects to `CLIENT_ORIGIN/funding`. Set reachable HTTPS origins for deployed testing, keeping the JWT issuer and public client API base aligned. Local HTTP loopback is for development only. No separate callback variables are needed. Start the configured test deployment with `npm run dev`. Sign in, open Funding and use sandbox checkout only. Never enable live funding before verified settlement.
 
 ### P16 IPN setup
 

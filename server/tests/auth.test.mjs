@@ -8,7 +8,7 @@ import { ObjectId } from "mongodb";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { algorithm, userFields } from "../src/auth/auth.ts";
 import { readAuthEnv, ConfigurationError } from "../src/config/env.ts";
-import { authenticate, authorize } from "../src/middleware/auth.ts";
+import { activeActor, authenticate, authorize } from "../src/middleware/auth.ts";
 
 const config = {
   BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
@@ -31,6 +31,12 @@ const keys = createLocalJWKSet({
     { ...(await exportJWK(primary.publicKey)), kid: "first" },
     { ...(await exportJWK(replacement.publicKey)), kid: "second" },
   ],
+});
+
+test("active identity preserves missing profile name and email as explicit empty values", () => {
+  const actor = activeActor({ role: "donor", status: "active" }, uid.toHexString());
+  assert.equal(actor.name, "");
+  assert.equal(actor.email, "");
 });
 
 function sign(overrides = {}, pair = primary, kid = "first") {

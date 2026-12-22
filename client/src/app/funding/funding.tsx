@@ -5,7 +5,7 @@ import { ArrowUpRight, Banknote, CircleAlert, Clock3, CreditCard, HeartHandshake
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ContributionDialog, Directory, RecentContributors, money, type Contribution, type Ledger } from "./contributors";
-import { operationSlot, readOperation, reserve, validAmount } from "./operation";
+import { operationSlot, readOperation, reserve, validAmount, validPayerEmail, validPayerName } from "./operation";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/fields";
@@ -17,6 +17,7 @@ import { toast } from "@/lib/toast-store";
 
 type Receipt = { tranId: string; amountMinor: number; createdAt: string; state: string; checkoutStage?: string;
   payerName?: string; lastCheckedAt?: string; reconciliationIssue?: string; reconciliationAction?: string;
+  reconciliationHttpStatus?: number; gatewayResponseCategory?: string;
 };
 type Environment = "sandbox" | "live";
 type History = { environment: Environment; items: Receipt[]; total: number; pageSize: number };
@@ -75,11 +76,25 @@ function HistoryPanel({ refresh, onChange, onEnvironment, queue = false }: {
     try {
       const path = queue ? "/reconciliation/" + id : "/" + id + "/reconcile";
       const response = await fundingRequest(path, { method: "POST" });
+      const result = await response.json() as { code?: string; state?: string };
       onChange();
-      if (response.status === 409 || response.status === 400)
-        return toast.warning("Payment needs review. Keep the reference and do not pay again.", { id: "funding-check" });
-      if (!response.ok) throw new Error();
-      toast.info("Payment status refreshed.", { id: "funding-check" });
+      const options = { id: "funding-check" };
+      if (result.code === "verified") toast.success("Payment verified successfully.", options);
+      else if (result.code === "failed") toast.error("Gateway confirms payment failed.", options);
+      else if (result.code === "canceled") toast.info("Gateway confirms payment was canceled.", options);
+      else if (result.code === "manual_review")
+        toast.warning("Payment needs manual review.", options);
+      else if (result.code === "gateway_configuration")
+        toast.error("Gateway credentials or configuration need attention.", options);
+      else if (result.code === "gateway_unavailable")
+        toast.error("Could not contact SSLCommerz; try again later.", options);
+      else if (result.code === "temporarily_unavailable")
+        toast.error("Payment check could not be completed; try again later.", options);
+      else if (result.code === "pending") toast.info("Payment is still pending.", options);
+      else if (result.code === "not_found") toast.warning("Payment record not found.", options);
+      else if (!response.ok) toast.warning("Payment needs manual review.", options);
+      else if (result.state === "pending") toast.info("Payment is still pending.", options);
+      else toast.info("Payment status refreshed.", options);
     } catch {
       toast.error("Could not confirm payment. Check again later before paying again.", { id: "funding-check" });
     } finally { setChecking(""); }
@@ -141,6 +156,8 @@ function HistoryPanel({ refresh, onChange, onEnvironment, queue = false }: {
                 <p>Last check · {item.lastCheckedAt ? formatBangladeshDateTime(item.lastCheckedAt) : "No recorded check"}</p>
                 {item.reconciliationIssue && <p className="capitalize text-wine">
                   {item.reconciliationAction} · {item.reconciliationIssue.replaceAll("_", " ")}
+                  {item.reconciliationHttpStatus && ` · HTTP ${item.reconciliationHttpStatus}`}
+                  {item.gatewayResponseCategory && ` · ${item.gatewayResponseCategory.replaceAll("_", " ")}`}
                 </p>}
               </div>}
               <p className="text-xs font-medium text-muted-foreground">Transaction reference</p>
@@ -238,7 +255,7 @@ function ReturnResult({ notice, reference, onChange, refresh, onTerminal }: {
 const guidance = {
   hold: "Additional verification required. Wait for review before attempting another payment.",
   checking: "Checking for an existing checkout…",
-  missing: "No reservation found yet. Re-enter the original billing details to retry with the same key.",
+  missing: "No reservation found yet. Re-enter the original amount and mobile number to retry with the same key.",
   resume: "A checkout is already open. Continue only if you have not submitted payment.",
   unknown: "Checkout could not be confirmed. Check again or contact support with your history reference. Do not pay again.",
   expired: "The checkout link has expired. Payment is still unverified. Check your history and request a review before paying again.",
@@ -250,11 +267,13 @@ const guidance = {
 
 type Mode = keyof typeof guidance;
 
-export function Funding({ account, phone, notice, reference, admin }: {
+export function Funding({ account, name, email, phone, notice, reference, admin }: {
   admin: boolean;
-  account: string; phone: string; notice: keyof typeof returns | null; reference: string | null;
+  account: string; name: string; email: string; phone: string;
+  notice: keyof typeof returns | null; reference: string | null;
 }) {
   const [amount, setAmount] = useState("");
+  const [fallbackName, setFallbackName] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<Mode>("checking");
   const [error, setError] = useState("");
@@ -266,6 +285,8 @@ export function Funding({ account, phone, notice, reference, admin }: {
   const slot = useRef("");
   const activeKey = useRef("");
   const valid = validAmount(amount);
+  const profileNameValid = validPayerName(name);
+  const profileEmailValid = validPayerEmail(email);
   const editable = mode === "new" || mode === "missing";
   const [environment, setEnvironment] = useState<Environment>();
   const [statusCheck, setStatusCheck] = useState(0);
@@ -327,14 +348,17 @@ export function Funding({ account, phone, notice, reference, admin }: {
     const data = new FormData(event.currentTarget);
     if (!valid) return setError("Enter BDT 10 to 500,000 with up to two decimal places.");
     const mobile = normalizeBangladeshPhone(String(data.get("phone")));
-    const address = String(data.get("address")).trim();
-    const city = String(data.get("city")).trim();
     if (editable && !mobile) return setError("Enter a valid Bangladesh mobile number.");
-    if (editable && [address, city].some((value) => !/[\p{L}\p{N}]/u.test(value)))
-      return setError("Enter your billing address and city.");
+    if (editable && !profileEmailValid)
+      return setError("Your account needs a valid email address (maximum 50 characters) before you can contribute.");
+    if (editable && !profileNameValid && !validPayerName(fallbackName))
+      return setError("Enter a valid full name for the payment receipt.");
     const normalized = Number(amount).toFixed(2);
-    const body = JSON.stringify({ amount: normalized, currency: "BDT", phone: mobile,
-      address, city, postcode: data.get("postcode") });
+    const bodyData: { amount: string; currency: string; phone: string; name?: string } = {
+      amount: normalized, currency: "BDT", phone: mobile ?? "",
+    };
+    if (!profileNameValid) bodyData.name = fallbackName.trim();
+    const body = JSON.stringify(bodyData);
     lock.current = true;
     setBusy(true);
     setError("");
@@ -346,7 +370,7 @@ export function Funding({ account, phone, notice, reference, admin }: {
           return setMode("storage");
         key = editable ? await reserve(slot.current, normalized, body) : readOperation(slot.current)?.key;
       } catch { return setMode("storage"); }
-      if (!key) return setError("Use the same amount and billing details as the original attempt.");
+      if (!key) return setError("Use the same amount and mobile number as the original attempt.");
       activeKey.current = key;
       const result = editable
         ? await interpret(await fundingRequest("", {
@@ -391,8 +415,35 @@ export function Funding({ account, phone, notice, reference, admin }: {
       <RecentContributors {...directory} open={setSelected} />
       <form onSubmit={submit} aria-busy={busy} className="grid min-w-0 items-start gap-5 xl:grid-cols-[1.55fr_1fr]">
         <Card className="min-w-0 p-5 sm:p-7">
-          <fieldset disabled={!editable || busy} className="grid min-w-0 gap-4">
-            <legend className="display mb-4 text-2xl text-wine">Choose your amount</legend>
+          <fieldset disabled={!editable || busy} className="grid min-w-0 gap-4 text-sm font-semibold sm:grid-cols-2">
+            <legend className="display mb-4 text-2xl font-normal text-wine sm:col-span-2">Your details</legend>
+            <label className="grid min-w-0 gap-1.5">
+              Full name
+              {profileNameValid
+                ? <Input value={name} readOnly autoComplete="name" />
+                : <Input name="name" value={fallbackName} onChange={(event) => {
+                    setFallbackName(event.target.value);
+                    setError("");
+                  }} required maxLength={50} autoComplete="name" placeholder="Enter your full name" />}
+            </label>
+            <label className="grid min-w-0 gap-1.5">
+              Mobile number
+              <Input type="tel" name="phone" defaultValue={phone} required maxLength={20}
+                autoComplete="tel" placeholder="01XXXXXXXXX" />
+            </label>
+            <label className="grid min-w-0 gap-1.5 sm:col-span-2">
+              Email address
+              <Input type="email" value={email} readOnly autoComplete="email" />
+            </label>
+            {!profileEmailValid && <p role="status" className="sm:col-span-2 text-sm text-destructive">
+              Your account needs a valid email address of 50 characters or fewer for SSLCommerz. Update your account email before continuing.
+            </p>}
+            {!profileNameValid && name.trim().length > 50 && <p className="sm:col-span-2 text-sm text-muted-foreground">
+              SSLCommerz accepts up to 50 name characters. Enter a shorter name for this payment receipt.
+            </p>}
+          </fieldset>
+          <fieldset disabled={!editable || busy} className="mt-6 grid min-w-0 gap-4 border-t pt-5">
+            <legend className="display mb-4 text-2xl text-wine">Contribution amount</legend>
             <label className="grid min-w-0 gap-2 text-sm font-semibold">
               <span className="sr-only">Amount (BDT)</span>
               <span className="relative min-w-0">
@@ -404,31 +455,14 @@ export function Funding({ account, phone, notice, reference, admin }: {
             </label>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Quick amounts in BDT">
               {[100, 500, 1000, 2500].map((value) => (
-                <Button key={value} variant={Number(amount) === value ? "primary" : "outline"}
-                  aria-pressed={Number(amount) === value} className="rounded-xl px-2 tabular-nums"
+                <Button key={value} type="button" variant={amount === String(value) ? "primary" : "outline"}
+                  aria-pressed={amount === String(value)} className="rounded-xl px-2 tabular-nums"
                   onClick={() => { setAmount(String(value)); setError(""); }}>
                   ৳{value.toLocaleString("en-US")}
                 </Button>
               ))}
             </div>
             <p id="bounds" className="text-xs text-muted-foreground">Select a preset or enter BDT 10.00 to 500,000.00.</p>
-          </fieldset>
-          <fieldset disabled={!editable || busy} className="mt-6 grid min-w-0 gap-4 border-t pt-5 text-sm font-semibold sm:grid-cols-2">
-            <h3 className="display text-2xl font-normal text-wine sm:col-span-2">Billing details</h3>
-            <label className="grid min-w-0 gap-1.5 sm:col-span-2">
-              Mobile number
-              <Input type="tel" name="phone" defaultValue={phone} required maxLength={20} autoComplete="tel" placeholder="01XXXXXXXXX" />
-            </label>
-            <label className="grid min-w-0 gap-1.5 sm:col-span-2">
-              Billing address in Bangladesh
-              <Input name="address" required maxLength={50} autoComplete="address-line1" placeholder="House and street" />
-            </label>
-            <label className="grid min-w-0 gap-1.5">City
-              <Input name="city" required maxLength={50} autoComplete="address-level2" />
-            </label>
-            <label className="grid min-w-0 gap-1.5">Postcode
-              <Input name="postcode" required inputMode="numeric" pattern="[1-9][0-9]{3}" maxLength={4} autoComplete="postal-code" />
-            </label>
           </fieldset>
         </Card>
 
@@ -456,11 +490,11 @@ export function Funding({ account, phone, notice, reference, admin }: {
               className="min-h-12 w-full bg-blush px-3 text-wine hover:bg-white focus-visible:outline-white">
               {busy ? "Opening checkout…" : mode === "checking" ? "Checking checkout…" : mode === "resume" ? "Resume checkout" :
                 mode === "terminal" || mode === "rejected" ? "Start another attempt" :
-                editable ? "Continue to SSLCommerz" : "Check again"}
+                editable ? "Proceed to Payment" : "Check again"}
               <ArrowUpRight aria-hidden="true" />
             </Button>
             <p className="mt-4 text-xs leading-relaxed text-blush">
-              {environment === "sandbox" && "Test mode only."} Your account name, email and billing details are shared with SSLCommerz. After verification, members can see your name, amount, transaction reference and payment and verification times.
+              {environment === "sandbox" && "Test mode only."} Your profile name, email and mobile number are sent to SSLCommerz. No billing address is requested. After verification, members can see your name, amount, transaction reference and payment and verification times.
             </p>
           </section>
           <aside className="space-y-4 px-2 text-sm leading-relaxed text-muted-foreground">
@@ -510,6 +544,6 @@ async function interpret(response: Response): Promise<Result> {
   if (response.status === 429) return { mode: "unknown", message: "Too many attempts. Please wait a minute." };
   if (response.status === 401 || response.status === 403)
     return { mode: "unknown", message: "Sign in again to continue." };
-  if (response.status === 422) return { mode: "unknown", message: "Check your billing details and account name and email (50 characters each)." };
+  if (response.status === 422) return { mode: "unknown", message: "Check your contribution details and account name and email (maximum 50 characters)." };
   return { mode: "unknown" };
 }

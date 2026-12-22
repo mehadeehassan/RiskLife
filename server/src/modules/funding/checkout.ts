@@ -13,19 +13,23 @@ function validText(value: unknown): value is string {
   return validName(value) && value.length <= 50 && /[\p{L}\p{N}]/u.test(value);
 }
 
+function validEmail(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 50 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
+}
+
 export function checkoutInput(body: Record<string, unknown>, actor: { name: string; email: string }) {
-  const allowed = ["amount", "currency", "address", "city", "postcode", "phone"];
+  const allowed = ["amount", "currency", "phone", "name"];
   if (!body || Object.keys(body).some((field) => !allowed.includes(field))) return null;
   const amountMinor = parseAmount(body.amount);
   const phone = normalizeBangladeshPhone(body.phone);
-  if (!amountMinor || body.currency !== "BDT" || !phone ||
-      !validText(body.address) || !validText(body.city) ||
-      typeof body.postcode !== "string" || !/^[1-9]\d{3}$/.test(body.postcode) ||
-      !validText(actor.name) || !validText(actor.email) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(actor.email))
+  const profileName = validText(actor.name) ? actor.name.trim() : null;
+  const submittedName = validText(body.name) ? body.name.trim() : null;
+  const name = profileName ?? submittedName;
+  if (!amountMinor || body.currency !== "BDT" || !phone || !name ||
+      (profileName !== null && body.name !== undefined) || !validEmail(actor.email))
     return null;
   return {
-    amountMinor, currency: "BDT", phone, address: body.address.trim(), city: body.city.trim(),
-    postcode: body.postcode, name: actor.name.trim(), email: actor.email,
+    amountMinor, currency: "BDT", phone, name, email: actor.email,
   };
 }
 
@@ -48,8 +52,7 @@ export async function startCheckout(
     fail_url: settings.callbackBase + "/fail",
     cancel_url: settings.callbackBase + "/cancel",
     cus_name: input.name, cus_email: input.email, cus_phone: input.phone,
-    cus_add1: input.address, cus_city: input.city, cus_postcode: input.postcode,
-    cus_country: "Bangladesh", shipping_method: "NO", num_of_item: "1",
+    shipping_method: "NO", num_of_item: "1",
     product_name: "RiskLife funding", product_category: "Donation", product_profile: "general",
   });
   const response = await send(settings.gateway + "/gwprocess/v4/api.php", {

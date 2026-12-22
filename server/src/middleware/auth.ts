@@ -40,8 +40,8 @@ export function activeActor(user: Document, id: string): Actor | undefined {
   if (user.status !== "active" || !role) return;
   return {
     id,
-    name: user.name,
-    email: user.email,
+    name: typeof user.name === "string" ? user.name : "",
+    email: typeof user.email === "string" ? user.email : "",
     image: user.image ?? null,
     phoneNumber: typeof user.phoneNumber === "string" ? user.phoneNumber : null,
     bloodGroup: user.bloodGroup ?? null,

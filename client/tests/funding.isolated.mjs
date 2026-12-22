@@ -15,11 +15,14 @@ const checkoutUrl = "https://sandbox.sslcommerz.com/gwprocess/v4/pay.php?fixture
 
 test("isolated funding UI guards, form, retries, checkout navigation and unverified returns", { timeout: 45000 }, async (t) => {
   let role = "donor";
+  const profile = {
+    name: "Fixture Member", email: "fixture@example.invalid", phoneNumber: "01712345678",
+  };
   const server = createServer((req, res) => {
     res.setHeader("Content-Type", "application/json");
     if (req.url === "/api/auth/token") return res.end(JSON.stringify({ token: "fixture" }));
     if (req.url === "/api/auth/me") return res.end(JSON.stringify({
-      id: "fixture", role, status: "active", name: "Fixture", email: "fixture@example.invalid",
+      id: "fixture", role, status: "active", ...profile,
     }));
     res.writeHead(404).end();
   });
@@ -46,13 +49,15 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   let recovery = "missing";
   let history = "normal";
   let payment = "pending";
+  let ownerCheckCode = "pending";
+  let adminCheckCode = "gateway_unavailable";
   let directorySize = 1;
   let ledgerError = false;
   let reads = 0;
   let checks = 0;
   const firstRead = Promise.withResolvers();
   const firstSubmit = Promise.withResolvers();
-  await page.route("**/*", async (route) => {
+  const mockRoute = async (route) => {
     const req = route.request();
     const url = req.url();
     if (url === checkoutUrl) return route.fulfill({ body: "Intercepted hosted checkout" });
@@ -72,8 +77,14 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
       assert.equal(role, "admin");
       if (req.method() === "POST") {
         assert(url.endsWith("/" + tranId));
-        payment = "paid";
-        return route.fulfill({ headers, json: { checked: true } });
+        if (adminCheckCode === "verified") {
+          payment = "paid";
+          return route.fulfill({ headers, json: {
+            checked: true, state: "paid", code: "verified", message: "Payment verified successfully.",
+          } });
+        }
+        const status = adminCheckCode === "gateway_unavailable" || adminCheckCode === "gateway_configuration" ? 503 : 409;
+        return route.fulfill({ status, headers, json: { error: "Safe fixture response.", code: adminCheckCode } });
       }
       const items = payment === "paid" ? [] : [{
         tranId, payerName: "Historical contributor", state: "pending", amountMinor: 1050,
@@ -85,7 +96,11 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     if (url.endsWith("/" + tranId + "/reconcile")) {
       checks++;
       assert.equal(req.method(), "POST");
-      return route.fulfill({ headers, json: { checked: true } });
+      if (ownerCheckCode === "failed") payment = "failed";
+      return route.fulfill({ headers, json: {
+        checked: true, state: ownerCheckCode === "failed" ? "failed" : "pending",
+        code: ownerCheckCode,
+      } });
     }
     if (url.endsWith("/" + tranId)) {
       reads++;
@@ -132,7 +147,8 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
       })),
       environment: "sandbox", total: states.length ? 4 : 0, pageSize: 3,
     } });
-  });
+  };
+  await page.context().route("**/*", mockRoute);
   await page.goto(origin + "/funding");
   await page.waitForURL((url) => url.pathname === "/login" && url.searchParams.get("next") === "/funding");
   await page.context().addCookies([{ name: "better-auth.session_token", value: "fixture", url: origin }]);
@@ -144,6 +160,13 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await page.getByText(tranId).waitFor();
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.getByText("Support RiskLife").waitFor();
+  assert.equal(await page.getByLabel("Full name").inputValue(), profile.name);
+  assert.equal(await page.getByLabel("Email address").inputValue(), profile.email);
+  assert.equal(await page.getByLabel("Mobile number").inputValue(), profile.phoneNumber);
+  assert.equal(await page.getByLabel("Full name").getAttribute("readonly"), "");
+  assert.equal(await page.getByLabel("Email address").getAttribute("readonly"), "");
+  for (const label of ["City", "Postcode", "Billing address", "Address"])
+    assert.equal(await page.getByLabel(label, { exact: true }).count(), 0, label);
   await page.getByText("Cancelled", { exact: true }).waitFor();
   await page.getByText("Failed", { exact: true }).waitFor();
   await button("Next").click();
@@ -160,24 +183,36 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await button("Refresh").click();
   await page.getByText(tranId).waitFor();
   const amount = page.getByLabel("Amount (BDT)");
-  await button("৳500").press("Enter");
-  assert.equal(await amount.inputValue(), "500");
+  const presets = ["৳100", "৳500", "৳1,000", "৳2,500"];
+  for (const [index, label] of presets.entries()) {
+    await button(label).click();
+    assert.equal(await amount.inputValue(), ["100", "500", "1000", "2500"][index]);
+    assert.equal(await button(label).getAttribute("aria-pressed"), "true");
+    for (const other of presets.filter((value) => value !== label))
+      assert.equal(await button(other).getAttribute("aria-pressed"), "false");
+  }
+  await amount.fill("125.05");
+  for (const label of presets)
+    assert.equal(await button(label).getAttribute("aria-pressed"), "false");
   for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     assert(await amount.isVisible());
-    assert(await button("Continue to SSLCommerz").isVisible());
+    assert(await button("Proceed to Payment").isVisible());
     assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
   }
-  const submit = page.getByRole("button", { name: "Continue to SSLCommerz" });
+  const submit = page.getByRole("button", { name: "Proceed to Payment" });
   await amount.fill("9");
   await page.getByLabel("Mobile number").fill("01712345678");
-  await page.getByLabel("Billing address").fill("Fixture Road");
-  await page.getByLabel("City", { exact: true }).fill("Dhaka");
-  await page.getByLabel("Postcode").fill("1205");
   await submit.click();
   await page.getByText(/Enter BDT 10/).waitFor();
   assert.equal(submissions.length, 0);
+  await amount.fill("100");
+  await page.getByLabel("Mobile number").fill("not-a-mobile");
+  await submit.click();
+  await page.getByText(/valid Bangladesh mobile number/).waitFor();
+  assert.equal(submissions.length, 0);
   await amount.fill("125.05");
+  await page.getByLabel("Mobile number").fill("01712345678");
   await page.getByText("BDT 125.05").waitFor();
   await submit.click();
   await button("Opening checkout…").waitFor();
@@ -188,15 +223,15 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     .find(([key]) => key.startsWith("risklife.funding."))?.[1]);
   const original = await saved();
   assert.equal(JSON.parse(original).key, submissions[0].key);
-  assert.doesNotMatch(original, /Fixture|01712345678|Dhaka|1205|sandbox.sslcommerz/);
+  assert.doesNotMatch(original, /Fixture|01712345678|sandbox.sslcommerz/);
+  assert.deepEqual(submissions[0].body, {
+    amount: "125.05", currency: "BDT", phone: "01712345678",
+  });
   await page.reload();
   await page.getByText(/No reservation found/).waitFor();
   assert.equal(await amount.inputValue(), "125.05");
   assert.equal(lookups.at(-1), submissions[0].key);
   await page.getByLabel("Mobile number").fill("01712345678");
-  await page.getByLabel("Billing address").fill("Fixture Road");
-  await page.getByLabel("City", { exact: true }).fill("Dhaka");
-  await page.getByLabel("Postcode").fill("1205");
   await amount.fill("150");
   await submit.click();
   await page.getByText(/Use the same amount/).waitFor();
@@ -236,8 +271,11 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   assert.equal(submissions.length, 3);
   assert.equal(lookups.at(-1), submissions[2].key);
   await button("Check payment").click();
-  await page.getByText("Payment status refreshed.").waitFor();
-  assert.equal(checks, 1);
+  await page.getByText("Payment is still pending.", { exact: true }).waitFor();
+  ownerCheckCode = "failed";
+  await button("Check payment").click();
+  await page.getByText("Gateway confirms payment failed.", { exact: true }).waitFor();
+  assert.equal(checks, 2);
   payment = "paid";
   await page.getByText("Payment verified", { exact: true }).waitFor();
   await page.getByText("Sandbox total · BDT 10.50").waitFor();
@@ -271,6 +309,16 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await page.setViewportSize({ width: 320, height: 900 });
   assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
   await button("Recheck").click();
+  await page.getByText("Could not contact SSLCommerz; try again later.", { exact: true }).waitFor();
+  adminCheckCode = "gateway_configuration";
+  await button("Recheck").click();
+  await page.getByText("Gateway credentials or configuration need attention.", { exact: true }).waitFor();
+  adminCheckCode = "manual_review";
+  await button("Recheck").click();
+  await page.getByText("Payment needs manual review.", { exact: true }).waitFor();
+  adminCheckCode = "verified";
+  await button("Recheck").click();
+  await page.getByText("Payment verified successfully.", { exact: true }).waitFor();
   await page.getByText("No unresolved payments").waitFor();
   await page.getByText("Sandbox total · BDT 10.50").waitFor();
   await page.reload();
@@ -315,6 +363,36 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await button("Previous entries").click();
   await directory.getByText("Contributor 1", { exact: true }).waitFor();
   assert(await button("Previous entries").isDisabled());
+  role = "donor";
+  profile.name = "";
+  profile.email = "";
+  profile.phoneNumber = "";
+  const formContext = await browser.newContext({ serviceWorkers: "block" });
+  t.after(() => formContext.close());
+  formContext.setDefaultTimeout(5000);
+  await formContext.addCookies([{ name: "better-auth.session_token", value: "fixture", url: origin }]);
+  await formContext.route("**/*", mockRoute);
+  const formPage = await formContext.newPage();
+  formPage.setDefaultTimeout(5000);
+  await formPage.goto(origin + "/funding");
+  const name = formPage.getByLabel("Full name");
+  const email = formPage.getByLabel("Email address");
+  const phone = formPage.getByLabel("Mobile number");
+  await name.waitFor();
+  assert.equal(await name.inputValue(), "");
+  assert.equal(await email.inputValue(), "");
+  assert.equal(await phone.inputValue(), "");
+  await formPage.getByText(/Your account needs a valid email address/).waitFor();
+  await name.fill("Fallback Receipt Name");
+  await phone.fill("01712345678");
+  const missingAmount = formPage.getByLabel("Amount (BDT)");
+  await missingAmount.fill("500000.01");
+  await formPage.getByRole("button", { name: "Proceed to Payment" }).click();
+  await formPage.getByText(/Enter BDT 10/).waitFor();
+  await missingAmount.fill("500");
+  await formPage.getByRole("button", { name: "Proceed to Payment" }).click();
+  await formPage.getByText(/valid email address.*before you can contribute/).waitFor();
+  assert.equal(submissions.length, 3);
   await page.addInitScript(() => Object.defineProperty(globalThis, "sessionStorage", {
     get() { throw new globalThis.DOMException("Storage denied", "SecurityError"); },
   }));

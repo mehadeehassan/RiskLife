@@ -65,9 +65,11 @@ export function fundingRouter(
 
   const form = urlencoded({ extended: false, limit: "16kb", parameterLimit: 100, inflate: false });
   router.post("/ipn", form, async (req, res) => {
-    const status = await reconcile(db, settings, send, req.body, "ipn");
-    if (status === 503) res.set("Retry-After", "30");
-    res.status(status).json(status === 200 ? { received: true } : { error: "Notification not accepted." });
+    const result = await reconcile(db, settings, send, req.body, "ipn");
+    if (result.httpStatus === 503) res.set("Retry-After", "30");
+    res.status(result.httpStatus).json(result.httpStatus === 200
+      ? { received: true }
+      : { error: "Notification not accepted." });
   });
 
   router.post("/return/:outcome", form, async (req, res) => {
@@ -84,7 +86,7 @@ export function fundingRouter(
   });
 
   router.use(guard, authorize("donor", "volunteer", "admin"));
-  // Restore without persisting billing details in the browser or contacting SSLCommerz.
+  // Restore without persisting contact details in the browser or contacting SSLCommerz.
   router.get("/checkout", async (req, res) => {
     if (!req.actor) return res.sendStatus(401);
     const idempotencyKey = req.get("Idempotency-Key");
@@ -163,9 +165,33 @@ export function fundingRouter(
     if (!req.actor) return res.sendStatus(401);
     if (req.headers["transfer-encoding"] || Number(req.headers["content-length"] ?? 0) !== 0 ||
         Object.keys(req.query).length) return res.status(400).json({ error: "No input allowed." });
-    const status = await reconcile(db, settings, send, { tran_id: req.params.tranId },
+    const result = await reconcile(db, settings, send, { tran_id: req.params.tranId },
       admin ? "admin" : "owner", admin ? undefined : new ObjectId(req.actor.id));
-    res.status(status).json(status === 200 ? { checked: true } : { error: "Could not confirm transaction." });
+    if (result.httpStatus !== 200) {
+      if (result.httpStatus === 503) res.set("Retry-After", "30");
+      const message = result.code === "gateway_configuration"
+        ? "Gateway credentials or configuration need attention."
+        : result.code === "gateway_unavailable" || result.code === "temporarily_unavailable"
+          ? "Could not contact SSLCommerz; try again later."
+          : result.code === "manual_review"
+            ? "Payment needs manual review."
+            : result.code === "not_found"
+              ? "Payment record not found."
+              : result.code === "unauthorized"
+                ? "Authentication is required."
+                : "Payment check could not be completed.";
+      return res.status(result.httpStatus).json({ error: message, code: result.code });
+    }
+    const message = result.code === "verified"
+      ? "Payment verified successfully."
+      : result.code === "failed"
+        ? "Gateway confirms payment failed."
+        : result.code === "canceled"
+          ? "Gateway confirms payment was canceled."
+          : result.code === "manual_review"
+            ? "Payment needs manual review."
+            : "Payment is still pending.";
+    res.json({ checked: true, state: result.state, code: result.code, message });
   };
   router.post("/:tranId/reconcile", limitCheckout, recheck(false));
   router.post("/reconciliation/:tranId", authorize("admin"), limitCheckout, recheck(true));
@@ -180,15 +206,17 @@ export function fundingRouter(
     if (req.path === "/reconciliation") {
       const filter = { environment, state: "pending", checkoutStage: { $ne: "rejected" } };
       const fields = { _id: 0, payerName: 1, amountMinor: 1, tranId: 1, createdAt: 1, state: 1,
-        lastCheckedAt: 1, reconciliationIssue: 1, reconciliationAction: 1 };
+        lastCheckedAt: 1, reconciliationIssue: 1, reconciliationAction: 1,
+        reconciliationHttpStatus: 1, gatewayResponseCategory: 1 };
       const [rows, total] = await Promise.all([
         funding.find(filter, { projection: fields }).sort({ createdAt: 1, _id: 1 })
           .skip((Number(page) - 1) * Number(pageSize)).limit(Number(pageSize)).toArray(),
         funding.countDocuments(filter),
       ]);
       const items = rows.map(({ tranId, payerName, amountMinor, createdAt, state, lastCheckedAt,
-        reconciliationIssue, reconciliationAction }) => ({
+        reconciliationIssue, reconciliationAction, reconciliationHttpStatus, gatewayResponseCategory }) => ({
         tranId, payerName, amountMinor, createdAt, state, lastCheckedAt, reconciliationIssue, reconciliationAction,
+        reconciliationHttpStatus, gatewayResponseCategory,
       }));
       return res.json({ items, total, page: Number(page), pageSize: Number(pageSize), environment });
     }
