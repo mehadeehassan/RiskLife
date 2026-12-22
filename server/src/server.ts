@@ -6,19 +6,16 @@ import { usersRouter } from "./modules/users/profile.ts";
 import { avatarRouter } from "./modules/uploads/avatar.ts";
 import { createServer } from "node:http";
 import { createApp } from "./app.ts";
-import { ConfigurationError, readAuthEnv, readEnv, readFundingEnv } from "./config/env.ts";
+import { ConfigurationError } from "./config/env.ts";
+import { createServerRuntime } from "./config/startup.ts";
 import { ensureAuthIndexes } from "./auth/auth.ts";
 import { authRouter } from "./auth/routes.ts";
-import { createDatabase } from "./db/database.ts";
 import { dashboardMetricsRouter } from "./modules/dashboard/metrics.ts";
 import { donorsRouter, ensureDonorSearchIndex } from "./modules/users/donors.ts";
 import { ensureAdminControl, ensureUserManagementIndexes } from "./modules/users/management.ts";
 
 async function start() {
-  const env = readEnv();
-  const settings = readAuthEnv();
-  const funding = readFundingEnv();
-  const database = createDatabase(env);
+  const { env, settings, funding, paymentDiagnosticMode, database } = createServerRuntime();
   const server = createServer();
   let stopping = false;
 
@@ -86,7 +83,13 @@ async function start() {
   }
 
   if (!stopping) {
-    server.listen(env.port, () => console.log(`RiskLife API listening on ${env.port}`));
+    server.listen(env.port, () => {
+      console.log(
+        paymentDiagnosticMode
+          ? "RiskLife API listening on isolated payment diagnostic port 4100."
+          : `RiskLife API listening on ${env.port}`,
+      );
+    });
   }
 }
 

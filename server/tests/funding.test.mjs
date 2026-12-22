@@ -1,9 +1,10 @@
-/* global Response, URLSearchParams, console */
+/* global Response, URLSearchParams, console, process */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { ObjectId } from "mongodb";
 import express from "express";
+import { createServerRuntime } from "../src/config/startup.ts";
 import { readFundingEnv } from "../src/config/env.ts";
 import { ensureFundingIndexes, fundingRouter } from "../src/modules/funding/funding.ts";
 import { fundingSummary } from "../src/modules/funding/ledger.ts";
@@ -575,7 +576,18 @@ test("ambiguous timeout and legacy pending without session remain frozen across 
   assert.equal(calls.length, 1);
 });
 
-async function payment(t, synchronize = false) {
+function diagnosticSettings(flag) {
+  const source = {
+    ...env, NODE_ENV: "development", PAYMENT_DIAGNOSTIC_MODE: flag,
+    PORT: "4100", CLIENT_ORIGIN: "http://localhost:3100",
+    BETTER_AUTH_URL: "http://localhost:4100", SSLCOMMERZ_IS_LIVE: "false",
+    BETTER_AUTH_SECRET: "isolated-local-auth-secret-with-sufficient-entropy-123",
+    MONGODB_URI: "mongodb://127.0.0.1:27017/risklife_payment_test",
+  };
+  return createServerRuntime(source, () => ({})).funding;
+}
+
+async function payment(t, synchronize = false, config = settings) {
   const barrier = Promise.withResolvers();
   let validating = 0;
   const proof = { status: "VALID", amount: "100.05", currency_type: "BDT", currency_amount: "100.05",
@@ -589,7 +601,7 @@ async function payment(t, synchronize = false) {
     assert.equal(url.searchParams.get("format"), "json");
     assert.equal(init.redirect, "error");
     const { no_of_trans_found: reportedCount, sessionFailure, transactionFailure,
-      credentialFailure, noEnvelope, recordShape, transactionStatus, ...patch } = query;
+      credentialFailure, noEnvelope, recordShape, transactionStatus, envelope, ...patch } = query;
     if (url.pathname.endsWith("merchantTransIDvalidationAPI.php")) {
       const bySession = url.searchParams.has("sessionkey");
       if (bySession) {
@@ -624,13 +636,18 @@ async function payment(t, synchronize = false) {
       };
       let element = count === 0 || count === "0" ? [] :
         count === 2 || count === "2" ? [record, record] : [record];
+      if (recordShape === "flat") return Response.json({ APIConnect: "DONE", ...record, no_of_trans_found: reportedCount });
+      if (recordShape === "competing") element = [record, { ...record, status: "FAILED" }];
+      if (recordShape === "nested-count") element = { no_of_trans_found: 2, data: [record] };
+      if (recordShape === "siblings") element = { data: record, transactions: [{ ...record, status: "FAILED" }] };
+      if (recordShape === "nested-conflict") element = { ...record, data: { ...record, amount: "999" } };
       if (recordShape === "singleton") element = record;
       if (recordShape === "nested") element = { data: { element: [record] } };
       if (recordShape === "numeric-keyed") element = { "0": record };
       if (recordShape === "nested-array-item") element = [{ data: record }];
       return Response.json({
         APIConnect: "DONE", no_of_trans_found: count,
-        element,
+        element, ...(bySession && envelope),
       });
     }
     assert.equal(url.pathname, "/validator/api/validationserverAPI.php");
@@ -646,7 +663,7 @@ async function payment(t, synchronize = false) {
       return new Response("{", { headers: { "content-type": "application/json" } });
     if (proof.failure === "content-type") return new Response("status=VALID");
     return Response.json(proof);
-  });
+  }, config);
   const { tranId } = await (await api.post()).json();
   proof.tran_id = tranId;
   const notify = (patch = {}, path = "ipn") => globalThis.fetch(api.base + "/" + path, {
@@ -1116,6 +1133,287 @@ test("APIConnect DONE without a transaction envelope moves to review without cre
   assert.equal(row.reconciliationAction, "review");
   assert.equal(calls.filter(([, init]) => init.method === "GET").length, 2);
   assert.equal((await (await get("")).json()).totalPaidMinor, 0);
+});
+
+function flatQuery(query, patch = {}) {
+  Object.assign(query, {
+    recordShape: "flat", amount: "100.05", currency: "BDT",
+    currency_type: "", currency_amount: "", ...patch,
+  });
+}
+
+for (const status of ["VALID", "VALIDATED"]) {
+  test(`flat Sandbox ${status} requires order validation and credits once`, async (t) => {
+    const { query, proof, check, row, calls, get } = await payment(t);
+    flatQuery(query, { sessionFailure: "no-result" });
+    proof.status = status;
+    row.state = "review";
+    assert.equal((await (await check("donor")).json()).state, "paid");
+    assert.equal((await (await check("donor")).json()).state, "paid");
+    assert.equal(calls.filter(([url]) => url.pathname?.endsWith("/validationserverAPI.php")).length, 1);
+    assert.equal((await (await get("")).json()).totalPaidMinor, 10005);
+  });
+}
+
+for (const [label, patch, state] of [
+  ["failed attempt", { status: "FAILED" }, "failed"],
+  ["unattempted checkout reporting FAILED", { status: "FAILED", bank_tran_id: "", val_id: "" }, "pending"],
+  ["pending", { status: "PENDING" }, "pending"],
+  ["missing validation", { val_id: "" }, "review"],
+  ["missing amount", { amount: undefined }, "review"],
+  ["mixed transaction shapes", { element: [{ status: "FAILED" }] }, "review"],
+  ["conflicting count", { no_of_trans_found: 2 }, "review"],
+  ["conflicting currency", { currency_type: "USD" }, "review"],
+  ["conflicting amount", { currency_amount: "100.06" }, "review"],
+  ["wrong reference", { tran_id: "b".repeat(30) }, "review"],
+]) {
+  test(`flat Sandbox query does not credit ${label}`, async (t) => {
+    const { query, check, row, get } = await payment(t);
+    flatQuery(query, patch);
+    await check("donor");
+    assert.equal(row.state, state);
+    assert.equal(row.verifiedAt, undefined);
+    assert.equal((await (await get("")).json()).totalPaidMinor, 0);
+  });
+}
+
+for (const [label, patch, expected] of [
+  ["wrong validated amount", { amount: "99.00" }, "review"],
+  ["wrong validation ID", { val_id: "other" }, "review"],
+  ["conflicting bank reference", { bank_tran_id: "different" }, "review"],
+  ["risky order", { risk_level: "1" }, "risk_hold"],
+]) {
+  test(`flat query still checks order validation for ${label}`, async (t) => {
+    const { query, proof, check, row, get } = await payment(t);
+    flatQuery(query, { bank_tran_id: proof.bank_tran_id, val_id: proof.val_id, risk_level: "0" });
+    Object.assign(proof, patch);
+    await check("donor");
+    assert.equal(row.state, expected);
+    assert.equal(row.verifiedAt, undefined);
+    assert.equal((await (await get("")).json()).totalPaidMinor, 0);
+  });
+}
+
+for (const [label, envelope, status, recordShape] of [
+  ["failed outer and valid inner", { status: "FAILED", tran_id: "c".repeat(30), amount: "999.00" }],
+  ["valid outer and failed inner", { status: "VALID" }, "FAILED"],
+  ["conflicting references", { tran_id: "other" }],
+  ["conflicting amounts", { amount: "99.99" }],
+  ["conflicting currency", { currency: "USD" }],
+  ["conflicting merchant", { store_id: "other" }],
+  ["conflicting environment", { environment: "live" }],
+  ["two records", undefined, "VALID", "competing"],
+  ["conflicting nested count", undefined, "VALID", "nested-count"],
+  ["two nested wrappers", undefined, "VALID", "siblings"],
+  ["nested record with another candidate", undefined, "VALID", "nested-conflict"],
+]) {
+  test(`ambiguous merchant response stays uncredited: ${label}`, async (t) => {
+    const { query, check, row, get, calls } = await payment(t);
+    // A clean transaction-ID fallback must not rescue conflicting session evidence.
+    Object.assign(query, { envelope, transactionStatus: status, recordShape });
+    const response = await check("donor");
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "manual_review");
+    assert.equal(row.reconciliationIssue, "gateway_ambiguous_transaction");
+    assert.equal(row.state, "review");
+    assert.equal(row.verifiedAt, undefined);
+    assert.equal(calls.some(([url]) => url.pathname?.endsWith("/validationserverAPI.php")), false);
+    assert.equal((await (await get("")).json()).totalPaidMinor, 0);
+  });
+}
+
+test("mixed order validation cannot authorize a direct query", async (t) => {
+  const { proof, query, row, check, calls } = await payment(t);
+  flatQuery(query);
+  proof.element = [{ status: "FAILED", tran_id: "other" }];
+  // Attach the conflicting element only to the independent validation response.
+  query.element = undefined;
+  assert.equal((await check("donor")).status, 409);
+  assert(calls.some(([url]) => url.pathname?.endsWith("/validationserverAPI.php")));
+  assert.equal(row.state, "review");
+  assert.equal(row.verifiedAt, undefined);
+});
+
+for (const flag of [undefined, "false"]) {
+  test(`no detailed Sandbox logs with diagnostic flag ${flag}`, async (t) => {
+    const { check } = await payment(t, false, diagnosticSettings(flag));
+    const info = t.mock.method(console, "info", () => {});
+    assert.equal((await check("donor")).status, 200);
+    const events = info.mock.calls.map(call => JSON.parse(call.arguments[0]).event);
+    assert(events.includes("validation_succeeded"));
+    assert(!events.includes("gateway_query_diagnostic"));
+  });
+}
+
+test("Sandbox query diagnostics report response shape without logging sensitive values", async (t) => {
+  const { proof, query, row, check } = await payment(t, false, diagnosticSettings("true"));
+  query.sessionFailure = "no-result";
+  query.sessionkey = gateway.sessionkey;
+  query.store_id = settings.storeId;
+  query.environment = settings.environment;
+  query.untrustedFieldMarker = "private";
+  query.customer_email = "payer@example.invalid";
+  query.cus_name = "Sensitive customer marker";
+  query.cus_add1 = "Sensitive billing address marker";
+  query.store_passwd = "Sensitive password marker";
+  query.val_id = "sensitive-validation-marker";
+  query.bank_tran_id = "sensitive-bank-reference";
+  proof.status = "FAILED";
+  delete proof.val_id;
+
+  const logged = [];
+  const originalInfo = console.info;
+  console.info = (entry) => logged.push(entry);
+  let response;
+  try {
+    response = await check("donor");
+  } finally {
+    console.info = originalInfo;
+  }
+
+  assert.equal(response.status, 200);
+  assert.equal(row.state, "failed");
+  const diagnostics = logged.map((entry) => JSON.parse(entry))
+    .filter((entry) => entry.event === "gateway_query_diagnostic");
+  assert.equal(diagnostics.length, 2);
+  assert.deepEqual(diagnostics.map(({ queryMode, attempted }) => ({ queryMode, attempted })), [
+    { queryMode: "sessionkey", attempted: true },
+    { queryMode: "tran_id", attempted: true },
+  ]);
+  assert.deepEqual(diagnostics[0], {
+    module: "funding",
+    event: "gateway_query_diagnostic",
+    queryMode: "sessionkey",
+    attempted: true,
+    httpStatus: 200,
+    contentType: "application/json",
+    APIConnect: "DONE",
+    no_of_trans_found: { exists: true, jsonType: "number", value: 0 },
+    element: { exists: true, jsonType: "array" },
+    normalizedCandidateCount: 0,
+    candidates: [],
+  });
+  assert.equal(diagnostics[1].no_of_trans_found.jsonType, "number");
+  assert.equal(diagnostics[1].no_of_trans_found.value, 1);
+  assert.equal(diagnostics[1].element.jsonType, "array");
+  assert.equal(diagnostics[1].normalizedCandidateCount, 1);
+  assert.deepEqual(diagnostics[1].candidates[0].match, {
+    tranId: true,
+    session: true,
+    amount: true,
+    currency: true,
+    merchant: true,
+    environment: true,
+  });
+  assert.deepEqual(diagnostics[1].candidates[0].matchFieldPresent, {
+    tranId: true,
+    session: true,
+    amount: true,
+    currency: true,
+    merchant: true,
+    environment: true,
+  });
+  assert.equal(diagnostics[1].candidates[0].status, "FAILED");
+  assert.equal(diagnostics[1].candidates[0].riskClassification, "low");
+  assert(diagnostics[1].candidates[0].fieldNames.includes("tran_id"));
+  assert(diagnostics[1].candidates[0].fieldNames.includes("store_id"));
+  assert.equal(diagnostics[1].candidates[0].fieldNames.includes("customer_email"), false);
+  assert.equal(diagnostics[1].candidates[0].fieldNames.includes("cus_name"), false);
+  assert.equal(diagnostics[1].candidates[0].fieldNames.includes("cus_add1"), false);
+  assert.equal(diagnostics[1].candidates[0].fieldNames.includes("store_passwd"), false);
+
+  const serializedLogs = logged.join("\n");
+  for (const secret of [
+    gateway.sessionkey,
+    settings.storeId,
+    settings.password,
+    row.tranId,
+    row.tranId.slice(-10),
+    "untrustedFieldMarker",
+    "payer@example.invalid",
+    "Sensitive customer marker",
+    "Sensitive billing address marker",
+    "Sensitive password marker",
+    "sensitive-validation-marker",
+    "sensitive-bank-reference",
+    "https://sandbox.sslcommerz.com",
+  ]) assert.equal(serializedLogs.includes(secret), false);
+});
+
+test("Sandbox query diagnostics mark network attempts without response data", async (t) => {
+  const { query, check } = await payment(t, false, diagnosticSettings("true"));
+  query.sessionFailure = "timeout";
+  query.transactionFailure = "timeout";
+
+  const logged = [];
+  const originalInfo = console.info;
+  console.info = (entry) => logged.push(entry);
+  let response;
+  try {
+    response = await check("donor");
+  } finally {
+    console.info = originalInfo;
+  }
+
+  assert.equal(response.status, 503);
+  const diagnostics = logged.map((entry) => JSON.parse(entry))
+    .filter((entry) => entry.event === "gateway_query_diagnostic");
+  assert.deepEqual(diagnostics.map(({ queryMode, attempted, httpStatus, contentType }) =>
+    ({ queryMode, attempted, httpStatus, contentType })), [
+    { queryMode: "sessionkey", attempted: true, httpStatus: null, contentType: null },
+    { queryMode: "tran_id", attempted: true, httpStatus: null, contentType: null },
+  ]);
+  assert(diagnostics.every((entry) =>
+    entry.APIConnect === "missing" &&
+    entry.no_of_trans_found.jsonType === "missing" &&
+    entry.element.jsonType === "missing" &&
+    entry.normalizedCandidateCount === 0 &&
+    entry.candidates.length === 0));
+});
+
+test("Sandbox query diagnostics are disabled in production", async (t) => {
+  const { proof, check } = await payment(t, false, diagnosticSettings("true"));
+  proof.status = "FAILED";
+  delete proof.val_id;
+
+  const originalNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  const logged = [];
+  const originalInfo = console.info;
+  console.info = (entry) => logged.push(entry);
+  let response;
+  try {
+    response = await check("donor");
+  } finally {
+    console.info = originalInfo;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  }
+
+  assert.equal(response.status, 200);
+  assert.equal(logged.some((entry) => JSON.parse(entry).event === "gateway_query_diagnostic"), false);
+});
+
+test("Sandbox query diagnostics are limited to owner Check Payment requests", async (t) => {
+  const { proof, row, base } = await payment(t, false, diagnosticSettings("true"));
+  proof.status = "FAILED";
+  delete proof.val_id;
+
+  const logged = [];
+  const originalInfo = console.info;
+  console.info = (entry) => logged.push(entry);
+  let response;
+  try {
+    response = await globalThis.fetch(base + "/reconciliation/" + row.tranId, {
+      method: "POST",
+      headers: { authorization: "admin" },
+    });
+  } finally {
+    console.info = originalInfo;
+  }
+
+  assert.equal(response.status, 200);
+  assert.equal(logged.some((entry) => JSON.parse(entry).event === "gateway_query_diagnostic"), false);
 });
 
 test("empty transaction results stay uncredited and are available for later review", async (t) => {

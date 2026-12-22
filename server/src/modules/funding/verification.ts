@@ -55,13 +55,38 @@ export function merchant(settings: FundingSettings) {
   return createHash("sha256").update(settings.environment + ":" + settings.storeId).digest("hex");
 }
 
-function log(event: string, tranId: string, detail?: { category?: string; httpStatus?: number; responseCategory?: string }) {
+function log(event: string, detail?: { category?: string; httpStatus?: number; responseCategory?: string }) {
   console.info(JSON.stringify({
-    module: "funding", event, reference: tranId.slice(-10),
+    module: "funding", event,
     ...(detail?.category && { category: detail.category }),
     ...(detail?.httpStatus !== undefined && { httpStatus: detail.httpStatus }),
     ...(detail?.responseCategory && { gatewayResponseCategory: detail.responseCategory }),
   }));
+}
+
+// Only these fixed field names may appear in diagnostics. Never echo provider keys.
+const transactionFields = [
+  "status", "tran_id", "sessionkey", "val_id", "bank_tran_id", "amount", "currency",
+  "currency_amount", "currency_type", "store_id", "environment", "risk_level",
+];
+
+// Each level can represent a transaction OR contain one result path. Reject
+// competing paths instead of letting the first recognized wrapper win.
+function conflictingShape(value: unknown, depth = 0): boolean {
+  if (depth > 5) return true;
+  if (Array.isArray(value)) return value.length > 1 || value.some(item => conflictingShape(item, depth + 1));
+  if (!value || typeof value !== "object") return false;
+
+  const record = value as Fields;
+  if (depth > 0 && (Object.hasOwn(record, "no_of_trans_found") ||
+      (record.APIConnect !== undefined && record.APIConnect !== "DONE"))) return true;
+  const children = Object.keys(record).filter(key =>
+    ["element", "data", "transactions"].includes(key) || /^\d+$/.test(key) ||
+    (record[key] !== null && typeof record[key] === "object"));
+  if (children.length > 1) return true;
+  if (children.length === 0) return false;
+  if (transactionFields.some(key => Object.hasOwn(record, key))) return true;
+  return conflictingShape(record[children[0]], depth + 1);
 }
 
 function transactionRecords(value: unknown, depth = 0): unknown[] | undefined {
@@ -81,6 +106,155 @@ function transactionRecords(value: unknown, depth = 0): unknown[] | undefined {
       .flatMap(([, item]) => transactionRecords(item, depth + 1) ?? [item]);
   }
   return undefined;
+}
+
+// Merchant queries may return a single transaction directly. Never let a
+// top-level status override a partial, conflicting or multi-record envelope.
+function flatTransaction(body: Fields): Fields | undefined {
+  if (body.APIConnect !== "DONE" || typeof body.tran_id !== "string" ||
+      typeof body.status !== "string" ||
+      ["element", "no_of_trans_found", "transactions", "data"].some(key => Object.hasOwn(body, key)) ||
+      Object.values(body).some(value => value !== null && typeof value === "object")) return;
+
+  const record = { ...body };
+  // Sandbox omits conversion data as empty strings on domestic payments.
+  // Keep all populated fields for independent amount and currency checks.
+  if (record.currency === "BDT" && typeof record.amount === "string") {
+    if (record.currency_type === "") delete record.currency_type;
+    if (record.currency_amount === "") delete record.currency_amount;
+  }
+  return record;
+}
+
+type QueryMode = "sessionkey" | "tran_id";
+type JsonType = "missing" | "null" | "boolean" | "number" | "string" | "array" | "object";
+type QueryDiagnostic = {
+  queryMode: QueryMode;
+  attempted: boolean;
+  httpStatus: number | null;
+  contentType: string | null;
+  APIConnect: "DONE" | "FAILED" | "other" | "missing";
+  no_of_trans_found: { exists: boolean; jsonType: JsonType; value: number | string | null };
+  element: { exists: boolean; jsonType: JsonType };
+  normalizedCandidateCount: number;
+  candidates: Array<{
+    fieldNames: string[];
+    match: {
+      tranId: boolean;
+      session: boolean;
+      amount: boolean;
+      currency: boolean;
+      merchant: boolean;
+      environment: boolean;
+    };
+    matchFieldPresent: {
+      tranId: boolean;
+      session: boolean;
+      amount: boolean;
+      currency: boolean;
+      merchant: boolean;
+      environment: boolean;
+    };
+    status: string;
+    riskClassification: "low" | "elevated" | "unknown";
+  }>;
+};
+
+function jsonType(value: unknown): JsonType {
+  if (value === undefined) return "missing";
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "object") return "object";
+  if (typeof value === "boolean") return "boolean";
+  if (typeof value === "number") return "number";
+  return "string";
+}
+
+function safeContentType(value: string | null) {
+  if (!value) return null;
+  const mediaType = value.split(";", 1)[0].trim().toLowerCase();
+  return ["application/json", "text/html", "text/plain"].includes(mediaType)
+    ? mediaType
+    : "other";
+}
+
+function safeCountValue(value: unknown): QueryDiagnostic["no_of_trans_found"]["value"] {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
+  if (typeof value === "string" && /^\d{1,6}$/.test(value)) return value;
+  if (value === null) return null;
+  return "invalid";
+}
+
+function candidateDiagnostic(candidate: unknown, row: Document, settings: FundingSettings):
+  QueryDiagnostic["candidates"][number] {
+  const record = candidate && typeof candidate === "object" && !Array.isArray(candidate)
+    ? candidate as Fields
+    : {};
+  const amountFields = ["amount", "currency_amount"].filter((key) => Object.hasOwn(record, key));
+  const currencyFields = ["currency", "currency_type"].filter((key) => Object.hasOwn(record, key));
+  const status = typeof record.status === "string" && gatewayStatuses.has(record.status.toUpperCase())
+    ? record.status.toUpperCase()
+    : "unknown";
+  const riskClassification = record.risk_level === undefined || record.risk_level === null
+    ? "unknown"
+    : record.risk_level === 0 || record.risk_level === "0" ? "low" : "elevated";
+  return {
+    fieldNames: transactionFields.filter(key => Object.hasOwn(record, key))
+      .sort(),
+    match: {
+      tranId: record.tran_id === row.tranId,
+      session: typeof row.sessionKey === "string" &&
+        typeof record.sessionkey === "string" && record.sessionkey === row.sessionKey,
+      amount: amountFields.length > 0 &&
+        amountFields.every((key) => parseAmount(record[key]) === row.amountMinor),
+      currency: currencyFields.length > 0 &&
+        currencyFields.every((key) => record[key] === "BDT"),
+      merchant: typeof record.store_id === "string" && record.store_id === settings.storeId,
+      environment: typeof record.environment === "string" &&
+        record.environment === settings.environment,
+    },
+    matchFieldPresent: {
+      tranId: typeof record.tran_id === "string",
+      session: typeof record.sessionkey === "string",
+      amount: amountFields.length > 0,
+      currency: currencyFields.length > 0,
+      merchant: typeof record.store_id === "string",
+      environment: typeof record.environment === "string",
+    },
+    status,
+    riskClassification,
+  };
+}
+
+function updateQueryDiagnostic(diagnostic: QueryDiagnostic, body: Fields, row: Document,
+  settings: FundingSettings) {
+  const hasCount = Object.hasOwn(body, "no_of_trans_found");
+  const hasElement = Object.hasOwn(body, "element");
+  const direct = flatTransaction(body);
+  const records = direct ? [direct] : transactionRecords(body.element);
+  diagnostic.APIConnect = body.APIConnect === "DONE" || body.APIConnect === "FAILED"
+    ? body.APIConnect
+    : body.APIConnect === undefined ? "missing" : "other";
+  diagnostic.no_of_trans_found = {
+    exists: hasCount,
+    jsonType: jsonType(body.no_of_trans_found),
+    value: hasCount ? safeCountValue(body.no_of_trans_found) : null,
+  };
+  diagnostic.element = {
+    exists: hasElement,
+    jsonType: jsonType(body.element),
+  };
+  diagnostic.normalizedCandidateCount = records?.length ?? 0;
+  diagnostic.candidates = (records ?? []).map((record) =>
+    candidateDiagnostic(record, row, settings));
+}
+
+function logQueryDiagnostic(diagnostic: QueryDiagnostic) {
+  console.info(JSON.stringify({
+    module: "funding",
+    event: "gateway_query_diagnostic",
+    ...diagnostic,
+  }));
 }
 
 // Provider-defined form integrity check when present. It never authorizes payment.
@@ -135,7 +309,8 @@ function networkError(error: unknown, timeout: boolean, phase: "connect" | "resp
   return new GatewayError(phase === "response" ? "gateway_response_error" : "gateway_network_error", true);
 }
 
-async function responseJson(response: Response, timedOut: () => boolean) {
+async function responseJson(response: Response, timedOut: () => boolean,
+  onBody?: (body: Fields) => void) {
   const contentType = response.headers.get("content-type") ?? "";
   const jsonContent = /^application\/(?:[\w.+-]*\+)?json(?:\s*;|$)/i.test(contentType);
   if (!jsonContent) {
@@ -166,6 +341,7 @@ async function responseJson(response: Response, timedOut: () => boolean) {
   if (!body || typeof body !== "object" || Array.isArray(body))
     throw new GatewayError("gateway_malformed_response", true, response.status, "invalid_object");
   const result = body as Fields;
+  onBody?.(result);
   const responseCategory = safeResponseCategory(result);
   if (!response.ok) {
     const credentialError = response.status === 401 || response.status === 403 || credentialFailure(result);
@@ -180,8 +356,31 @@ async function responseJson(response: Response, timedOut: () => boolean) {
 }
 
 async function gatewayQuery(settings: FundingSettings, send: typeof fetch,
-  query: { val_id: string } | { sessionkey: string } | { tran_id: string }): Promise<GatewayQuery> {
+  query: { val_id: string } | { sessionkey: string } | { tran_id: string },
+  row?: Document, allowDiagnostics = false): Promise<GatewayQuery> {
   const validation = "val_id" in query;
+  const queryMode: QueryMode | undefined = "sessionkey" in query
+    ? "sessionkey"
+    : "tran_id" in query ? "tran_id" : undefined;
+  const diagnostic: QueryDiagnostic | undefined = allowDiagnostics && settings.paymentDiagnosticMode === true && queryMode && row &&
+    settings.environment === "sandbox" &&
+    process.env.NODE_ENV !== "production"
+    ? {
+      queryMode,
+      attempted: false,
+      httpStatus: null,
+      contentType: null,
+      APIConnect: "missing" as const,
+      no_of_trans_found: {
+        exists: false,
+        jsonType: "missing" as const,
+        value: null,
+      },
+      element: { exists: false, jsonType: "missing" as const },
+      normalizedCandidateCount: 0,
+      candidates: [],
+    }
+    : undefined;
   const endpoint = validation ? "validationserverAPI.php" : "merchantTransIDvalidationAPI.php";
   const url = new URL("/validator/api/" + endpoint, settings.gateway);
   url.search = new URLSearchParams({
@@ -198,6 +397,7 @@ async function gatewayQuery(settings: FundingSettings, send: typeof fetch,
     }, 5000);
     let response: Response;
     try {
+      if (diagnostic) diagnostic.attempted = true;
       response = await send(url, {
         method: "GET", redirect: "error", cache: "no-store", signal: controller.signal,
       });
@@ -207,11 +407,18 @@ async function gatewayQuery(settings: FundingSettings, send: typeof fetch,
     clearTimeout(timer);
     phase = "response";
     timedOut = false;
+    if (diagnostic) {
+      diagnostic.httpStatus = response.status;
+      diagnostic.contentType = safeContentType(response.headers.get("content-type"));
+    }
     timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
     }, 5000);
-    const { body, responseCategory } = await responseJson(response, () => timedOut);
+    const { body, responseCategory } = await responseJson(response, () => timedOut,
+      diagnostic && row
+        ? (responseBody) => updateQueryDiagnostic(diagnostic, responseBody, row, settings)
+        : undefined);
     if (body.APIConnect === "FAILED") {
       throw new GatewayError(
         credentialFailure(body) ? "gateway_credentials_invalid" : "gateway_api_connect_failed",
@@ -220,6 +427,8 @@ async function gatewayQuery(settings: FundingSettings, send: typeof fetch,
     }
     if (body.APIConnect !== undefined && body.APIConnect !== "DONE")
       throw new GatewayError("gateway_api_connect_failed", false, response.status, responseCategory);
+    if (conflictingShape(body) || (validation && Object.hasOwn(body, "no_of_trans_found")))
+      throw new GatewayError("gateway_ambiguous_transaction", false, response.status, "ambiguous_transaction");
     if (validation) {
       if (typeof body.status !== "string")
         throw new GatewayError("gateway_malformed_response", true, response.status, responseCategory);
@@ -227,6 +436,14 @@ async function gatewayQuery(settings: FundingSettings, send: typeof fetch,
     }
     if (body.APIConnect !== "DONE")
       throw new GatewayError("gateway_malformed_response", true, response.status, responseCategory);
+    const direct = flatTransaction(body);
+    if (direct) {
+      const status = String(direct.status).toUpperCase();
+      // An untouched hosted checkout can report FAILED before the customer
+      // pays. Without an attempt reference this must remain recheckable.
+      const unconfirmed = status === "FAILED" && !validId(direct.bank_tran_id) && !validId(direct.val_id);
+      return { record: { ...direct, status: unconfirmed ? "PENDING" : status }, responseCategory };
+    }
     const reportedCount = body.no_of_trans_found;
     const count = Number.isSafeInteger(reportedCount) && (reportedCount as number) >= 0
       ? reportedCount as number
@@ -254,6 +471,7 @@ async function gatewayQuery(settings: FundingSettings, send: typeof fetch,
     throw networkError(error, timedOut, phase);
   } finally {
     if (timer) clearTimeout(timer);
+    if (diagnostic) logQueryDiagnostic(diagnostic);
   }
 }
 
@@ -291,12 +509,13 @@ function transactionIssue(record: Fields | null, row: Document) {
     return "gateway_incomplete_transaction";
 }
 
-async function lookupTransaction(settings: FundingSettings, send: typeof fetch, row: Document) {
+async function lookupTransaction(settings: FundingSettings, send: typeof fetch, row: Document,
+  allowDiagnostics = false) {
   const errors: GatewayError[] = [];
   const sessionKey = validId(row.sessionKey) ? row.sessionKey : undefined;
   if (sessionKey) {
     try {
-      const result = await gatewayQuery(settings, send, { sessionkey: sessionKey });
+      const result = await gatewayQuery(settings, send, { sessionkey: sessionKey }, row, allowDiagnostics);
       const issue = transactionIssue(result.record, row);
       if (!issue)
         return { record: result.record!, responseCategory: result.responseCategory };
@@ -310,14 +529,17 @@ async function lookupTransaction(settings: FundingSettings, send: typeof fetch, 
     throw new GatewayError("missing_merchant_binding", false, undefined, "transaction_query_not_attempted");
 
   try {
-    const result = await gatewayQuery(settings, send, { tran_id: row.tranId });
+    const result = await gatewayQuery(settings, send, { tran_id: row.tranId }, row, allowDiagnostics);
+    // A fallback may resolve a missing result, never override ambiguous evidence.
     const issue = transactionIssue(result.record, row);
-    if (!issue)
+    if (issue) errors.push(new GatewayError(issue, false, undefined, result.responseCategory));
+    else if (errors[0]?.category !== "gateway_ambiguous_transaction")
       return { record: result.record!, responseCategory: result.responseCategory };
-    errors.push(new GatewayError(issue, false, undefined, result.responseCategory));
   } catch (error) {
     errors.push(error instanceof GatewayError ? error : new GatewayError("gateway_network_error", true));
   }
+  const ambiguous = errors.find(error => error.category === "gateway_ambiguous_transaction");
+  if (ambiguous) throw ambiguous;
   const authentication = errors.find((error) =>
     error.category === "gateway_credentials_invalid" || error.category === "gateway_api_connect_failed");
   if (authentication) throw authentication;
@@ -368,7 +590,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     return { httpStatus: 400, code: "invalid_request" };
   if (source === "owner" && !owner)
     return { httpStatus: 401, code: "unauthorized" };
-  log("reconciliation_started", id);
+  log("reconciliation_started");
   const funding = db.collection("funding");
   const environment = settings?.environment ?? "sandbox";
   const filter = { tranId: id, environment, ...(owner && { payerId: owner }) };
@@ -385,7 +607,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
           ? { issue: "gateway_pending", action: "waiting" as const, responseCategory: "transaction_pending" }
           : { issue, action: "review" as const }
         : undefined);
-    log(issue, id, diagnostic && {
+    log(issue, diagnostic && {
       category: diagnostic.issue, httpStatus: diagnostic.httpStatus,
       responseCategory: diagnostic.responseCategory,
     });
@@ -416,7 +638,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
           unresolvedState = nextState;
         }
       } catch {
-        log("database_diagnostic_failure", id, { category: "database_diagnostic_failure" });
+        log("database_diagnostic_failure", { category: "database_diagnostic_failure" });
         return { httpStatus: 503, code: "temporarily_unavailable" };
       }
     }
@@ -428,7 +650,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     };
   }
 
-  if (source === "ipn") log("ipn_received", id);
+  if (source === "ipn") log("ipn_received");
   if (Object.values(form).some((value) => typeof value !== "string"))
     return finish(400, "invalid_fields");
   let valId = form.val_id;
@@ -445,12 +667,12 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     const row = await funding.findOne(filter);
     if (!row) return finish(404, "unknown_transaction");
     unresolvedState = row.state === "pending" || row.state === "review" ? row.state : null;
-    log("funding_record_loaded", id);
+    log("funding_record_loaded");
     if (row.checkoutStage === "rejected") return finish(409, "rejected_checkout");
     if (!unresolvedState) {
       if (valId && row.valId && row.valId !== valId)
         return finish(409, "validation_mismatch");
-      if (row.state === "paid") log("already_verified", id);
+      if (row.state === "paid") log("already_verified");
       return finish(200, "duplicate_callback", { state: row.state });
     }
     if (!settings)
@@ -470,7 +692,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
         return finish(409, "invalid_session_reference");
       let transactionResult: Awaited<ReturnType<typeof lookupTransaction>>;
       try {
-        transactionResult = await lookupTransaction(settings, send, row);
+        transactionResult = await lookupTransaction(settings, send, row, source === "owner");
       } catch (error) {
         const gatewayError = error instanceof GatewayError
           ? error
@@ -503,7 +725,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
       const validated = await gatewayQuery(settings, send, { val_id: valId });
       evidence = validated.record ?? undefined;
       evidenceCategory = validated.responseCategory;
-      log("validation_received", id, { responseCategory: validated.responseCategory });
+      log("validation_received", { responseCategory: validated.responseCategory });
       if (!evidence) return finish(409, "missing_validation");
       if (evidence.status === "INVALID") return finish(409, "invalid_validation");
       if (evidence.val_id !== valId) return finish(409, "validation_mismatch");
@@ -528,7 +750,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
 
     if (evidence.status === "VALIDATED" && !lookup) {
       try {
-        const transactionResult = await lookupTransaction(settings, send, row);
+        const transactionResult = await lookupTransaction(settings, send, row, source === "owner");
         lookup = transactionResult.record;
         lookupCategory = transactionResult.responseCategory;
       } catch (error) {
@@ -560,7 +782,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
       return finish(409, "conflicting_evidence");
     if (evidence.status === "VALIDATED" && (!validId(bank) || lookup?.bank_tran_id !== bank))
       return finish(409, "missing_bank_match");
-    log("gateway_transaction_matched", id, {
+    log("gateway_transaction_matched", {
       responseCategory: lookupCategory ?? evidenceCategory,
     });
     const sessionRisk = lookup?.risk_level !== undefined &&
@@ -568,7 +790,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
 
     let state: string;
     if (success && valId) {
-      log("validation_succeeded", id);
+      log("validation_succeeded");
       state = !sessionRisk && (evidence.risk_level === "0" || evidence.risk_level === 0) ? "paid" : "risk_hold";
     } else if (evidence.status === "CANCELLED" || evidence.status === "CANCELED") state = "canceled";
     else if (evidence.status === "FAILED" || evidence.status === "EXPIRED") state = "failed";
@@ -612,7 +834,7 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
       { writeConcern: { w: "majority" } },
     );
     if (!result.matchedCount) return await checkDuplicate();
-    if (state === "risk_hold") log("manual_review_required", id);
+    if (state === "risk_hold") log("manual_review_required");
     const code = state === "risk_hold" ? "manual_review" : stateMessageCode(state);
     return finish(200, code, { state, code });
   } catch (error) {

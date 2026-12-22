@@ -85,4 +85,40 @@ export function readFundingEnv(source: NodeJS.ProcessEnv = process.env) {
   return { environment, gateway, storeId, password, callbackBase: origin.origin + "/api/funding/return" };
 }
 
-export type FundingSettings = NonNullable<ReturnType<typeof readFundingEnv>>;
+export type FundingSettings = NonNullable<ReturnType<typeof readFundingEnv>> & {
+  paymentDiagnosticMode?: boolean;
+};
+
+export function validatePaymentDiagnosticMode(
+  source: NodeJS.ProcessEnv,
+  configuration: Pick<ReturnType<typeof readEnv>, "databaseName" | "port" | "clientOrigin">,
+  auth: AuthSettings,
+  funding: FundingSettings | null,
+) {
+  const mode = source.PAYMENT_DIAGNOSTIC_MODE ?? "false";
+  if (mode !== "true" && mode !== "false") {
+    throw new ConfigurationError("PAYMENT_DIAGNOSTIC_MODE must be true or false.");
+  }
+  if (mode === "false") return false;
+
+  if (source.NODE_ENV === "production") {
+    throw new ConfigurationError("Payment diagnostic mode is not permitted in production.");
+  }
+  if (configuration.databaseName !== "risklife_payment_test") {
+    throw new ConfigurationError("Payment diagnostic mode requires the risklife_payment_test database.");
+  }
+  if (configuration.port !== 4100) {
+    throw new ConfigurationError("Payment diagnostic mode requires backend port 4100.");
+  }
+  if (
+    configuration.clientOrigin !== "http://localhost:3100" ||
+    auth.issuer !== "http://localhost:4100"
+  ) {
+    throw new ConfigurationError("Payment diagnostic mode requires the isolated local frontend and API origins.");
+  }
+  if (source.SSLCOMMERZ_IS_LIVE !== "false" || funding?.environment !== "sandbox") {
+    throw new ConfigurationError("Payment diagnostic mode requires explicit Sandbox mode and configured credentials.");
+  }
+
+  return true;
+}

@@ -1,8 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { APIError } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
-import type { Db } from "mongodb";
+import { MongoServerError, type Db } from "mongodb";
 import type { AuthSettings } from "../config/env.ts";
 
 export const roles = ["donor", "volunteer", "admin"] as const;
@@ -33,13 +34,42 @@ export const userFields = {
   },
 };
 
+type AuthIndex = { key: Record<string, 1>; unique?: true; expireAfterSeconds?: 0 };
+
+async function ensureIndexes(db: Db, name: string, required: AuthIndex[]) {
+  const collection = db.collection(name);
+  const existing = await collection.listIndexes().toArray().catch((error: unknown) => {
+    if (error instanceof MongoServerError && error.code === 26) return []; // New collection
+    throw error;
+  });
+
+  for (const { key, ...options } of required) {
+    // Key order matters for compound indexes. Atlas may use custom names.
+    const matching = existing.filter(index =>
+      isDeepStrictEqual(Object.entries(index.key), Object.entries(key)));
+    const equivalent = matching.find(index =>
+      (index.unique ?? false) === (options.unique ?? false) &&
+      index.expireAfterSeconds === options.expireAfterSeconds &&
+      !index.sparse && !index.partialFilterExpression && !index.collation && !index.hidden);
+    if (equivalent) continue;
+    if (matching.length) {
+      throw new Error(`Incompatible auth index on ${name}.${Object.keys(key).join(",")}`);
+    }
+    await collection.createIndex(key, options);
+  }
+}
+
 export async function ensureAuthIndexes(db: Db) {
-  await db.collection("user").createIndex({ email: 1 }, { unique: true });
-  await db.collection("session").createIndex({ token: 1 }, { unique: true });
-  await db.collection("session").createIndex({ userId: 1 });
-  await db.collection("session").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
-  await db.collection("account").createIndex({ providerId: 1, accountId: 1 }, { unique: true });
-  await db.collection("account").createIndex({ userId: 1 });
+  await ensureIndexes(db, "user", [{ key: { email: 1 }, unique: true }]);
+  await ensureIndexes(db, "session", [
+    { key: { token: 1 }, unique: true },
+    { key: { userId: 1 } },
+    { key: { expiresAt: 1 }, expireAfterSeconds: 0 },
+  ]);
+  await ensureIndexes(db, "account", [
+    { key: { providerId: 1, accountId: 1 }, unique: true },
+    { key: { userId: 1 } },
+  ]);
 }
 
 export function createAuth(db: Db, settings: AuthSettings, clientOrigin: string) {
