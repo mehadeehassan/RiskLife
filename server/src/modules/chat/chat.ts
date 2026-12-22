@@ -1,11 +1,11 @@
 import { Router, json, type Response as ExpressResponse } from "express";
 import { rateLimit } from "express-rate-limit";
+import { GoogleGenAI } from "@google/genai";
 
-const model = "gpt-4.1-mini";
+const defaultModel = "gemini-3.5-flash-lite";
 const messageLimit = 1000;
 const dailyRequestLimit = 500;
 const requestTimeout = 12_000;
-const responseLimit = 64 * 1024;
 const clinicianNotice =
   "This is general education, not medical advice. For personal eligibility or health concerns, contact a qualified healthcare professional or your local blood donation service.";
 const fallback =
@@ -35,13 +35,12 @@ const privateDataPatterns = [
   /\b\d{10,}\b/g,
 ];
 
-type ProviderContent = { type?: unknown; text?: unknown };
-type ProviderOutput = { type?: unknown; content?: unknown };
-type ProviderBody = { output_text?: unknown; output?: unknown };
+type GeminiInteractions = Pick<GoogleGenAI["interactions"], "create">;
 
 type ChatRouterOptions = {
   apiKey?: string;
-  send?: typeof fetch;
+  model?: string;
+  interactions?: GeminiInteractions;
   now?: () => number;
   dailyLimit?: number;
 };
@@ -57,22 +56,8 @@ function minimizePersonalData(message: string) {
   return { message: redacted, removed: redacted !== message };
 }
 
-function textFromResponse(value: unknown) {
-  if (!isRecord(value)) return null;
-  const body = value as ProviderBody;
-  if (typeof body.output_text === "string") return body.output_text;
-  if (!Array.isArray(body.output)) return null;
-
-  const parts: string[] = [];
-  for (const output of body.output as ProviderOutput[]) {
-    if (!isRecord(output) || output.type !== "message" || !Array.isArray(output.content))
-      continue;
-    for (const content of output.content as ProviderContent[]) {
-      if (isRecord(content) && content.type === "output_text" && typeof content.text === "string")
-        parts.push(content.text);
-    }
-  }
-  return parts.length ? parts.join("\n") : null;
+function textFromInteraction(value: unknown) {
+  return isRecord(value) && typeof value.output_text === "string" ? value.output_text : null;
 }
 
 function suitableAnswer(value: string | null) {
@@ -97,46 +82,6 @@ function suitableAnswer(value: string | null) {
   return answer;
 }
 
-async function providerJson(response: Response) {
-  if (!response.headers.get("content-type")?.toLowerCase().includes("application/json"))
-    throw new Error("Provider response is not JSON.");
-
-  const declaredLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > responseLimit)
-    throw new Error("Provider response exceeds the limit.");
-
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Provider response is empty.");
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > responseLimit) {
-        await reader.cancel();
-        throw new Error("Provider response exceeds the limit.");
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
-  } catch {
-    throw new Error("Provider response is malformed JSON.");
-  }
-}
-
 function educationResponse(answer: string, personalInfoRemoved = false) {
   return { answer, clinicianNotice, personalInfoRemoved };
 }
@@ -152,11 +97,15 @@ function fail(res: ExpressResponse, status: number, code: string) {
 
 export function chatRouter({
   apiKey,
-  send = fetch,
+  model = defaultModel,
+  interactions,
   now = Date.now,
   dailyLimit = dailyRequestLimit,
 }: ChatRouterOptions) {
   const router = Router();
+  const provider = interactions ?? (
+    apiKey ? new GoogleGenAI({ apiKey, enterprise: false }).interactions : undefined
+  );
   let usageDay = "";
   let dailyCalls = 0;
 
@@ -239,39 +188,32 @@ export function chatRouter({
         });
       dailyCalls += 1;
 
-      let response: Response;
+      let interaction: unknown;
       try {
-        response = await send("https://api.openai.com/v1/responses", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
+        if (!provider) return fail(res, 503, "chat_not_configured");
+        interaction = await provider.create(
+          {
             model,
-            instructions,
             input: minimized.message,
-            max_output_tokens: 300,
+            system_instruction: instructions,
+            generation_config: { max_output_tokens: 300 },
             store: false,
-          }),
-          signal: AbortSignal.timeout(requestTimeout),
-        });
+          },
+          { timeout_ms: requestTimeout, retries: { strategy: "none" } },
+        );
       } catch (error) {
-        const timeout = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
-        return fail(res, timeout ? 504 : 503, timeout ? "chat_timeout" : "chat_provider_unavailable");
+        const status = isRecord(error) && typeof error.status === "number" ? error.status : undefined;
+        if (status === 429) return fail(res, 503, "chat_provider_rate_limited");
+        const timeout = error instanceof Error &&
+          ["TimeoutError", "AbortError", "RequestTimeoutError"].includes(error.name);
+        return fail(
+          res,
+          timeout ? 504 : status !== undefined && status < 500 ? 502 : 503,
+          timeout ? "chat_timeout" : "chat_provider_unavailable",
+        );
       }
 
-      if (response.status === 429) return fail(res, 503, "chat_provider_rate_limited");
-      if (!response.ok)
-        return fail(res, response.status >= 500 ? 503 : 502, "chat_provider_unavailable");
-
-      let body: unknown;
-      try {
-        body = await providerJson(response);
-      } catch {
-        return fail(res, 503, "chat_response_unavailable");
-      }
-      const answer = suitableAnswer(textFromResponse(body));
+      const answer = suitableAnswer(textFromInteraction(interaction));
       if (!answer) return fail(res, 503, "chat_response_unavailable");
       return res.json(educationResponse(answer, minimized.removed));
     },

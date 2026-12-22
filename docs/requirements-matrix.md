@@ -44,7 +44,7 @@ Each ID has one owner in the [roadmap](development-roadmap.md). P01 is this plan
 | R36 | §8 show all confirmed funds | Members | Table of contributor name, amount and date | Redacted shared ledger, private receipt | Core | P16 |
 | R37 | §4.2–4.3 identical staff home, dashboard visualization | Admin, volunteer | Named welcome, three original icon/value/title cards and status graph | Donor count, total requests, status counts | Core | P17 |
 | R38 | §8 dashboard funding total | Admin, volunteer | Verified BDT card value | Sum verified gross payments once | Challenge | P17 |
-| R39 | §11 AI donation education | All | Plain answers on eligibility, preparation, process and aftercare, clinician notice | Bounded OpenAI call with safety fallback | Challenge | P18 |
+| R39 | §11 AI donation education | All | Plain answers on eligibility, preparation, process and aftercare, clinician notice | Bounded Gemini Interactions call with safety fallback | Challenge | P18 |
 | R40 | Optional motion | All | Subtle, reduced-motion aware | — | Optional | P19 |
 | R41 | Optional PDF of donor search results | Searcher | Print filtered results to PDF | Same public projection | Optional | P19 |
 | R42 | Optional daily, weekly and monthly request charts | Admin | Admin home period switch | Group requests by creation date | Optional | P19 |

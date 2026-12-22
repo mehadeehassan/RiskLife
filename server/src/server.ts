@@ -72,7 +72,7 @@ async function start() {
         dashboardMetricsRouter(db, guard, funding?.environment),
         donorsRouter(db),
         fundingRouter(db, guard, funding, env.clientOrigin),
-        chatRouter({ apiKey: env.openaiApiKey }),
+        chatRouter({ apiKey: env.geminiApiKey, model: env.geminiModel }),
       ),
     );
   } catch {

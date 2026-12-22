@@ -17,8 +17,10 @@ test("configuration defaults and explicit database selection", async () => {
   assert.equal(env.port, 4000);
   assert.equal(env.clientOrigin, "http://localhost:3000");
   assert.equal(env.databaseName, "risklife_test");
-  assert.equal(env.openaiApiKey, undefined);
-  assert.equal(readEnv({ ...local, OPENAI_API_KEY: "  project-test-key  " }).openaiApiKey, "project-test-key");
+  assert.equal(env.geminiApiKey, undefined);
+  assert.equal(env.geminiModel, "gemini-3.5-flash-lite");
+  assert.equal(readEnv({ ...local, GEMINI_API_KEY: "  project-test-key  " }).geminiApiKey, "project-test-key");
+  assert.equal(readEnv({ ...local, GEMINI_MODEL: "  gemini-test-flash  " }).geminiModel, "gemini-test-flash");
   assert.equal(readEnv({ ...local, PORT: "4100" }).port, 4100);
   await createDatabase(env).close();
 });

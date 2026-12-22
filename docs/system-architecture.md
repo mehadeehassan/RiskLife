@@ -15,7 +15,7 @@ flowchart LR
   B -->|MongoDB adapter| M[(Atlas)]
   E -->|native driver| M
   E --> I[ImgBB]
-  E --> O[OpenAI]
+  E --> O[Google Gemini Developer API]
   E -->|initiate and validate| S[SSLCommerz]
   S -->|IPN and return POST| E
   U -->|hosted checkout| S
@@ -88,7 +88,7 @@ Next renders shared public navigation from getIdentity on the homepage, request 
 
 P12 adds a public `/search` directory and homepage CTA. It loads the shared MongoDB-backed master data but does not request donors until the visitor submits all three filters: blood group, district and a dependent upazila. The public `GET /api/donors` route revalidates active master records and queries only active donor accounts. Its paged projection exposes name, nullable image, canonical blood group and area codes only. No account IDs, role/status, email, phone or auth fields are returned. Changing a filter clears stale results and never triggers a search.
 
-The public homepage includes an accessible donation-education conversation for general preparation, donation-process and aftercare information. It calls public `POST /api/chat` through the configured API origin; no identity or database access is required. Express uses a fixed OpenAI Responses API model/instruction set, with no tools or persisted history, and applies local safety responses, personal-contact redaction, request limits and a safe unavailable state. The clinician notice is fixed client/server copy, not model-generated advice. A provider key stays in the server environment and is not required for API startup.
+The public homepage includes an accessible donation-education conversation for general preparation, donation-process and aftercare information. It calls public `POST /api/chat` through the configured API origin; no identity or database access is required. Express uses the official `@google/genai` SDK and Gemini Interactions API with a fixed model/instruction set, `store: false`, no tools or persisted history, and applies local safety responses, personal-contact redaction, request limits and a safe unavailable state. The model defaults to `gemini-3.5-flash-lite` and can be overridden with server-only `GEMINI_MODEL`. The clinician notice is fixed client/server copy, not model-generated advice. `GEMINI_API_KEY` stays in the server environment and is not required for API startup.
 
 P09 adds `/donation-requests`, `/donation-requests/[id]`, `/dashboard/create-donation-request`, `/dashboard/my-donation-requests`, `/dashboard/requests/[id]/edit` and the staff queue under `/dashboard/all-blood-donation-request`. Donation requests require a validated Bangladesh contact number, but contact information is returned only to authorized private views and never to public list/featured responses. The request selector supports upazila and city-corporation locations independently. Public list and detail pages provide a visible Back to Home link with safe same-origin history behavior and `/` fallback. The original roadmap’s admin content controls remain planned separately.
 

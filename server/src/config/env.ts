@@ -33,7 +33,8 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
 
   return {
     imgbbKey: source.IMGBB_API_KEY?.trim(),
-    openaiApiKey: source.OPENAI_API_KEY?.trim() || undefined,
+    geminiApiKey: source.GEMINI_API_KEY?.trim() || undefined,
+    geminiModel: source.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
     port,
     clientOrigin: client.origin,
     mongoUri,
