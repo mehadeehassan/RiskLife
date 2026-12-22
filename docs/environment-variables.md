@@ -12,9 +12,9 @@ The API requires `MONGODB_URI`, `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` on th
 | `BETTER_AUTH_SECRET` | Server | Protect Better Auth sessions and key material | Secret | Password manager, 32 random bytes encoded as hex | P04 |
 | `JWT_SECRET` | Server | Existing reserved placeholder, leave unset. Asymmetric JWT plugin uses managed keys | Secret if ever used | None required | P04 decision only |
 | `IMGBB_API_KEY` | Server | Optional for signup, required for avatar uploads | Secret | [ImgBB developer account](https://api.imgbb.com/) | P05 |
-| `SSLCOMMERZ_STORE_ID` | Server | Select merchant account | Private merchant identifier | Sandbox merchant panel | P15 |
-| `SSLCOMMERZ_STORE_PASSWORD` | Server | Initiation and validation credentials | Secret | Same merchant account | P15 |
-| `SSLCOMMERZ_IS_LIVE` | Server | Sandbox safety switch | Nonsecret server | false by default, true requires production with HTTPS and paired credentials | P15 |
+| `SSLCOMMERZ_STORE_ID` | Server | Active merchant account identifier for the selected deployment mode | Private merchant identifier | Matching Sandbox or Live merchant panel | P15 |
+| `SSLCOMMERZ_STORE_PASSWORD` | Server | Active merchant initiation and validation credential for the selected deployment mode | Secret | Same merchant account as the active Store ID | P15 |
+| `SSLCOMMERZ_IS_LIVE` | Server | Select Sandbox (`false`) or Live (`true`) API host | Nonsecret server | false by default, true requires production with HTTPS and paired credentials | P15 |
 | `OPENAI_API_KEY` | Server | Project-scoped education calls | Secret | [OpenAI project keys](https://platform.openai.com/api-keys) | P18 |
 
 ## Provisioning sequence
@@ -34,8 +34,10 @@ Register a [sandbox store](https://developer.sslcommerz.com/registration/) and u
 
 The Express origin `BETTER_AUTH_URL` supplies `/api/funding/return/success`, `/fail` and `/cancel` under the same return prefix. The browser redirects to `CLIENT_ORIGIN/funding`. Set reachable HTTPS origins for deployed testing, keeping the JWT issuer and public client API base aligned. Local HTTP loopback is for development only. No separate callback variables are needed. Start the configured test deployment with `npm run dev`. Sign in, open Funding and use sandbox checkout only. Never enable live funding before verified settlement.
 
+P16.2 verified direct Sandbox session initialization without a database write or payment. With `SSLCOMMERZ_IS_LIVE=false`, the configured paired Sandbox credentials initialized a session when the app sent empty `cus_add1`, `cus_city`, `cus_postcode` and `cus_country` parameter values. Omitting these keys returned a failed field response. This test used synthetic customer values and did not verify settlement, callbacks or Live credentials.
+
 ### P16 IPN setup
 
 Expose the Express origin over public HTTPS for sandbox testing. Localhost alone cannot receive external notifications. Set BETTER_AUTH_URL to that origin, CLIENT_ORIGIN to the browser origin and align the public API base. In the [Sandbox Merchant Panel](https://developer.sslcommerz.com/index.html), select My Stores → IPN Settings for the corresponding store, enable the listener, enter the public Express origin followed by `/api/funding/ipn` and save. The session initiation form also supplies this ipn_url. Allow provider POSTs without browser authentication and keep query strings out of proxy logs.
 
-SSLCOMMERZ_IS_LIVE=false uses https://sandbox.sslcommerz.com. Explicit true uses https://securepay.sslcommerz.com with production HTTPS and the separate live merchant pair. Both use /validator/api/validationserverAPI.php and /validator/api/merchantTransIDvalidationAPI.php. Do not switch stores in place with pending payments. Test the public callback and matching receipt on a dedicated sandbox deployment before live use.
+`SSLCOMMERZ_IS_LIVE=false` uses `https://sandbox.sslcommerz.com`; explicit true uses `https://securepay.sslcommerz.com` and requires production HTTPS. The application uses the same two variable names in either mode, so each deployment must supply the matching Sandbox or Live Store ID/password pair. Changing the mode does not select or transform credentials; never enable Live while Sandbox credentials remain configured, or switch stores in place while payments are pending. Both modes use `/validator/api/validationserverAPI.php` and `/validator/api/merchantTransIDvalidationAPI.php`. Test the public callback and matching receipt on a dedicated Sandbox deployment before Live use.

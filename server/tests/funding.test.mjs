@@ -106,6 +106,7 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
     method: "POST", headers: { authorization: role, "content-type": "application/json", "Idempotency-Key": key },
     body: JSON.stringify(body),
   });
+
   const get = (path, role = "donor") => globalThis.fetch(base + path, { headers: { authorization: role } });
   const restore = (role = "donor", key = "fixture-operation-01") =>
     globalThis.fetch(base + "/checkout", { headers: { authorization: role, "Idempotency-Key": key } });
@@ -155,7 +156,9 @@ test("unauthorized, blocked, malformed, cross-payer and status inputs fail befor
     assert.equal((await post({ ...input, ...patch })).status, 422);
   assert.equal(rows.length + calls.length, 0);
   const disabled = await fixture(t, undefined, null);
-  assert.equal((await disabled.post()).status, 503);
+  const unavailable = await disabled.post();
+  assert.equal(unavailable.status, 503);
+  assert.equal((await unavailable.json()).checkoutFailureCategory, "gateway_configuration_missing");
   assert.equal(disabled.rows.length, 0);
 });
 
@@ -174,6 +177,7 @@ test("hosted checkout binds payer, reserves once and never leaks merchant or ses
   const [url, options] = calls[0];
   assert.equal(url, "https://sandbox.sslcommerz.com/gwprocess/v4/api.php");
   assert.equal(options.method, "POST");
+  assert.equal(options.headers["content-type"], "application/x-www-form-urlencoded");
   assert.equal(options.redirect, "error");
   assert(options.signal);
   const form = Object.fromEntries(options.body);
@@ -182,11 +186,13 @@ test("hosted checkout binds payer, reserves once and never leaks merchant or ses
   assert.equal(form.cus_email, actors.donor.email);
   assert.equal(form.cus_name, actors.donor.name);
   assert.equal(form.cus_phone, "01712345678");
+  for (const field of ["cus_add1", "cus_city", "cus_postcode", "cus_country"])
+    assert.equal(form[field], "");
+  for (const field of ["cus_add2", "cus_state", "cus_fax"])
+    assert.equal(field in form, false);
   assert.equal(form.store_passwd, settings.password);
   assert.equal(form.ipn_url, "http://localhost:4000/api/funding/ipn");
   assert.equal(form.shipping_method, "NO");
-  for (const field of ["cus_add1", "cus_city", "cus_postcode", "cus_country"])
-    assert.equal(field in form, false);
   for (const outcome of ["success", "fail", "cancel"])
     assert.equal(form[outcome + "_url"], settings.callbackBase + "/" + outcome);
   const history = await (await get("/my?pageSize=1")).json();
@@ -221,6 +227,77 @@ test("donors and volunteers can read only their own receipts while admins can re
   }
 });
 
+test("live checkout selects the live endpoint and the active live credentials", async (t) => {
+  const liveCredentials = {
+    SSLCOMMERZ_STORE_ID: "live-fixture-store",
+    SSLCOMMERZ_STORE_PASSWORD: "live-fixture-password",
+    SSLCOMMERZ_IS_LIVE: "true",
+    NODE_ENV: "production",
+    BETTER_AUTH_URL: "https://api.example.invalid",
+    CLIENT_ORIGIN: "https://client.example.invalid",
+  };
+  const liveSettings = readFundingEnv(liveCredentials);
+  const liveResponse = {
+    status: "SUCCESS", sessionkey: "live-fixture-session",
+    GatewayPageURL: "https://securepay.sslcommerz.com/gwprocess/v4/pay.php?fixture=1",
+  };
+  const { post, calls } = await fixture(t, async () => Response.json(liveResponse), liveSettings);
+  const response = await post();
+  assert.equal(response.status, 201);
+  const [url, options] = calls[0];
+  assert.equal(url, "https://securepay.sslcommerz.com/gwprocess/v4/api.php");
+  const form = Object.fromEntries(options.body);
+  assert.equal(form.store_id, liveCredentials.SSLCOMMERZ_STORE_ID);
+  assert.equal(form.store_passwd, liveCredentials.SSLCOMMERZ_STORE_PASSWORD);
+  assert.equal(form.currency, "BDT");
+  assert.equal(form.total_amount, "100.05");
+});
+
+test("admin directory exposes other payers' transaction IDs while member projections stay redacted", async (t) => {
+  const { post, get, rows } = await fixture(t);
+  const donorIds = [];
+  const volunteerIds = [];
+  for (let index = 0; index < 12; index++) {
+    const role = index % 2 === 0 ? "donor" : "volunteer";
+    const response = await post(input, role, `directory-attempt-${String(index).padStart(2, "0")}`);
+    assert.equal(response.status, 201);
+    const row = rows.at(-1);
+    row.state = "paid";
+    row.verifiedAt = new Date(Date.UTC(2026, 0, index + 1));
+    row.paidAt = row.verifiedAt;
+    (role === "donor" ? donorIds : volunteerIds).push(row.tranId);
+  }
+
+  const adminDirectory = await (await get("/?page=1", "admin")).json();
+  const adminSecondPage = await (await get("/?page=2", "admin")).json();
+  assert.equal(adminDirectory.items.length, 10);
+  assert.equal(adminSecondPage.items.length, 2);
+  assert(adminDirectory.recent.some((item) => volunteerIds.includes(item.tranId)));
+  assert(adminDirectory.items.some((item) => volunteerIds.includes(item.tranId)));
+  assert.deepEqual(Object.keys(adminDirectory.items[0]).sort(),
+    ["amountMinor", "paidAt", "payerName", "state", "tranId"].sort());
+  assert.deepEqual(Object.keys(adminDirectory.recent[0]).sort(),
+    ["amountMinor", "paidAt", "payerName", "state", "tranId"].sort());
+
+  for (const role of ["donor", "volunteer"]) {
+    const directory = await (await get("/?page=1", role)).json();
+    assert.deepEqual(Object.keys(directory.items[0]).sort(),
+      ["amountMinor", "paidAt", "payerName", "state"].sort());
+    assert.deepEqual(Object.keys(directory.recent[0]).sort(),
+      ["amountMinor", "paidAt", "payerName", "state"].sort());
+    assert.doesNotMatch(JSON.stringify(directory), /tranId|sessionKey|payerEmail|phone|billing|gateway|valId/i);
+  }
+
+  const otherPayerTranId = volunteerIds.at(-1);
+  assert((await get("/" + otherPayerTranId, "admin")).ok);
+  assert.equal((await get("/" + otherPayerTranId, "donor")).status, 404);
+  assert.equal((await get("/" + donorIds.at(-1), "volunteer")).status, 404);
+  const donorHistory = await (await get("/my", "donor")).json();
+  const volunteerHistory = await (await get("/my", "volunteer")).json();
+  assert(donorIds.every((id) => donorHistory.items.some((item) => item.tranId === id)));
+  assert(volunteerIds.every((id) => volunteerHistory.items.some((item) => item.tranId === id)));
+});
+
 test("concurrent retries share one checkout and changed payloads conflict", async (t) => {
   const gate = Promise.withResolvers();
   const entered = Promise.withResolvers();
@@ -245,23 +322,58 @@ test("concurrent retries share one checkout and changed payloads conflict", asyn
   assert.equal(rows.length, 1);
 });
 
-test("timeout, bad hosts and failed gateway responses never credit or reinitiate", async (t) => {
-  for (const [send, status] of [
-    [() => { throw Object.assign(new Error("private"), { name: "TimeoutError" }); }, 504],
-    [() => new Response("private", { status: 500 }), 502],
-    [() => Response.json({ ...gateway, status: "FAILED", failedreason: "private" }), 502],
-    [() => Response.json({ status: "FAILED" }), 502],
-    [() => Response.json({ ...gateway, GatewayPageURL: "https://sandbox.sslcommerz.com.invalid/" }), 502],
-    [() => Response.json({ ...gateway, sessionkey: null }), 502],
-  ]) {
-    const { post, calls, rows } = await fixture(t, send);
-    const response = await post();
-    assert.equal(response.status, status);
-    assert.doesNotMatch(await response.text(), /private/);
-    assert.equal((await post()).status, 202);
-    assert.equal(calls.length, 1);
-    assert.equal(rows[0].state, "pending");
-    assert.equal(rows[0].paidAt, undefined);
+test("checkout gateway failures retain safe categories and never become payment failures", async (t) => {
+  const cases = [
+    ["timeout", () => { throw Object.assign(new Error("private"), { name: "TimeoutError" }); }, 504, "gateway_timeout", "CHECKOUT_UNCONFIRMED"],
+    ["DNS", () => { throw Object.assign(new TypeError("private"), { cause: { code: "ENOTFOUND" } }); }, 503, "gateway_dns_error", "CHECKOUT_UNCONFIRMED"],
+    ["TLS", () => { throw Object.assign(new TypeError("private"), { cause: { code: "CERT_HAS_EXPIRED" } }); }, 503, "gateway_tls_error", "CHECKOUT_UNCONFIRMED"],
+    ["HTTP error", () => new Response("private", { status: 500 }), 503, "gateway_http_error", "CHECKOUT_UNCONFIRMED"],
+    ["malformed JSON", () => new Response("{", { headers: { "content-type": "application/json" } }), 502, "gateway_malformed_json", "CHECKOUT_UNCONFIRMED"],
+    ["wrong content type", () => new Response("private"), 502, "gateway_content_type_invalid", "CHECKOUT_UNCONFIRMED"],
+    ["missing redirect", () => Response.json({ status: "SUCCESS", sessionkey: "private-session" }), 502, "gateway_redirect_url_missing", "CHECKOUT_UNCONFIRMED"],
+    ["invalid redirect", () => Response.json({ ...gateway, GatewayPageURL: "https://sandbox.sslcommerz.com.invalid/" }), 502, "gateway_redirect_url_invalid", "CHECKOUT_UNCONFIRMED"],
+    ["invalid session", () => Response.json({ ...gateway, sessionkey: null }), 502, "gateway_session_invalid", "CHECKOUT_UNCONFIRMED"],
+    ["invalid status", () => Response.json({ ...gateway, status: "MAYBE" }), 502, "gateway_status_invalid", "CHECKOUT_UNCONFIRMED"],
+    ["rejected customer details", () => Response.json({
+      status: "FAILED", failedreason: "Invalid customer details for fixture@example.invalid",
+    }), 422, "gateway_customer_data_rejected", "CHECKOUT_REJECTED"],
+    ["missing failure reason", () => Response.json({ status: "FAILED" }), 422, "gateway_rejected", "CHECKOUT_REJECTED"],
+    ["invalid Sandbox credentials", () => Response.json({ status: "FAILED", failedreason: "Store Credential rejected" }), 422, "gateway_credentials_invalid", "CHECKOUT_REJECTED"],
+    ["HTTP authentication failure", () => new Response("private", { status: 401 }), 422, "gateway_credentials_invalid", "CHECKOUT_REJECTED"],
+  ];
+  for (const [label, send, status, category, code] of cases) {
+    await t.test(label, async (subtest) => {
+      const { post, calls, rows, restore, get } = await fixture(subtest, send);
+      const response = await post();
+      assert.equal(response.status, status);
+      const result = await response.json();
+      assert.equal(result.code, code);
+      assert.equal(result.checkoutFailureCategory, category);
+      assert.doesNotMatch(JSON.stringify(result), /private|fixture@example.invalid|Store Credential rejected/);
+      if (category === "gateway_parameters_rejected")
+        assert.match(result.error, /No payment was confirmed/);
+      assert.equal(rows[0].state, "pending");
+      assert.equal(rows[0].paidAt, undefined);
+      assert.equal(rows[0].checkoutFailureCategory, category);
+      assert(rows[0].checkoutIssueAt instanceof Date);
+      if (code === "CHECKOUT_REJECTED") {
+        assert.equal(rows[0].checkoutStage, "rejected");
+        assert.equal((await restore()).status, 422);
+        assert.equal((await post()).status, 422);
+      } else {
+        assert.equal(rows[0].checkoutStage, "unknown");
+        assert.equal((await restore()).status, 202);
+        assert.equal((await post()).status, 202);
+        const queue = await (await get("/reconciliation", "admin")).json();
+        assert.equal(queue.items[0].checkoutFailureCategory, category);
+        const expectedHttpStatus = category === "gateway_timeout" || category === "gateway_dns_error" ||
+          category === "gateway_tls_error" ? undefined : category === "gateway_http_error" ? 500 : 200;
+        assert.equal(queue.items[0].checkoutHttpStatus, expectedHttpStatus);
+        assert(queue.items[0].checkoutIssueAt);
+        assert.doesNotMatch(JSON.stringify(queue), /private|fixture@example.invalid|sessionKey|checkoutUrl/i);
+      }
+      assert.equal(calls.length, 1);
+    });
   }
 });
 
@@ -359,7 +471,7 @@ async function payment(t, synchronize = false) {
     assert.equal(url.searchParams.get("format"), "json");
     assert.equal(init.redirect, "error");
     const { no_of_trans_found: reportedCount, sessionFailure, transactionFailure,
-      credentialFailure, ...patch } = query;
+      credentialFailure, noEnvelope, ...patch } = query;
     if (url.pathname.endsWith("merchantTransIDvalidationAPI.php")) {
       const bySession = url.searchParams.has("sessionkey");
       if (bySession) {
@@ -384,6 +496,7 @@ async function payment(t, synchronize = false) {
       }
       if (credentialFailure)
         return Response.json({ APIConnect: "FAILED", errorReason: "Invalid store credentials" });
+      if (noEnvelope) return Response.json({ APIConnect: "DONE" });
       const count = reportedCount ?? 1;
       const record = { ...proof, ...(bySession && { sessionkey: gateway.sessionkey }), ...patch };
       return Response.json({
@@ -761,6 +874,21 @@ test("merchant-scoped reference lookup requires one unambiguous result", async (
   query.no_of_trans_found = 1;
   assert.equal((await check("donor")).status, 200);
   assert.equal(row.state, "paid");
+});
+
+test("APIConnect DONE without a transaction envelope stays pending for manual review", async (t) => {
+  const { query, row, check, get, calls } = await payment(t);
+  query.noEnvelope = true;
+  const response = await check("donor");
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: "Payment needs manual review.", code: "manual_review",
+  });
+  assert.equal(row.state, "pending");
+  assert.equal(row.reconciliationIssue, "gateway_ambiguous_transaction");
+  assert.equal(row.reconciliationAction, "review");
+  assert.equal(calls.filter(([, init]) => init.method === "GET").length, 2);
+  assert.equal((await (await get("")).json()).totalPaidMinor, 0);
 });
 
 for (const [patch, reason] of [

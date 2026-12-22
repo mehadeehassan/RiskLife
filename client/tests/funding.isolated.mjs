@@ -11,6 +11,7 @@ import { chromium } from "playwright";
 const origin = "http://127.0.0.1:33985";
 const api = "http://127.0.0.1:43985/api";
 const tranId = "a".repeat(30);
+const contributorTranId = (index) => index.toString(16).padStart(30, "0");
 const checkoutUrl = "https://sandbox.sslcommerz.com/gwprocess/v4/pay.php?fixture=1";
 
 test("isolated funding UI guards, form, retries, checkout navigation and unverified returns", { timeout: 45000 }, async (t) => {
@@ -106,12 +107,19 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
       reads++;
       return route.fulfill({ headers, json: { tranId, state: payment, amountMinor: 1050 } });
     }
+    const receiptId = new globalThis.URL(url).pathname.match(/\/funding\/([a-f0-9]{30})$/)?.[1];
+    if (receiptId) return route.fulfill({ headers, json: {
+      tranId: receiptId, state: "paid", amountMinor: 1050, currency: "BDT",
+      createdAt: "2026-01-01T12:00:00Z", updatedAt: "2026-01-02T12:00:00Z",
+      verifiedAt: "2026-01-02T12:00:00Z",
+    } });
     if (url.startsWith(api + "/funding?")) {
       await firstRead.promise;
       if (ledgerError) return route.fulfill({ headers, status: 503, json: {} });
       const entries = Array.from({ length: payment === "paid" ? directorySize : 0 }, (_, index) => ({
         payerName: "Contributor " + (index + 1), amountMinor: 1050, state: "paid",
         paidAt: "2026-12-22T00:00:00Z",
+        ...(role === "admin" && { tranId: contributorTranId(index + 1) }),
       }));
       const current = Number(new globalThis.URL(url).searchParams.get("page"));
       return route.fulfill({ headers, json: {
@@ -127,7 +135,10 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
         return route.fulfill({ status: 504, headers, json: {} });
       }
       if (submissions.length === 2)
-        return route.fulfill({ status: 422, headers, json: { code: "CHECKOUT_REJECTED", state: "pending" } });
+        return route.fulfill({ status: 422, headers, json: {
+          code: "CHECKOUT_REJECTED", state: "pending",
+          checkoutFailureCategory: "gateway_parameters_rejected",
+        } });
       return route.fulfill({ status: 201, headers, json: { state: "pending", tranId, checkoutUrl } });
     }
     if (url.endsWith("/checkout")) {
@@ -168,6 +179,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     assert.equal(await page.getByLabel(label, { exact: true }).count(), 0, label);
   await page.getByText("Cancelled", { exact: true }).waitFor();
   await page.getByText("Failed", { exact: true }).waitFor();
+  await page.locator("section[aria-labelledby=history]").getByText(tranId).waitFor();
   await button("Next").click();
   await page.locator("section[aria-labelledby=history]").getByText("Verified", { exact: true }).waitFor();
   await button("Previous").click();
@@ -237,6 +249,8 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   assert.equal(submissions.length, 1);
   await amount.fill("125.05");
   await submit.click();
+  await page.getByRole("region", { name: "Checkout summary" })
+    .getByText(/SSLCommerz rejected a checkout field.*No payment was confirmed/).waitFor();
   await button("Start another attempt").waitFor();
   assert.equal(await saved(), original);
   await button("Start another attempt").click();
@@ -255,7 +269,8 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     await page.goto(origin + "/funding?outcome=" + outcome + "&tranId=" + tranId);
     await page.getByText(text).waitFor();
     await page.getByText(/Returned checkout.*pending/).waitFor();
-    await page.getByText(/Checkout could not be confirmed/).waitFor();
+    await page.getByRole("region", { name: "Checkout summary" })
+      .locator("p[role=alert]").filter({ hasText: "Checkout could not be confirmed" }).waitFor();
     await button("Check again").waitFor();
     assert.equal(JSON.parse(await saved()).key, submissions[2].key);
     assert.equal(await page.getByText(/payment successful/i).count(), 0);
@@ -341,13 +356,25 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   assert.equal(await directory.getByRole("row").count(), 10);
   assert.equal(await recent.getByText(tranId).count(), 0);
   assert.equal(await directory.getByText(tranId).count(), 0);
+  for (const width of [320, 375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const firstContributor = directory.getByRole("row").first().getByRole("button");
+    const name = await firstContributor.locator("strong").first().boundingBox();
+    const reference = firstContributor.getByText(contributorTranId(1), { exact: true });
+    await reference.waitFor();
+    await firstContributor.getByText("Transaction ID", { exact: true }).waitFor();
+    const id = await reference.boundingBox();
+    assert.ok(name && id, `Contributor reference should be visible at ${width}px`);
+    assert.ok(Math.abs(name.x - id.x) <= 1, `Transaction ID should align with contributor at ${width}px`);
+  }
   const dialog = page.getByRole("dialog", { name: "Contribution details" });
   for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await recent.getByRole("button").first().press("Enter");
     await dialog.getByText("Contributor 1").waitFor();
     await dialog.getByText("Funding date").waitFor();
-    assert.equal(await dialog.getByText(/Transaction ID|Verified at/).count(), 0);
+    await dialog.getByText(contributorTranId(1), { exact: true }).waitFor();
+    await dialog.getByText("Verified at").waitFor();
     assert(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth));
     await page.keyboard.press("Escape");
     await page.locator("dialog[aria-labelledby=contribution-title]").waitFor({ state: "detached" });
@@ -360,11 +387,31 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await recent.getByText("Contributor 1", { exact: true }).waitFor();
   await directory.getByRole("button", { name: /Contributor 12/ }).click();
   await dialog.getByText("Contributor 12").waitFor();
+  assert.equal(await dialog.getByText(contributorTranId(12), { exact: true }).count(), 1);
+  await dialog.getByText("Payment state").waitFor();
+  await dialog.getByText("Verified at").waitFor();
   await button("Close details").click();
   await page.locator("dialog[aria-labelledby=contribution-title]").waitFor({ state: "detached" });
   await button("Previous entries").click();
   await directory.getByText("Contributor 1", { exact: true }).waitFor();
   assert(await button("Previous entries").isDisabled());
+  role = "volunteer";
+  payment = "paid";
+  await page.goto(origin + "/funding");
+  const memberRecent = page.getByRole("region", { name: "Recent contributors" });
+  const memberDirectory = page.locator("#contributors");
+  await memberRecent.getByText("Contributor 1", { exact: true }).waitFor();
+  assert.equal(await memberRecent.getByText(contributorTranId(1), { exact: true }).count(), 0);
+  assert.equal(await memberDirectory.getByText(contributorTranId(1), { exact: true }).count(), 0);
+  await page.locator("section[aria-labelledby=history]").getByText(tranId).waitFor();
+  await memberRecent.getByRole("button").first().click();
+  const memberDialog = page.getByRole("dialog", { name: "Contribution details" });
+  await memberDialog.getByText("Funding date").waitFor();
+  assert.equal(await memberDialog.getByText("Transaction ID", { exact: true }).count(), 0);
+  assert.equal(await memberDialog.getByText("Verified at", { exact: true }).count(), 0);
+  await button("Close details").click();
+  await page.locator("dialog[aria-labelledby=contribution-title]").waitFor({ state: "detached" });
+
   role = "donor";
   profile.name = "";
   profile.email = "";

@@ -4,12 +4,23 @@ import { rateLimit } from "express-rate-limit";
 import { ObjectId, type Db, type Document } from "mongodb";
 import type { FundingSettings } from "../../config/env.ts";
 import { authorize } from "../../middleware/auth.ts";
-import { checkoutInput, checkoutUrlFor, startCheckout } from "./checkout.ts";
+import {
+  checkoutFailureMessage,
+  CheckoutGatewayError,
+  checkoutInput,
+  checkoutUrlFor,
+  isCheckoutFailureCategory,
+  startCheckout,
+} from "./checkout.ts";
 
 import { fundingDirectory } from "./ledger.ts";
 import { merchant, reconcile, transaction } from "./verification.ts";
 const keyPattern = /^[A-Za-z0-9_-]{16,100}$/;
-const projection = { paidAt: 1, verifiedAt: 1, checkoutStage: 1, _id: 0, tranId: 1, amountMinor: 1, currency: 1, state: 1, createdAt: 1, updatedAt: 1 };
+const projection = {
+  paidAt: 1, verifiedAt: 1, checkoutStage: 1, checkoutFailureCategory: 1,
+  checkoutHttpStatus: 1, checkoutIssueAt: 1, _id: 0, tranId: 1, amountMinor: 1,
+  currency: 1, state: 1, createdAt: 1, updatedAt: 1,
+};
 
 export async function ensureFundingIndexes(db: Db) {
   await db.collection("funding").createIndexes([
@@ -25,10 +36,21 @@ export async function ensureFundingIndexes(db: Db) {
 
 function receipt(row: Document) {
   const { tranId, amountMinor, currency, state, createdAt, updatedAt } = row;
+  const checkoutDiagnostic = state === "pending" &&
+    (row.checkoutStage === "rejected" || row.checkoutStage === "unknown");
   return { tranId, amountMinor, currency, createdAt, updatedAt,
     state: state === "paid" && !(row.verifiedAt instanceof Date) ? "risk_hold" : state,
     ...(row.verifiedAt && { verifiedAt: row.verifiedAt, paidAt: row.paidAt }),
     ...(row.checkoutStage === "rejected" && { checkoutStage: "rejected" }),
+    ...(checkoutDiagnostic && isCheckoutFailureCategory(row.checkoutFailureCategory) && {
+      checkoutFailureCategory: row.checkoutFailureCategory,
+    }),
+    ...(checkoutDiagnostic && Number.isInteger(row.checkoutHttpStatus) && {
+      checkoutHttpStatus: row.checkoutHttpStatus,
+    }),
+    ...(checkoutDiagnostic && row.checkoutIssueAt instanceof Date && {
+      checkoutIssueAt: row.checkoutIssueAt,
+    }),
   };
 }
 
@@ -37,7 +59,12 @@ function replay(row: Document, res: Response, settings: FundingSettings) {
   const summary = receipt(row);
   if (row.state !== "pending") return res.json(summary);
   if (row.checkoutStage === "rejected" && !row.sessionKey && !row.checkoutUrl)
-    return res.status(422).json({ ...summary, code: "CHECKOUT_REJECTED" });
+    return res.status(422).json({
+      ...summary, code: "CHECKOUT_REJECTED",
+      ...(isCheckoutFailureCategory(row.checkoutFailureCategory) && {
+        error: checkoutFailureMessage(row.checkoutFailureCategory),
+      }),
+    });
   const url = checkoutUrlFor(row.checkoutUrl, settings.gateway);
   if (url && row.sessionKey) {
     const started = row.checkoutAt ?? row.createdAt;
@@ -45,7 +72,21 @@ function replay(row: Document, res: Response, settings: FundingSettings) {
       return res.json({ ...summary, environment: settings.environment, checkoutUrl: url });
     return res.status(202).json({ ...summary, code: "CHECKOUT_EXPIRED" });
   }
-  return res.status(202).json({ ...summary, code: "CHECKOUT_UNCONFIRMED" });
+  return res.status(202).json({
+    ...summary, code: "CHECKOUT_UNCONFIRMED",
+    ...(isCheckoutFailureCategory(row.checkoutFailureCategory) && {
+      error: checkoutFailureMessage(row.checkoutFailureCategory),
+    }),
+  });
+}
+
+function checkoutErrorStatus(error: CheckoutGatewayError) {
+  if (error.category === "gateway_timeout") return 504;
+  if (["gateway_dns_error", "gateway_tls_error", "gateway_connection_error", "gateway_network_error"]
+    .includes(error.category) ||
+      (error.category === "gateway_http_error" && (error.httpStatus === 429 || (error.httpStatus ?? 0) >= 500)))
+    return 503;
+  return 502;
 }
 
 export function fundingRouter(
@@ -92,7 +133,11 @@ export function fundingRouter(
     const idempotencyKey = req.get("Idempotency-Key");
     if (!idempotencyKey || !keyPattern.test(idempotencyKey))
       return res.status(400).json({ error: "Invalid checkout key." });
-    if (!settings) return res.status(503).json({ error: "Hosted checkout is not configured." });
+    if (!settings) return res.status(503).json({
+      code: "GATEWAY_NOT_CONFIGURED",
+      checkoutFailureCategory: "gateway_configuration_missing",
+      error: checkoutFailureMessage("gateway_configuration_missing"),
+    });
     const row = await funding.findOne({
       payerId: new ObjectId(req.actor.id), environment, idempotencyKey,
     });
@@ -110,7 +155,11 @@ export function fundingRouter(
       return res.status(400).json({ error: "Supply a valid Idempotency-Key." });
     const input = checkoutInput(req.body, req.actor);
     if (!input) return res.status(422).json({ error: "Invalid BDT amount or payer information." });
-    if (!settings) return res.status(503).json({ error: "Hosted checkout is not configured." });
+    if (!settings) return res.status(503).json({
+      code: "GATEWAY_NOT_CONFIGURED",
+      checkoutFailureCategory: "gateway_configuration_missing",
+      error: checkoutFailureMessage("gateway_configuration_missing"),
+    });
 
     const payerId = new ObjectId(req.actor.id);
     const tranId = randomBytes(15).toString("hex");
@@ -138,26 +187,61 @@ export function fundingRouter(
     try {
       session = await startCheckout(settings, input, tranId, send);
     } catch (error) {
-      const timeout = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
+      const failure = error instanceof CheckoutGatewayError
+        ? error
+        : new CheckoutGatewayError("gateway_network_error");
+      const attemptedAt = new Date();
+      const httpStatus = checkoutErrorStatus(failure);
       await funding.updateOne(reservation, {
-        $set: { checkoutStage: "unknown", updatedAt: new Date() },
+        $set: {
+          checkoutStage: "unknown",
+          checkoutFailureCategory: failure.category,
+          ...(failure.httpStatus !== undefined && { checkoutHttpStatus: failure.httpStatus }),
+          checkoutIssueAt: attemptedAt,
+          updatedAt: attemptedAt,
+        },
       }, { writeConcern: { w: "majority" } });
-      return res.status(timeout ? 504 : 502).json({
+      if (httpStatus === 503) res.set("Retry-After", "30");
+      return res.status(httpStatus).json({
         code: "CHECKOUT_UNCONFIRMED",
-        error: "Checkout could not be confirmed. Check your history before trying again.",
+        checkoutFailureCategory: failure.category,
+        checkoutHttpStatus: failure.httpStatus,
+        checkoutIssueAt: attemptedAt,
+        error: checkoutFailureMessage(failure.category),
         tranId, state: "pending",
       });
     }
     const updatedAt = new Date();
+    if (session.kind === "rejected") {
+      const saved = await funding.updateOne(
+        reservation,
+        { $set: {
+          checkoutStage: "rejected",
+          checkoutFailureCategory: session.failureCategory,
+          checkoutHttpStatus: session.httpStatus,
+          checkoutIssueAt: updatedAt,
+          updatedAt,
+        } },
+        { writeConcern: { w: "majority" } },
+      );
+      if (!saved.matchedCount) return res.status(409).json({ error: "Checkout changed. Check your history." });
+      return replay({
+        ...attempt, checkoutStage: "rejected", checkoutFailureCategory: session.failureCategory,
+        checkoutHttpStatus: session.httpStatus, checkoutIssueAt: updatedAt, updatedAt,
+      }, res, settings);
+    }
     const saved = await funding.updateOne(
       reservation,
-      { $set: session
-        ? { ...session, checkoutStage: "ready", checkoutAt: updatedAt, updatedAt }
-        : { checkoutStage: "rejected", updatedAt } },
+      { $set: {
+          checkoutUrl: session.checkoutUrl,
+          sessionKey: session.sessionKey,
+          checkoutStage: "ready",
+          checkoutAt: updatedAt,
+          updatedAt,
+        } },
       { writeConcern: { w: "majority" } },
     );
     if (!saved.matchedCount) return res.status(409).json({ error: "Checkout changed. Check your history." });
-    if (!session) return replay({ ...attempt, checkoutStage: "rejected", updatedAt }, res, settings);
     res.status(201).json({ ...receipt(attempt), updatedAt, environment, checkoutUrl: session.checkoutUrl });
   });
 
@@ -207,21 +291,25 @@ export function fundingRouter(
       const filter = { environment, state: "pending", checkoutStage: { $ne: "rejected" } };
       const fields = { _id: 0, payerName: 1, amountMinor: 1, tranId: 1, createdAt: 1, state: 1,
         lastCheckedAt: 1, reconciliationIssue: 1, reconciliationAction: 1,
-        reconciliationHttpStatus: 1, gatewayResponseCategory: 1 };
+        reconciliationHttpStatus: 1, gatewayResponseCategory: 1,
+        checkoutFailureCategory: 1, checkoutHttpStatus: 1, checkoutIssueAt: 1 };
       const [rows, total] = await Promise.all([
         funding.find(filter, { projection: fields }).sort({ createdAt: 1, _id: 1 })
           .skip((Number(page) - 1) * Number(pageSize)).limit(Number(pageSize)).toArray(),
         funding.countDocuments(filter),
       ]);
       const items = rows.map(({ tranId, payerName, amountMinor, createdAt, state, lastCheckedAt,
-        reconciliationIssue, reconciliationAction, reconciliationHttpStatus, gatewayResponseCategory }) => ({
+        reconciliationIssue, reconciliationAction, reconciliationHttpStatus, gatewayResponseCategory,
+        checkoutFailureCategory, checkoutHttpStatus, checkoutIssueAt }) => ({
         tranId, payerName, amountMinor, createdAt, state, lastCheckedAt, reconciliationIssue, reconciliationAction,
-        reconciliationHttpStatus, gatewayResponseCategory,
+        reconciliationHttpStatus, gatewayResponseCategory, checkoutFailureCategory, checkoutHttpStatus, checkoutIssueAt,
       }));
       return res.json({ items, total, page: Number(page), pageSize: Number(pageSize), environment });
     }
     if (req.path === "/")
-      return res.json(await fundingDirectory(db, environment, Number(page), Number(pageSize)));
+      return res.json(await fundingDirectory(
+        db, environment, Number(page), Number(pageSize), req.actor.role === "admin",
+      ));
     const filter = { payerId: new ObjectId(req.actor.id), environment };
     const [rows, total] = await Promise.all([
       funding.find(filter, { projection }).sort({ createdAt: -1, _id: -1 })

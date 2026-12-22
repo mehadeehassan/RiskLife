@@ -24,15 +24,18 @@ export async function fundingSummary(db: Db, environment: string) {
   return result ?? empty;
 }
 
-function contribution(row: Document) {
+function contribution(row: Document, includeTransactionId: boolean) {
   const name = typeof row.payerName === "string" ? row.payerName.trim() : "";
   return {
     payerName: name && !/@|(?:\p{N}[\s()+.-]*){7}/u.test(name) ? name : "Community contributor",
     amountMinor: row.amountMinor, state: "paid", paidAt: row.paidAt ?? row.verifiedAt,
+    ...(includeTransactionId && { tranId: row.tranId }),
   };
 }
 
-export async function fundingDirectory(db: Db, environment: string, page: number, pageSize: number) {
+export async function fundingDirectory(
+  db: Db, environment: string, page: number, pageSize: number, includeTransactionId = false,
+) {
   const [result] = await db.collection("funding").aggregate<{
     totals: Summary[]; recent: Document[]; items: Document[];
   }>([
@@ -47,5 +50,6 @@ export async function fundingDirectory(db: Db, environment: string, page: number
   ]).toArray();
   const { totalPaidMinor, uniqueContributors, total } = result.totals[0] ?? empty;
   return { environment, page, pageSize, totalPaidMinor, uniqueContributors, total,
-    recent: result.recent.map(contribution), items: result.items.map(contribution) };
+    recent: result.recent.map((row) => contribution(row, includeTransactionId)),
+    items: result.items.map((row) => contribution(row, includeTransactionId)) };
 }

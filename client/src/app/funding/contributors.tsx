@@ -13,6 +13,18 @@ export type Contribution = {
   amountMinor: number;
   paidAt: string;
   state: "paid";
+  tranId?: string;
+};
+
+export type ContributionReceipt = {
+  tranId: string;
+  amountMinor: number;
+  currency: string;
+  state: string;
+  createdAt: string;
+  updatedAt: string;
+  paidAt?: string;
+  verifiedAt?: string;
 };
 
 export type Ledger = {
@@ -30,6 +42,7 @@ type Props = {
   ledger: Ledger | null | undefined;
   open: (item: Contribution) => void;
   retry: () => void;
+  admin?: boolean;
 };
 
 const date = new Intl.DateTimeFormat("en-GB", {
@@ -52,7 +65,7 @@ function LoadState({ retry, loading }: { retry: () => void; loading: boolean }) 
     </Card>;
 }
 
-export function RecentContributors({ ledger, open, retry }: Props) {
+export function RecentContributors({ ledger, open, retry, admin = false }: Props) {
   return (
     <section className="mb-7 min-w-0" aria-labelledby="recent-contributors">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -72,6 +85,10 @@ export function RecentContributors({ ledger, open, retry }: Props) {
                 <Verified />
                 <strong className="tabular-nums text-primary [overflow-wrap:anywhere]">{money(item.amountMinor / 100)}</strong>
                 <time className="text-xs text-muted-foreground" dateTime={item.paidAt}>{date.format(new Date(item.paidAt))}</time>
+                {admin && item.tranId && <span className="col-span-full w-full min-w-0">
+                  <span className="block text-xs text-muted-foreground">Transaction ID</span>
+                  <code className="block break-all text-xs text-muted-foreground">{item.tranId}</code>
+                </span>}
               </button>
             </li>
           ))}
@@ -80,7 +97,7 @@ export function RecentContributors({ ledger, open, retry }: Props) {
   );
 }
 
-export function Directory({ ledger, open, retry, changePage }: Props & { changePage: (page: number) => void }) {
+export function Directory({ ledger, open, retry, changePage, admin = false }: Props & { changePage: (page: number) => void }) {
   const section = useRef<HTMLElement>(null);
   function navigate(page: number) {
     section.current?.focus({ preventScroll: true });
@@ -112,8 +129,13 @@ export function Directory({ ledger, open, retry, changePage }: Props & { changeP
                     <td className="p-0">
                       <button type="button" aria-haspopup="dialog" onClick={() => open(item)}
                         className="grid w-full min-w-0 gap-2 p-4 text-left [overflow-wrap:anywhere] hover:bg-blush/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:grid-cols-[1.3fr_1fr] md:items-center md:gap-5 md:p-5">
-                        <span><strong className="text-wine">{item.payerName}</strong>
+                        <span>
+                          <strong className="text-wine">{item.payerName}</strong>
                           <time dateTime={item.paidAt} className="mt-1 block text-xs text-muted-foreground">{formatBangladeshDateTime(item.paidAt)}</time>
+                          {admin && item.tranId && <span className="mt-2 block min-w-0">
+                            <span className="block text-xs text-muted-foreground">Transaction ID</span>
+                            <code className="block break-all text-xs text-muted-foreground">{item.tranId}</code>
+                          </span>}
                         </span>
                         <span className="flex flex-wrap items-center gap-2 md:grid md:grid-cols-[1fr_auto] md:justify-items-end">
                           <strong className="tabular-nums">{money(item.amountMinor / 100)}</strong>
@@ -136,7 +158,14 @@ export function Directory({ ledger, open, retry, changePage }: Props & { changeP
   );
 }
 
-export function ContributionDialog({ item, close }: { item: Contribution; close: () => void }) {
+export function ContributionDialog({ item, close, admin = false, receipt, loading = false, error = false }: {
+  item: Contribution;
+  close: () => void;
+  admin?: boolean;
+  receipt?: ContributionReceipt | null;
+  loading?: boolean;
+  error?: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   return (
@@ -153,6 +182,14 @@ export function ContributionDialog({ item, close }: { item: Contribution; close:
       <dl className="space-y-4 text-sm [overflow-wrap:anywhere]">
         <div><dt className="text-muted-foreground">Contributor</dt><dd className="font-semibold">{item.payerName}</dd></div>
         <div><dt className="text-muted-foreground">Funding date</dt><dd>{formatBangladeshDateTime(item.paidAt)}</dd></div>
+        {admin && item.tranId && <div><dt className="text-muted-foreground">Transaction ID</dt><dd><code className="break-all">{item.tranId}</code></dd></div>}
+        {admin && loading && <p role="status">Loading transaction details…</p>}
+        {admin && error && <p role="alert">Couldn’t load transaction details. Try again later.</p>}
+        {admin && receipt && <>
+          <div><dt className="text-muted-foreground">Payment state</dt><dd>{receipt.state}</dd></div>
+          <div><dt className="text-muted-foreground">Currency</dt><dd>{receipt.currency}</dd></div>
+          {receipt.verifiedAt && <div><dt className="text-muted-foreground">Verified at</dt><dd>{formatBangladeshDateTime(receipt.verifiedAt)}</dd></div>}
+        </>}
       </dl>
     </dialog>
   );

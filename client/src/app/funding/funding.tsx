@@ -4,7 +4,15 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowUpRight, Banknote, CircleAlert, Clock3, CreditCard, HeartHandshake, LockKeyhole, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ContributionDialog, Directory, RecentContributors, money, type Contribution, type Ledger } from "./contributors";
+import {
+  ContributionDialog,
+  Directory,
+  RecentContributors,
+  money,
+  type Contribution,
+  type ContributionReceipt,
+  type Ledger,
+} from "./contributors";
 import { operationSlot, readOperation, reserve, validAmount, validPayerEmail, validPayerName } from "./operation";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +24,7 @@ import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import { toast } from "@/lib/toast-store";
 
 type Receipt = { tranId: string; amountMinor: number; createdAt: string; state: string; checkoutStage?: string;
+  checkoutFailureCategory?: string; checkoutHttpStatus?: number; checkoutIssueAt?: string;
   payerName?: string; lastCheckedAt?: string; reconciliationIssue?: string; reconciliationAction?: string;
   reconciliationHttpStatus?: number; gatewayResponseCategory?: string;
 };
@@ -154,6 +163,11 @@ function HistoryPanel({ refresh, onChange, onEnvironment, queue = false }: {
               {queue && <div className="mb-2 text-sm [overflow-wrap:anywhere]">
                 <strong>{item.payerName}</strong>
                 <p>Last check · {item.lastCheckedAt ? formatBangladeshDateTime(item.lastCheckedAt) : "No recorded check"}</p>
+                {item.checkoutFailureCategory && <p className="capitalize text-wine">
+                  Checkout · {item.checkoutFailureCategory.replaceAll("_", " ")}
+                  {item.checkoutHttpStatus && ` · HTTP ${item.checkoutHttpStatus}`}
+                  {item.checkoutIssueAt && ` · ${formatBangladeshDateTime(item.checkoutIssueAt)}`}
+                </p>}
                 {item.reconciliationIssue && <p className="capitalize text-wine">
                   {item.reconciliationAction} · {item.reconciliationIssue.replaceAll("_", " ")}
                   {item.reconciliationHttpStatus && ` · HTTP ${item.reconciliationHttpStatus}`}
@@ -162,6 +176,9 @@ function HistoryPanel({ refresh, onChange, onEnvironment, queue = false }: {
               </div>}
               <p className="text-xs font-medium text-muted-foreground">Transaction reference</p>
               <code className="break-all text-xs">{item.tranId}</code>
+              {item.checkoutFailureCategory && <p className="mt-1 text-xs text-destructive">
+                {failureMessage(item.checkoutFailureCategory) ?? "Checkout could not be confirmed. Check history before trying again."}
+              </p>}
             </div>
             <div className="grid justify-items-end gap-1"><Status item={item} />
               {item.state === "pending" && item.checkoutStage !== "rejected" &&
@@ -280,6 +297,9 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
   const [refresh, setRefresh] = useState(0);
   const directory = useDirectory(refresh);
   const [selected, setSelected] = useState<Contribution | null>(null);
+  const [selectedReceipt, setSelectedReceipt] = useState<ContributionReceipt | null>(null);
+  const [receiptLoading, setReceiptLoading] = useState(false);
+  const [receiptError, setReceiptError] = useState(false);
   const [check, setCheck] = useState(0);
   const lock = useRef(false);
   const slot = useRef("");
@@ -294,6 +314,28 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
     setRefresh((n) => n + 1);
     setCheck((n) => n + 1);
   }, []);
+
+  const openContribution = useCallback((item: Contribution) => {
+    setSelected(item);
+    setSelectedReceipt(null);
+    setReceiptLoading(admin && Boolean(item.tranId));
+    setReceiptError(false);
+  }, [admin]);
+
+  useEffect(() => {
+    if (!admin || !selected?.tranId) return;
+    let active = true;
+    void fundingRequest("/" + encodeURIComponent(selected.tranId))
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const receipt: ContributionReceipt = await response.json();
+        if (receipt.tranId !== selected.tranId) throw new Error();
+        if (active) setSelectedReceipt(receipt);
+      })
+      .catch(() => { if (active) setReceiptError(true); })
+      .finally(() => { if (active) setReceiptLoading(false); });
+    return () => { active = false; };
+  }, [admin, selected]);
 
   const recheck = useCallback(() => {
     setStatusCheck((n) => n + 1);
@@ -313,9 +355,15 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
       setAmount(saved.amount);
       try {
         const result = await lookup(saved.key);
-        if (active) setMode(result.mode);
+        if (active) {
+          setMode(result.mode);
+          setError(result.message ?? "");
+        }
       } catch {
-        if (active) setMode("unknown");
+        if (active) {
+          setMode("unknown");
+          setError("Could not check the saved checkout. Check history before trying again.");
+        }
       }
     }
     function resetBusy(event: PageTransitionEvent) {
@@ -384,10 +432,12 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
         return;
       }
       setMode(result.mode);
+      setError(result.message ?? "");
       setRefresh((n) => n + 1);
       if (result.message) toast.error(result.message, { id: "funding-checkout" });
     } catch {
       setMode("unknown");
+      setError("Could not confirm checkout initialization. Check history before starting another attempt.");
       setRefresh((n) => n + 1);
     } finally {
       if (!redirecting) {
@@ -412,7 +462,7 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
 
       {notice && <ReturnResult key={notice + reference} notice={notice} reference={reference} onChange={recheck} onTerminal={changed} refresh={statusCheck} />}
 
-      <RecentContributors {...directory} open={setSelected} />
+      <RecentContributors {...directory} open={openContribution} admin={admin} />
       <form onSubmit={submit} aria-busy={busy} className="grid min-w-0 items-start gap-5 xl:grid-cols-[1.55fr_1fr]">
         <Card className="min-w-0 p-5 sm:p-7">
           <fieldset disabled={!editable || busy} className="grid min-w-0 gap-4 text-sm font-semibold sm:grid-cols-2">
@@ -512,8 +562,15 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
           </aside>
         </div>
       </form>
-      <Directory {...directory} open={setSelected} />
-      {selected && <ContributionDialog item={selected} close={() => setSelected(null)} />}
+      <Directory {...directory} open={openContribution} admin={admin} />
+      {selected && <ContributionDialog
+        item={selected}
+        admin={admin}
+        receipt={selectedReceipt}
+        loading={receiptLoading}
+        error={receiptError}
+        close={() => setSelected(null)}
+      />}
       <HistoryPanel refresh={refresh} onChange={recheck} onEnvironment={setEnvironment} />
       {admin && <HistoryPanel queue refresh={refresh} onChange={recheck} onEnvironment={setEnvironment} />}
     </div>
@@ -521,6 +578,33 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
 }
 
 type Result = { mode: Mode; url?: string; message?: string };
+
+const checkoutFailureMessages: Record<string, string> = {
+  gateway_configuration_missing: "SSLCommerz checkout is not configured. Please contact support before trying again.",
+  gateway_credentials_invalid: "SSLCommerz configuration needs attention. No payment was confirmed. Please try again later or contact support.",
+  gateway_customer_data_rejected: "SSLCommerz rejected the customer information or required checkout fields. Check your profile name, email and mobile number; contact support if it persists.",
+  gateway_amount_currency_rejected: "SSLCommerz rejected the amount or currency. Confirm the BDT amount and contact support if the problem continues.",
+  gateway_transaction_rejected: "SSLCommerz rejected the transaction details. No payment was confirmed; contact support if it happens again.",
+  gateway_parameters_rejected: "SSLCommerz rejected a checkout field. No payment was confirmed. Start a new attempt; contact support if it happens again.",
+  gateway_rejected: "SSLCommerz rejected checkout initialization. No payment was confirmed. Check your profile details and contact support if it happens again.",
+  gateway_http_error: "Could not confirm a connection with SSLCommerz. Your payment remains unconfirmed. Check payment history before starting another attempt.",
+  gateway_timeout: "Could not confirm a connection with SSLCommerz. Your payment remains unconfirmed. Check payment history before starting another attempt.",
+  gateway_dns_error: "Could not contact SSLCommerz. Your payment remains unconfirmed. Check payment history before starting another attempt.",
+  gateway_tls_error: "SSLCommerz connection security could not be verified. Your payment remains unconfirmed; contact support.",
+  gateway_connection_error: "Could not contact SSLCommerz. Your payment remains unconfirmed. Check payment history before starting another attempt.",
+  gateway_network_error: "Could not contact SSLCommerz. Your payment remains unconfirmed. Check payment history before starting another attempt.",
+  gateway_content_type_invalid: "SSLCommerz returned a response that could not be verified. Check payment history before trying again.",
+  gateway_malformed_json: "SSLCommerz returned a response that could not be verified. Check payment history before trying again.",
+  gateway_malformed_response: "SSLCommerz returned a response that could not be verified. Check payment history before trying again.",
+  gateway_status_invalid: "SSLCommerz returned a response that could not be verified. Check payment history before trying again.",
+  gateway_redirect_url_missing: "SSLCommerz did not return a usable checkout link. Check payment history before trying again.",
+  gateway_redirect_url_invalid: "SSLCommerz did not return a trusted checkout link. Check payment history before trying again.",
+  gateway_session_invalid: "SSLCommerz did not return a valid checkout session. Check payment history before trying again.",
+};
+
+function failureMessage(category: unknown) {
+  return typeof category === "string" ? checkoutFailureMessages[category] : undefined;
+}
 
 async function lookup(key: string): Promise<Result> {
   const response = await fundingRequest("/checkout", { headers: { "Idempotency-Key": key } });
@@ -530,7 +614,13 @@ async function lookup(key: string): Promise<Result> {
 
 async function interpret(response: Response): Promise<Result> {
   const data = await response.json();
-  if (response.status === 422 && data.code === "CHECKOUT_REJECTED") return { mode: "rejected" };
+  const reason = failureMessage(data.checkoutFailureCategory);
+  if (data.code === "GATEWAY_NOT_CONFIGURED")
+    return { mode: "new", message: reason ?? "SSLCommerz checkout is not configured. Contact support." };
+  if (data.code === "CHECKOUT_REJECTED")
+    return { mode: "rejected", message: reason ?? "SSLCommerz rejected checkout initialization. Contact support if it happens again." };
+  if (data.code === "CHECKOUT_UNCONFIRMED")
+    return { mode: "unknown", message: reason ?? "Checkout could not be confirmed. Check payment history before trying again." };
   if (response.status === 202 && data.code === "CHECKOUT_EXPIRED") return { mode: "expired" };
   if (response.ok && data.state === "risk_hold") return { mode: "hold" };
   if (response.ok && ["paid", "failed", "canceled"].includes(data.state)) return { mode: "terminal" };
@@ -540,7 +630,7 @@ async function interpret(response: Response): Promise<Result> {
       return { mode: "resume", url: url.href };
   }
   if (response.status === 409) return { mode: "unknown", message: "This key belongs to different details. Check your history." };
-  if (response.status === 503) return { mode: "unknown", message: "Hosted checkout is currently unavailable." };
+  if (response.status === 503) return { mode: "unknown", message: reason ?? "Hosted checkout is currently unavailable." };
   if (response.status === 429) return { mode: "unknown", message: "Too many attempts. Please wait a minute." };
   if (response.status === 401 || response.status === 403)
     return { mode: "unknown", message: "Sign in again to continue." };
