@@ -13,10 +13,7 @@ import {
   type ContributionReceipt,
   type Ledger,
 } from "./contributors";
-import {
-  activateOperation, operationSlot, readOperation, readOperations, reserve,
-  validAmount, validPayerEmail, validPayerName, type Operation,
-} from "./operation";
+import { validAmount, validPayerEmail, validPayerName } from "./checkout-validation";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/fields";
@@ -124,10 +121,10 @@ function useDirectory(refresh: number) {
   return { ledger, changePage: setPage, retry: () => setRetry((n) => n + 1) };
 }
 
-function HistoryPanel({ refresh, onChange, onEnvironment, onStartAnother, canStartAnother, queue = false }: {
+function HistoryPanel({ refresh, onChange, onEnvironment, onTerminal, queue = false }: {
   queue?: boolean;
   refresh: number; onChange: () => void; onEnvironment: (env: Environment) => void;
-  onStartAnother: () => void; canStartAnother: boolean;
+  onTerminal?: () => void;
 }) {
   const [page, setPage] = useState(1);
   const [history, setHistory] = useState<History | null>();
@@ -141,6 +138,8 @@ function HistoryPanel({ refresh, onChange, onEnvironment, onStartAnother, canSta
       const response = await fundingRequest(path, { method: "POST" });
       const result = await response.json() as { code?: string; state?: string };
       onChange();
+      if (!queue && ["paid", "failed", "canceled"].includes(result.state ?? ""))
+        onTerminal?.();
       const options = { id: "funding-check" };
       if (result.code === "verified" || result.state === "paid")
         toast.success("Payment verified successfully.", options);
@@ -205,8 +204,8 @@ function HistoryPanel({ refresh, onChange, onEnvironment, onStartAnother, canSta
       {history && !history.items.length && (
         <Card className="flex items-center gap-4">
           <Banknote className="shrink-0 text-primary" aria-hidden="true" />
-          <div><strong>{queue ? "No unresolved payments" : "No funding attempts yet"}</strong>
-            <p className="text-sm text-muted-foreground">{queue ? "Pending or review payments will appear here." : "Your checkout references and payment status will appear here."}</p>
+          <div><strong>{queue ? "No unresolved payments" : "No funding history yet"}</strong>
+              <p className="text-sm text-muted-foreground">{queue ? "Pending or review payments will appear here." : "Your contributions and payment status will appear here."}</p>
           </div>
         </Card>
       )}
@@ -249,12 +248,6 @@ function HistoryPanel({ refresh, onChange, onEnvironment, onStartAnother, canSta
                 <Button size="sm" variant="outline" disabled={!!checking} onClick={() => checkPayment(item.tranId)}>
                   {checking === item.tranId ? "Checking…" : queue ? "Recheck" : "Check payment"}
                 </Button>}
-              {!queue && (item.state === "pending" || item.state === "review") &&
-                item.checkoutStage !== "rejected" && (
-                  <Button size="sm" variant="outline" disabled={!!checking || !canStartAnother} onClick={onStartAnother}>
-                    Make Another Payment
-                  </Button>
-                )}
             </div>
           </li>
         ))}
@@ -273,7 +266,7 @@ function HistoryPanel({ refresh, onChange, onEnvironment, onStartAnother, canSta
 const returns = {
   success: [Clock3, "Awaiting verification", "Your checkout returned. Payment has not been confirmed. Check your history before taking further action."],
   cancel: [XCircle, "Cancellation reported", "SSLCommerz is being checked. RiskLife will mark this canceled only after matching gateway evidence."],
-  fail: [CircleAlert, "Failure reported", "SSLCommerz is being checked. Review the saved payment status before starting another attempt."],
+  fail: [CircleAlert, "Failure reported", "SSLCommerz is being checked. Review funding history before trying again."],
 } as const;
 
 function ReturnResult({ notice, reference, onChange, refresh, onTerminal }: {
@@ -327,7 +320,7 @@ function ReturnResult({ notice, reference, onChange, refresh, onTerminal }: {
     ...returns,
     verified: [ShieldCheck, "Payment verified", "Your payment has been verified successfully. Thank you for supporting RiskLife."],
     hold: [Clock3, "Additional verification required", "Please wait for review before paying again."],
-    review: [CircleAlert, "Payment awaiting verification", "This payment remains in your history while we verify it. Use Check payment to recheck, or make another payment below; this attempt may still complete."],
+    review: [CircleAlert, "Payment awaiting verification", "This payment remains in your funding history while we verify it. Use Check payment there to recheck its status."],
     canceled: [XCircle, "Payment canceled", "SSLCommerz confirmed this payment was canceled. You can start a new contribution anytime."],
     failed: [CircleAlert, "Payment failed", "SSLCommerz confirmed this payment could not be completed. You can try another contribution."],
   } as const;
@@ -351,55 +344,39 @@ function ReturnResult({ notice, reference, onChange, refresh, onTerminal }: {
   );
 }
 
-const guidance = {
-  hold: "Additional verification required. Wait for review before attempting another payment.",
-  checking: "Checking for an existing checkout…",
-  missing: "No reservation was found. Retrying unchanged details reuses this key; changed details start a separate attempt.",
-  resume: "A checkout is already open. Continue only if you have not submitted payment.",
-  unknown: "Checkout could not be confirmed. Check again and review payment history before starting a separate payment.",
-  expired: "The checkout link has expired. Payment is still unverified. Check your history and request a review before paying again.",
-  review: "This previous payment is awaiting verification and remains in your history. Recheck it there, or make another payment; the earlier attempt may still complete.",
-  terminal: "This attempt has ended. Review the status in your history before starting another contribution.",
-  rejected: "SSLCommerz rejected checkout before a session was created. Review your details and start a new attempt.",
-  storage: "Secure payment-attempt storage is unavailable or unreadable. Checkout is paused to protect against duplicates. Check history before continuing.",
-  new: "",
-};
-
-type Mode = keyof typeof guidance;
-
-export function Funding({ account, name, email, phone, notice, reference, admin }: {
+export function Funding({ name, email, phone, notice, reference, admin }: {
   admin: boolean;
-  account: string; name: string; email: string; phone: string;
+  name: string; email: string; phone: string;
   notice: keyof typeof returns | null; reference: string | null;
 }) {
   const [amount, setAmount] = useState("");
   const [payerName, setPayerName] = useState(name);
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<Mode>("checking");
   const [error, setError] = useState("");
-  const [savedOperations, setSavedOperations] = useState<Operation[]>([]);
-  const [confirmNewAttempt, setConfirmNewAttempt] = useState(false);
+  const [checkoutUnconfirmed, setCheckoutUnconfirmed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const directory = useDirectory(refresh);
   const [selected, setSelected] = useState<Contribution | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<ContributionReceipt | null>(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [receiptError, setReceiptError] = useState(false);
-  const [check, setCheck] = useState(0);
   const lock = useRef(false);
-  const slot = useRef("");
-  const activeKey = useRef("");
-  const forceNewIntent = useRef(false);
-  const [activeAttemptKey, setActiveAttemptKey] = useState("");
+  const attemptKey = useRef("");
+  const attemptBody = useRef("");
   const valid = validAmount(amount);
   const payerNameValid = validPayerName(payerName);
   const profileEmailValid = validPayerEmail(email);
-  const editable = mode === "new" || mode === "missing";
+  const editable = !checkoutUnconfirmed;
   const [environment, setEnvironment] = useState<Environment>();
   const [statusCheck, setStatusCheck] = useState(0);
   const changed = useCallback(() => {
     setRefresh((n) => n + 1);
-    setCheck((n) => n + 1);
+  }, []);
+  const clearCheckoutLock = useCallback(() => {
+    attemptKey.current = "";
+    attemptBody.current = "";
+    setCheckoutUnconfirmed(false);
+    setError("");
   }, []);
 
   const openContribution = useCallback((item: Contribution) => {
@@ -429,185 +406,88 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
     changed();
   }, [changed]);
 
-  useEffect(() => {
-    let active = true;
-    async function restore() {
-      setMode("checking");
-      if (!environment) return;
-      slot.current = await operationSlot(account, environment);
-      setSavedOperations(readOperations(slot.current));
-      const saved = readOperation(slot.current);
-      if (!active) return;
-      if (!saved) {
-        activeKey.current = "";
-        forceNewIntent.current = false;
-        setActiveAttemptKey("");
-        return setMode("new");
-      }
-      activeKey.current = saved.key;
-      forceNewIntent.current = false;
-      setActiveAttemptKey(saved.key);
-      setAmount(saved.amount);
-      try {
-        const result = await lookup(saved.key);
-        if (active) {
-          setMode(result.mode);
-          setError(result.message ?? "");
-        }
-      } catch {
-        if (active) {
-          setMode("unknown");
-          setError("Could not check the saved checkout. Check history before trying again.");
-        }
-      }
-    }
-    function resetBusy(event: PageTransitionEvent) {
-      if (!event.persisted) return;
-      lock.current = false;
-      setBusy(false);
-      setCheck((n) => n + 1);
-    }
-    void restore().catch(() => { if (active) setMode("storage"); });
-    window.addEventListener("pageshow", resetBusy);
-    return () => {
-      active = false;
-      window.removeEventListener("pageshow", resetBusy);
-    };
-  }, [account, check, environment]);
-
-  useEffect(() => {
-    let active = true;
-    let storageKey = "";
-    async function subscribe() {
-      if (!environment) return;
-      storageKey = await operationSlot(account, environment);
-      if (active) window.addEventListener("storage", onStorage);
-    }
-    function onStorage(event: StorageEvent) {
-      if (!active || event.key !== storageKey) return;
-      try {
-        setSavedOperations(readOperations(storageKey));
-        if (mode === "new" && !activeKey.current && !forceNewIntent.current) {
-          const saved = readOperation(storageKey);
-          if (!saved) return;
-          activeKey.current = saved.key;
-          setActiveAttemptKey(saved.key);
-          setAmount(saved.amount);
-          setMode("checking");
-          setCheck((value) => value + 1);
-        }
-      } catch {
-        setMode("storage");
-        setError("Saved payment attempts could not be read. Check your history before continuing.");
-      }
-    }
-    void subscribe().catch(() => {
-      if (active) setMode("storage");
-    });
-    return () => {
-      active = false;
-      if (storageKey) window.removeEventListener("storage", onStorage);
-    };
-  }, [account, environment, mode]);
-
-  function beginNewAttempt() {
-    setConfirmNewAttempt(false);
-    activeKey.current = "";
-    forceNewIntent.current = true;
-    setActiveAttemptKey("");
-    setMode("new");
-    setError("");
-  }
-
-  function startAnother() {
-    if (["unknown", "expired", "resume", "hold", "review"].includes(mode)) {
-      setConfirmNewAttempt(true);
-      return;
-    }
-    beginNewAttempt();
-  }
-
-  function promptAnotherFromHistory() {
-    setConfirmNewAttempt(true);
-    document.getElementById("checkout-summary")?.scrollIntoView({ block: "center" });
-  }
-
-  function recoverAttempt(operation: Operation) {
-    try {
-      activateOperation(slot.current, operation.key);
-      activeKey.current = operation.key;
-      forceNewIntent.current = false;
-      setActiveAttemptKey(operation.key);
-      setSavedOperations(readOperations(slot.current));
-      setAmount(operation.amount);
-      setConfirmNewAttempt(false);
-      setError("");
-      setMode("checking");
-      setCheck((value) => value + 1);
-    } catch { setMode("storage"); }
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (lock.current || (!editable && mode !== "resume")) return;
+    if (lock.current || checkoutUnconfirmed) return;
     const data = new FormData(event.currentTarget);
     if (!valid) return setError("Enter BDT 10 to 500,000 with up to two decimal places.");
     const mobile = normalizeBangladeshPhone(String(data.get("phone")));
-    if (editable && !mobile) return setError("Enter a valid Bangladesh mobile number.");
-    if (editable && !profileEmailValid)
+    if (!mobile) return setError("Enter a valid Bangladesh mobile number.");
+    if (!profileEmailValid)
       return setError("Your account needs a valid email address (maximum 50 characters) before you can contribute.");
-    if (editable && !payerNameValid)
+    if (!payerNameValid)
       return setError("Enter a valid receipt name of 1 to 50 characters.");
     const normalized = Number(amount).toFixed(2);
     const bodyData = {
       amount: normalized, currency: "BDT", phone: mobile ?? "", name: payerName.trim(),
     };
     const body = JSON.stringify(bodyData);
+    if (attemptKey.current && attemptBody.current !== body) {
+      return setError("This checkout was already submitted. Check its status in funding history before changing the details.");
+    }
     lock.current = true;
     setBusy(true);
     setError("");
     let redirecting = false;
     try {
-      let key;
-      try {
-        if (activeKey.current && !readOperation(slot.current, activeKey.current))
-          return setMode("storage");
-        if (editable) {
-          key = mode === "missing" && activeKey.current
-            ? await reserve(slot.current, normalized, body, activeKey.current)
-            : null;
-          if (!key) key = await reserve(
-            slot.current, normalized, body, undefined,
-            mode === "missing" || forceNewIntent.current,
-          );
-          setSavedOperations(readOperations(slot.current));
-        } else {
-          key = readOperation(slot.current, activeKey.current)?.key;
-        }
-      } catch { return setMode("storage"); }
-      if (!key) return setError("This attempt is no longer available. Check payment history before continuing.");
-      activeKey.current = key;
-      forceNewIntent.current = false;
-      setActiveAttemptKey(key);
-      const result = editable
-        ? await interpret(await fundingRequest("", {
-            method: "POST", body,
-            headers: { "Content-Type": "application/json", "Idempotency-Key": key },
-          }))
-        : await lookup(key);
-      if (result.url) {
-        window.location.assign(result.url);
+      const key = attemptKey.current || crypto.randomUUID();
+      attemptKey.current = key;
+      attemptBody.current = body;
+      const response = await fundingRequest("", {
+        method: "POST", body,
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      });
+      const result = await response.json();
+      const failure = failureMessage(result.checkoutFailureCategory);
+      if (result.code === "CHECKOUT_REJECTED") {
+        attemptKey.current = "";
+        attemptBody.current = "";
+        const message = failure ?? "SSLCommerz rejected checkout initialization. Review your details before trying again.";
+        setError(message);
+        toast.error(message, { id: "funding-checkout" });
+        changed();
+        return;
+      }
+      if (response.ok && typeof result.checkoutUrl === "string") {
+        const url = new URL(result.checkoutUrl);
+        const expectedOrigin = result.environment === "live"
+          ? "https://securepay.sslcommerz.com" : "https://sandbox.sslcommerz.com";
+        if (url.origin !== expectedOrigin || url.username || url.password)
+          throw new Error("Untrusted checkout URL");
+        window.location.assign(url.href);
         redirecting = true;
         return;
       }
-      setMode(result.mode);
-      setError(result.message ?? "");
-      setRefresh((n) => n + 1);
-      if (result.message) toast.error(result.message, { id: "funding-checkout" });
+      if (response.status === 422 && result.code !== "CHECKOUT_UNCONFIRMED") {
+        attemptKey.current = "";
+        attemptBody.current = "";
+        const message = "Check your contribution details and account name and email (maximum 50 characters).";
+        setError(message);
+        toast.error(message, { id: "funding-checkout" });
+        return;
+      }
+      if (response.status === 429) {
+        setError("Too many checkout requests. Please wait a minute before trying again.");
+        return;
+      }
+      if (result.code === "GATEWAY_NOT_CONFIGURED") {
+        attemptKey.current = "";
+        attemptBody.current = "";
+        const message = failure ?? "SSLCommerz checkout is not configured. Please contact support before trying again.";
+        setError(message);
+        toast.error(message, { id: "funding-checkout" });
+        return;
+      }
+      setCheckoutUnconfirmed(true);
+      const message = failure ?? "Checkout could not be confirmed. Check payment history before starting another contribution.";
+      setError(message);
+      toast.error(message, { id: "funding-checkout" });
+      changed();
     } catch {
-      setMode("unknown");
-      setError("Could not confirm checkout initialization. Check history before starting another attempt.");
-      setRefresh((n) => n + 1);
+      setCheckoutUnconfirmed(true);
+      setError("Could not confirm checkout initialization. Check funding history before trying again.");
+      toast.error("Could not confirm checkout initialization. Check funding history before trying again.", { id: "funding-checkout" });
+      changed();
     } finally {
       if (!redirecting) {
         lock.current = false;
@@ -694,54 +574,15 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
             <div className="my-5 flex flex-wrap justify-between gap-2 border-y border-white/20 py-4 text-sm">
               <span className="text-blush">Payment provider</span><strong>SSLCommerz</strong>
             </div>
-            {mode !== "new" && <p role="status" className="mb-4 text-sm leading-relaxed">{guidance[mode]}</p>}
+            {checkoutUnconfirmed && <p role="status" className="mb-4 text-sm leading-relaxed">
+              Checkout could not be confirmed. Check payment history below; do not submit this contribution again while its status is unresolved.
+            </p>}
             {error && <p role="alert" className="mb-3 text-sm font-medium text-blush">{error}</p>}
-            <Button key={mode} type={editable || mode === "resume" ? "submit" : "button"}
-              disabled={busy || mode === "checking"}
-              onClick={editable || mode === "resume" ? undefined :
-                (event) => {
-                  event.preventDefault();
-                  if (mode === "terminal" || mode === "rejected") startAnother();
-                  else setCheck(check + 1);
-                }}
+            <Button type="submit" disabled={busy || checkoutUnconfirmed}
               className="min-h-12 w-full bg-blush px-3 text-wine hover:bg-white focus-visible:outline-white">
-              {busy ? "Opening checkout…" : mode === "checking" ? "Checking checkout…" : mode === "resume" ? "Resume checkout" :
-                mode === "terminal" || mode === "rejected" ? "Start another attempt" :
-                mode === "review" ? "Refresh saved status" :
-                editable ? "Proceed to Payment" : "Check again"}
+              {busy ? "Opening checkout…" : "Proceed to Payment"}
               <ArrowUpRight aria-hidden="true" />
             </Button>
-            {savedOperations.filter((operation) => operation.key !== activeAttemptKey).length > 0 && (
-              <details className="mt-3 rounded-xl border border-white/20 p-3 text-sm">
-                <summary className="cursor-pointer font-medium">Saved payment attempts</summary>
-                <ul className="mt-2 space-y-2">
-                  {savedOperations.filter((operation) => operation.key !== activeAttemptKey).map((operation) => (
-                    <li key={operation.key} className="flex flex-wrap items-center justify-between gap-2">
-                      <span>BDT {operation.amount} · {new Date(operation.createdAt).toLocaleDateString()}</span>
-                      <Button type="button" size="sm" variant="outline" disabled={busy}
-                        onClick={() => recoverAttempt(operation)}>
-                        Recover attempt
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            {confirmNewAttempt ? (
-              <div role="alert" className="mt-3 rounded-xl border border-blush/50 p-3 text-sm">
-                <p>The previous attempt remains saved and may still complete. Check your history before continuing; this will create a separate payment attempt.</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button type="button" size="sm" onClick={beginNewAttempt}>Continue with a separate payment</Button>
-                  <Button type="button" size="sm" variant="outline" onClick={() => setConfirmNewAttempt(false)}>
-                    Keep checking previous attempt
-                  </Button>
-                </div>
-              </div>
-            ) : ["unknown", "expired", "resume", "hold", "review"].includes(mode) ? (
-              <Button type="button" variant="outline" className="mt-3 w-full" disabled={busy} onClick={startAnother}>
-                {mode === "review" ? "Make Another Payment" : "Start a separate payment"}
-              </Button>
-            ) : null}
             <p className="mt-4 text-xs leading-relaxed text-blush">
               {environment === "sandbox" && "Test mode only."} Your receipt name, account email and mobile number are sent to SSLCommerz. No billing address is requested. After verification, members can see your name, contribution amount, funding date and verified status.
             </p>
@@ -771,14 +612,11 @@ export function Funding({ account, name, email, phone, notice, reference, admin 
         close={() => setSelected(null)}
       />}
       <HistoryPanel refresh={refresh} onChange={recheck} onEnvironment={setEnvironment}
-        onStartAnother={promptAnotherFromHistory} canStartAnother={!busy && mode !== "checking"} />
-      {admin && <HistoryPanel queue refresh={refresh} onChange={recheck} onEnvironment={setEnvironment}
-        onStartAnother={promptAnotherFromHistory} canStartAnother={!busy && mode !== "checking"} />}
+        onTerminal={clearCheckoutLock} />
+      {admin && <HistoryPanel queue refresh={refresh} onChange={recheck} onEnvironment={setEnvironment} />}
     </div>
   );
 }
-
-type Result = { mode: Mode; url?: string; message?: string };
 
 const checkoutFailureMessages: Record<string, string> = {
   gateway_configuration_missing: "SSLCommerz checkout is not configured. Please contact support before trying again.",
@@ -805,37 +643,4 @@ const checkoutFailureMessages: Record<string, string> = {
 
 function failureMessage(category: unknown) {
   return typeof category === "string" ? checkoutFailureMessages[category] : undefined;
-}
-
-async function lookup(key: string): Promise<Result> {
-  const response = await fundingRequest("/checkout", { headers: { "Idempotency-Key": key } });
-  if (response.status === 404) return { mode: "missing" };
-  return interpret(response);
-}
-
-async function interpret(response: Response): Promise<Result> {
-  const data = await response.json();
-  const reason = failureMessage(data.checkoutFailureCategory);
-  if (data.code === "GATEWAY_NOT_CONFIGURED")
-    return { mode: "new", message: reason ?? "SSLCommerz checkout is not configured. Contact support." };
-  if (data.code === "CHECKOUT_REJECTED")
-    return { mode: "rejected", message: reason ?? "SSLCommerz rejected checkout initialization. Contact support if it happens again." };
-  if (data.code === "CHECKOUT_UNCONFIRMED")
-    return { mode: "unknown", message: reason ?? "Checkout could not be confirmed. Check payment history before trying again." };
-  if (response.status === 202 && data.code === "CHECKOUT_EXPIRED") return { mode: "expired" };
-  if (response.ok && data.state === "risk_hold") return { mode: "hold" };
-  if (response.ok && data.state === "review") return { mode: "review" };
-  if (response.ok && ["paid", "failed", "canceled"].includes(data.state)) return { mode: "terminal" };
-  if (response.ok && data.state === "pending" && typeof data.checkoutUrl === "string") {
-    const url = new URL(data.checkoutUrl);
-    if (url.origin === (data.environment === "live" ? "https://securepay.sslcommerz.com" : "https://sandbox.sslcommerz.com") && !url.username && !url.password)
-      return { mode: "resume", url: url.href };
-  }
-  if (response.status === 409) return { mode: "unknown", message: "This key belongs to different details. Check your history." };
-  if (response.status === 503) return { mode: "unknown", message: reason ?? "Hosted checkout is currently unavailable." };
-  if (response.status === 429) return { mode: "unknown", message: "Too many attempts. Please wait a minute." };
-  if (response.status === 401 || response.status === 403)
-    return { mode: "unknown", message: "Sign in again to continue." };
-  if (response.status === 422) return { mode: "unknown", message: "Check your contribution details and account name and email (maximum 50 characters)." };
-  return { mode: "unknown" };
 }

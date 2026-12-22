@@ -146,23 +146,6 @@ export function fundingRouter(
   });
 
   router.use(guard, authorize("donor", "volunteer", "admin"));
-  // Restore without persisting contact details in the browser or contacting SSLCommerz.
-  router.get("/checkout", async (req, res) => {
-    if (!req.actor) return res.sendStatus(401);
-    const idempotencyKey = req.get("Idempotency-Key");
-    if (!idempotencyKey || !keyPattern.test(idempotencyKey))
-      return res.status(400).json({ error: "Invalid checkout key." });
-    if (!settings) return res.status(503).json({
-      code: "GATEWAY_NOT_CONFIGURED",
-      checkoutFailureCategory: "gateway_configuration_missing",
-      error: checkoutFailureMessage("gateway_configuration_missing"),
-    });
-    const row = await funding.findOne({
-      payerId: new ObjectId(req.actor.id), environment, idempotencyKey,
-    });
-    if (!row) return res.status(404).json({ error: "Checkout not found." });
-    return replay(row, res, settings);
-  });
   const limitCheckout = rateLimit({
     windowMs: 60_000, limit: 20, keyGenerator: (req) => req.actor!.id,
     message: { error: "Too many checkout requests. Try again later." },

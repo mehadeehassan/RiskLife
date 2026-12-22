@@ -11,7 +11,7 @@ export default async function FundingPage({ searchParams }: PageProps<"/funding"
   const reference = notice && typeof tranId === "string" && /^[a-f0-9]{30}$/.test(tranId) ? tranId : null;
   return (
     <DashboardShell user={user}>
-      <Funding admin={user.role === "admin"} key={user.id} account={user.id}
+      <Funding admin={user.role === "admin"} key={user.id}
         name={user.name} email={user.email} phone={user.phoneNumber ?? ""}
         notice={notice} reference={reference} />
     </DashboardShell>

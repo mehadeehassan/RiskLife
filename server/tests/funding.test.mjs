@@ -112,9 +112,7 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
   });
 
   const get = (path, role = "donor") => globalThis.fetch(base + path, { headers: { authorization: role } });
-  const restore = (role = "donor", key = "fixture-operation-01") =>
-    globalThis.fetch(base + "/checkout", { headers: { authorization: role, "Idempotency-Key": key } });
-  return { rows, calls, actors, post, get, indexes, base, restore, db, collection };
+  return { rows, calls, actors, post, get, indexes, base, db, collection };
 }
 
 test("BDT decimal boundaries and sandbox-only configuration", () => {
@@ -230,6 +228,14 @@ test("donors and volunteers can read only their own receipts while admins can re
     assert.equal(receipt.amountMinor, 10005);
     assert.doesNotMatch(JSON.stringify(receipt), /payerEmail|payerId|sessionKey|checkoutUrl|merchant|bankTranId|valId/i);
   }
+});
+
+test("saved checkout recovery route is removed while owner history and receipt reads remain", async (t) => {
+  const { post, get } = await fixture(t);
+  const receipt = await (await post()).json();
+  assert.equal((await get("/checkout")).status, 400);
+  assert.equal((await get("/my")).status, 200);
+  assert.equal((await get("/" + receipt.tranId)).status, 200);
 });
 
 test("live checkout selects the live endpoint and the active live credentials", async (t) => {
@@ -462,7 +468,7 @@ test("checkout gateway failures retain safe categories and never become payment 
   ];
   for (const [label, send, status, category, code] of cases) {
     await t.test(label, async (subtest) => {
-      const { post, calls, rows, restore, get } = await fixture(subtest, send);
+      const { post, calls, rows, get } = await fixture(subtest, send);
       const response = await post();
       assert.equal(response.status, status);
       const result = await response.json();
@@ -477,11 +483,9 @@ test("checkout gateway failures retain safe categories and never become payment 
       assert(rows[0].checkoutIssueAt instanceof Date);
       if (code === "CHECKOUT_REJECTED") {
         assert.equal(rows[0].checkoutStage, "rejected");
-        assert.equal((await restore()).status, 422);
         assert.equal((await post()).status, 422);
       } else {
         assert.equal(rows[0].checkoutStage, "unknown");
-        assert.equal((await restore()).status, 202);
         assert.equal((await post()).status, 202);
         const queue = await (await get("/reconciliation", "admin")).json();
         assert.equal(queue.items[0].checkoutFailureCategory, category);
@@ -510,28 +514,9 @@ test("browser returns are fixed redirects only, including forged success, failur
   }
 });
 
-test("only the owner can recover the original session and expired URLs never reopen", async (t) => {
-  const { restore, post, rows, calls } = await fixture(t);
-  assert.equal((await restore("")).status, 401);
-  assert.equal((await restore("admin", "short")).status, 400);
-  const first = await (await post()).json();
-  assert.equal((await restore("volunteer")).status, 404);
-  assert.deepEqual(await (await restore()).json(), first);
-  rows[0].checkoutAt = new Date(Date.now() - 900001);
-  for (const response of [await post(), await restore()]) {
-    assert.equal(response.status, 202);
-    const result = await response.json();
-    assert.equal(result.code, "CHECKOUT_EXPIRED");
-    assert.equal(result.checkoutUrl, undefined);
-    assert.equal(result.tranId, first.tranId);
-  }
-  assert.equal(rows[0].state, "pending");
-  assert.equal(calls.length, 1);
-});
-
 test("explicit rejection ends only initiation, retry uses a fresh reference and a single new session", async (t) => {
   let count = 0;
-  const { restore, post, rows, calls } = await fixture(t, () => Response.json(
+  const { post, rows, calls } = await fixture(t, () => Response.json(
     count++ === 0 ? { status: "FAILED", failedreason: "private", sessionkey: "", GatewayPageURL: "" } : gateway,
   ));
   const first = await post();
@@ -540,7 +525,6 @@ test("explicit rejection ends only initiation, retry uses a fresh reference and 
   assert.equal(rejection.code, "CHECKOUT_REJECTED");
   assert.equal(rejection.state, "pending");
   assert.doesNotMatch(JSON.stringify(rejection), /private/);
-  assert.deepEqual(await (await restore()).json(), rejection);
   assert.deepEqual(await (await post()).json(), rejection);
   assert.equal(calls.length, 1);
   const retry = () => post(input, "donor", "fixture-replacement-01");
@@ -556,7 +540,7 @@ test("explicit rejection ends only initiation, retry uses a fresh reference and 
 });
 
 test("ambiguous timeout and legacy pending without session remain frozen across retries", async (t) => {
-  const { post, restore, calls, rows } = await fixture(t, () => {
+  const { post, calls, rows } = await fixture(t, () => {
     throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
   });
   assert.equal((await post()).status, 504);
@@ -564,7 +548,8 @@ test("ambiguous timeout and legacy pending without session remain frozen across 
   const original = rows[0].tranId;
   for (const legacy of [false, true]) {
     if (legacy) delete rows[0].checkoutStage;
-    for (const response of await Promise.all([post(), post(), restore()])) {
+    for (const response of await Promise.all([post(), post()])) {
+      assert.equal(response.status, 202);
       const data = await response.json();
       assert.equal(data.tranId, original);
       assert.equal(data.code, "CHECKOUT_UNCONFIRMED");
