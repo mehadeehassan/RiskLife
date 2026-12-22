@@ -6,7 +6,7 @@ import { ObjectId } from "mongodb";
 import express from "express";
 import { readFundingEnv } from "../src/config/env.ts";
 import { ensureFundingIndexes, fundingRouter } from "../src/modules/funding/funding.ts";
-import { totalPaidMinor } from "../src/modules/funding/verification.ts";
+import { fundingSummary } from "../src/modules/funding/ledger.ts";
 import { parseAmount } from "../src/modules/funding/checkout.ts";
 
 const env = {
@@ -52,10 +52,25 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
       Object.assign(row, update.$set);
       return { matchedCount: 1 };
     },
-    aggregate([matchStage, group]) {
-      const field = group.$group.total.$sum.slice(1);
-      const total = rows.filter((r) => match(r, matchStage.$match)).reduce((sum, r) => sum + r[field], 0);
-      return { toArray: async () => [{ total }] };
+    aggregate(pipeline) {
+      const list = rows.filter((r) => match(r, pipeline[0].$match));
+      const facet = pipeline.at(-1).$facet;
+      const [group, summary] = facet?.totals ?? pipeline.slice(1);
+      assert.deepEqual(group.$group._id, { $ifNull: ["$payerId", null] });
+      assert.equal(group.$group.amount.$sum, "$amountMinor");
+      assert.equal(summary.$group.total.$sum, "$payments");
+      assert.deepEqual(summary.$group.uniqueContributors.$sum.$cond, [{ $ne: ["$_id", null] }, 1, 0]);
+      const totals = list.length ? [{
+        total: list.length, totalPaidMinor: list.reduce((sum, r) => sum + r.amountMinor, 0),
+        uniqueContributors: new Set(list.filter((r) => r.payerId).map((r) => String(r.payerId))).size,
+      }] : [];
+      if (!facet) return { toArray: async () => totals };
+      assert.deepEqual(pipeline[1].$sort, { paidAt: -1, tranId: -1 });
+      list.sort((a, b) => b.paidAt - a.paidAt || b.tranId.localeCompare(a.tranId));
+      const skip = facet.items[0].$skip;
+      return { toArray: async () => [{
+        totals, recent: list.slice(0, facet.recent[0].$limit), items: list.slice(skip, skip + facet.items[1].$limit),
+      }] };
     },
     countDocuments(query) { return rows.filter((row) => match(row, query)).length; },
     find(query) {
@@ -403,7 +418,7 @@ for (const order of ["ipn first", "return first", "concurrent"]) {
     const ledger = await (await get("", "volunteer")).json();
     assert.equal(ledger.totalPaidMinor, 10005);
     assert.equal(ledger.total, 1);
-    assert.deepEqual(Object.keys(ledger.items[0]).sort(), ["amountMinor", "paidAt", "payerName"]);
+    assert.deepEqual(Object.keys(ledger.items[0]).sort(), ["amountMinor", "paidAt", "payerName", "state", "tranId", "verifiedAt"]);
     const receipt = await (await get("/" + tranId)).json();
     assert.equal(receipt.state, "paid");
     assert.doesNotMatch(JSON.stringify(receipt), /valId|bankTranId|checkoutUrl|sessionKey|merchant/);
@@ -470,7 +485,7 @@ for (const status of ["VALID", "VALIDATED"]) {
       assert.equal(ledger.total, 1);
       assert.equal(ledger.totalPaidMinor, 10005);
     }
-    assert.equal(await totalPaidMinor(db, "sandbox"), 10005);
+    assert.equal((await fundingSummary(db, "sandbox")).totalPaidMinor, 10005);
   });
 }
 
@@ -529,7 +544,7 @@ test("manual reconciliation and IPN compete for one credit", async (t) => {
   const results = await Promise.all([check("donor"), notify()]);
   assert.deepEqual(results.map((r) => r.status), [200, 200]);
   assert.equal(row.state, "paid");
-  assert.equal(await totalPaidMinor(db, "sandbox"), 10005);
+  assert.equal((await fundingSummary(db, "sandbox")).totalPaidMinor, 10005);
 });
 
 test("only admins can inspect unresolved rows and trigger a gateway-only recheck", async (t) => {
@@ -555,4 +570,55 @@ test("only admins can inspect unresolved rows and trigger a gateway-only recheck
   assert.equal((await (await get("/reconciliation", "admin")).json()).total, 0);
   actors.admin.status = "blocked";
   assert.equal((await recheck("admin")).status, 403);
+});
+
+test("verified directory counts original payers and pages by date and transaction reference", async (t) => {
+  const { rows, actors, get, db } = await fixture(t);
+  const ids = [new ObjectId(), new ObjectId()];
+  const paidAt = new Date("2026-12-01T01:00:00Z");
+  for (let i = 1; i <= 12; i++) {
+    rows.push({ payerId: ids[i % 2], payerName: i === 1 ? undefined : "Same name",
+      tranId: String(i).padStart(30, "0"), amountMinor: 1000 * i, state: "paid", currency: "BDT",
+      environment: "sandbox", paidAt: i === 2 ? new Date("2026-12-02T01:00:00Z") : paidAt,
+      verifiedAt: paidAt, payerEmail: "private@example.invalid", sessionKey: "private", bankTranId: "private" });
+  }
+  for (const state of ["pending", "failed", "canceled", "risk_hold"])
+    rows.push({ ...rows[0], tranId: state, state });
+  rows.push({ ...rows[0], verifiedAt: undefined }, { ...rows[0], environment: "live" });
+  const page = async (n) => (await get("?page=" + n)).json();
+  const first = await page(1);
+  const second = await page(2);
+  const all = [...first.items, ...second.items];
+  assert.equal(first.total, 12);
+  assert.equal(first.totalPaidMinor, 78000);
+  assert.equal(first.uniqueContributors, 2);
+  assert.equal(first.items.length, 10);
+  assert.equal(second.items.length, 2);
+  assert.deepEqual(first.recent.map((item) => Number(item.tranId)), [2, 12, 11, 10, 9]);
+  assert.deepEqual(second.recent, first.recent);
+  assert.equal(new Set(all.map((item) => item.tranId)).size, 12);
+  assert.equal(all.at(-1).payerName, "Community contributor");
+  assert(all.every((item) => item.state === "paid"));
+  assert.doesNotMatch(JSON.stringify([first, second]), /private|payerId|sessionKey|bankTranId|payerEmail/);
+  assert.deepEqual((await page(3)).items, []);
+  assert.equal((await get("?page=0")).status, 400);
+  assert.equal((await get("?pageSize=51")).status, 400);
+  assert.equal((await get("?total=1")).status, 400);
+  assert.equal((await get("/" + all[0].tranId)).status, 404);
+  assert.equal((await get("", "")).status, 401);
+  actors.volunteer.status = "blocked";
+  assert.equal((await get("", "volunteer")).status, 403);
+  assert.deepEqual(await fundingSummary(db, "sandbox"), { totalPaidMinor: 78000, total: 12, uniqueContributors: 2 });
+});
+
+test("missing payer identity preserves credit without inventing a contributor or exposing contact data", async (t) => {
+  const { row, check, get } = await payment(t);
+  await check("donor");
+  delete row.payerId;
+  row.payerName = "private@example.invalid";
+  const result = await (await get("")).json();
+  assert.equal(result.totalPaidMinor, 10005);
+  assert.equal(result.uniqueContributors, 0);
+  assert.equal(result.items[0].payerName, "Community contributor");
+  assert.equal(result.recent[0].tranId, row.tranId);
 });

@@ -20,7 +20,7 @@ import Link from "next/link";
 import { MyDonationRequests } from "@/app/dashboard/my-donation-requests/my-requests";
 import { formatDonationSchedule } from "@/lib/donation-requests";
 import { formatBangladeshDateLabel } from "@/lib/bangladesh-time";
-import { CircleCheck, CircleX, ClipboardList, Clock3, UsersRound } from "lucide-react";
+import { ArrowUpRight, HeartHandshake, CircleCheck, CircleX, ClipboardList, Clock3, UsersRound } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -46,7 +46,7 @@ type CommonMetrics = {
 type Metrics = CommonMetrics &
   (
     | { role: "donor"; assignedDonationCounts: Counts; totalAssigned: number; recentActivity: Activity[] }
-    | { role: "admin" | "volunteer"; activeDonors: number; totalPaidMinor: number; fundingEnvironment: string }
+    | { role: "admin" | "volunteer"; activeDonors: number; totalPaidMinor: number; uniqueContributors: number; fundingEnvironment: string }
   );
 type MetricsState = Metrics | { error: string } | null | undefined;
 
@@ -84,7 +84,7 @@ function isMetrics(value: unknown): value is Metrics {
           Number.isFinite(Date.parse(event.at)) && statuses.some((s) => s === event.status) &&
           (event.scope === "assigned" || event.scope === "created"))
       : (metrics.role === "admin" || metrics.role === "volunteer") &&
-        Number.isSafeInteger(metrics.totalPaidMinor) &&
+        Number.isSafeInteger(metrics.totalPaidMinor) && Number.isSafeInteger(metrics.uniqueContributors) &&
         typeof metrics.activeDonors === "number" &&
         Number.isSafeInteger(metrics.activeDonors) &&
         metrics.activeDonors >= 0 &&
@@ -381,10 +381,26 @@ export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
 
   return (
     <section aria-label="Dashboard analytics" className="mt-8 space-y-5">
-      <Card className="flex flex-wrap items-center justify-between gap-2">
-        <span>Verified funding · {metrics.fundingEnvironment}</span>
-        <strong className="text-xl tabular-nums">BDT {(metrics.totalPaidMinor / 100).toFixed(2)}</strong>
-      </Card>
+      <Link href="/funding#contributors" className="group block rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+        <Card className="flex flex-wrap items-center gap-5 border-wine bg-wine text-white transition-shadow hover:shadow-lg">
+          <div className="min-w-0 flex-1 basis-60">
+            <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-blush">
+              <HeartHandshake size={19} aria-hidden /> Verified funding · {metrics.fundingEnvironment}
+            </span>
+            <strong className="display mt-2 block text-3xl tabular-nums [overflow-wrap:anywhere] sm:text-4xl">
+              BDT {(metrics.totalPaidMinor / 100).toLocaleString("en-BD", { minimumFractionDigits: 2 })}
+            </strong>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <div><strong className="block text-2xl tabular-nums">{metrics.uniqueContributors.toLocaleString("en-BD")}</strong>
+              <span className="text-sm text-blush">Unique contributors</span>
+            </div>
+            <span className="inline-flex items-center gap-2 rounded-full bg-blush px-4 py-3 text-sm font-semibold text-wine group-hover:bg-white">
+              View directory <ArrowUpRight size={16} aria-hidden />
+            </span>
+          </div>
+        </Card>
+      </Link>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {cards.map((card) => (
           <MetricCard key={card.label} {...card} />

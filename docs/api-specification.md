@@ -54,14 +54,14 @@ The P08 featured feed and P09 public listing require explicit `visibility: "publ
 | POST | `/funding` | Begin checkout | JWT | Member | Idempotency-Key and billing JSON below | 201 receipt with checkoutUrl, 200 replay or 202 pending | Active member, 409 on changed input |
 | POST | `/funding/ipn` | Server notification (P16) | Provider validation | Gateway | Form fields incl. tran_id, val_id, status, signature | 200 acknowledged or retryable 503 | Verify before credit, reject forged events, idempotent |
 | POST | `/funding/return/:outcome` | Browser return | Untrusted form | Gateway via browser | success, fail or cancel path, form identifiers | 303 to /funding with outcome and optional tranId | Attempt validation before redirect. No credit from browser fields. |
-| GET | `/funding` | Member ledger (P16) | JWT | Member | Paging | Paid name, amount, paidAt | Current environment, no receipt IDs or raw gateway data |
+| GET | `/funding` | Member ledger (P16) | JWT | Member | Paging | Verified contributions, recent five and summary | Member projection includes transaction reference only, no private receipt or gateway data |
 | GET | `/funding/checkout` | Recover existing checkout | JWT | Member | Idempotency-Key header | Owner-only replay or recovery code below | Scoped to payer and current environment, never initiates, 404 when missing |
 | GET | `/funding/my` | My attempts | JWT | Member | page 1–99999, pageSize 1–50 | Paged receipts, newest first | Always scoped to current payer |
 | GET | `/funding/reconciliation` | Unresolved queue | JWT | Admin | page, pageSize | Pending rows oldest first | No rejected initiations or gateway identifiers |
 | POST | `/funding/reconciliation/:tranId` | Gateway recheck | JWT | Admin | Empty request | Same as owner recheck | No status input or override |
 | POST | `/funding/:tranId/reconcile` | Check existing payment | JWT | Payer | Empty body, no query | 200 checked, re-read receipt | Never initiates. Shares checkout rate limit. |
 | GET | `/funding/:tranId` | Receipt state | JWT | Member | Transaction ID | Own receipt | Query by payer and transaction, otherwise 404 |
-| GET | `/dashboard/metrics` | Dashboard analytics | JWT | D,A,V | None | Role-scoped request status totals, 30 Dhaka-day request buckets; staff also receive activeDonors, donors receive assignedDonationCounts, totalAssigned and recentActivity | No-store; donor request counts are limited to their own requests; staff see aggregate totals only. Staff receive totalPaidMinor and fundingEnvironment. |
+| GET | `/dashboard/metrics` | Dashboard analytics | JWT | D,A,V | None | Role-scoped request status totals, 30 Dhaka-day request buckets; staff also receive activeDonors, donors receive assignedDonationCounts, totalAssigned and recentActivity | No-store; donor request counts are limited to their own requests; staff see aggregate totals only. Staff receive totalPaidMinor, uniqueContributors and fundingEnvironment. |
 | GET | `/dashboard/request-trends` | Optional graph | JWT | A | period=day/week/month, from, to | Ordered bucket/count pairs | Bounded range, local calendar, fill gaps |
 | POST | `/chat` | Donation education | Public | All | message | Answer and clinician notice | Rate and size limits, no records or model selection |
 
@@ -136,7 +136,7 @@ Both mutation routes recheck the active admin from MongoDB inside a transaction 
 
 IPN returns 200 for processed or matching repeated notifications, 400 for invalid fields, 404 for unknown transactions, 409 for conflicts, 413 for oversized forms and 503 with Retry-After 30 for temporary or unresolved verification. Acknowledgement does not imply payment. Owner reconciliation returns 404 for another payer. Never send validation IDs from the funding UI.
 
-`GET /api/funding/my` includes environment. Private receipts use pending, paid (Verified), failed, canceled and risk_hold with paidAt and verifiedAt on confirmed payments. `GET /api/funding` uses the same pagination as my and returns environment, page, pageSize, total, totalPaidMinor and items containing only payerName, amountMinor and paidAt. Active members only. Staff metrics sum the same verified BDT rows. See [state transitions](database-design.md#p16-funding-ledger).
+`GET /api/funding/my` includes environment. Private receipts use pending, paid (Verified), failed, canceled and risk_hold with paidAt and verifiedAt on confirmed payments. `GET /api/funding` uses the same pagination as my and returns environment, page, pageSize, total (transaction count), uniqueContributors, totalPaidMinor, items and recent (latest five independent of page). Both lists expose only payerName, amountMinor, tranId, paidAt, verifiedAt and state (paid). Sort by paidAt then tranId, both descending. Default page size 10. The directory modal uses this projection directly. A displayed reference grants no access to the owner-only receipt or payment recheck. Active members only. Staff metrics sum the same verified BDT rows. See [state transitions](database-design.md#p16-funding-ledger).
 
 ### P16.1 historical recovery
 

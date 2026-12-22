@@ -35,10 +35,11 @@ async function setup(t, empty = false) {
   const db = {
     collection(name) {
       if (name === "funding") return {
-        aggregate([match, group]) {
+        aggregate([match, group, summary]) {
           assert.deepEqual(match.$match, { environment: "sandbox", state: "paid", currency: "BDT", verifiedAt: { $type: "date" } });
-          assert.equal(group.$group.total.$sum, "$amountMinor");
-          return { toArray: async () => [{ total: 12345 }] };
+          assert.equal(group.$group.amount.$sum, "$amountMinor");
+          assert.equal(summary.$group.totalPaidMinor.$sum, "$amount");
+          return { toArray: async () => [{ totalPaidMinor: 12345, uniqueContributors: 2, total: 3 }] };
         },
       };
       if (name === "user")
@@ -155,6 +156,7 @@ test("staff receive real all-request totals and active donor counts", async (t) 
     assert(!("recentActivity" in metrics));
     assert.equal(metrics.totalRequests, 10);
     assert.equal(metrics.totalPaidMinor, 12345);
+    assert.equal(metrics.uniqueContributors, 2);
     assert.deepEqual(metrics.requestCounts, {
       pending: 3,
       inprogress: 2,

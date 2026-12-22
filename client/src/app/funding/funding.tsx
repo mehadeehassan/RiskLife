@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowUpRight, Banknote, CircleAlert, Clock3, CreditCard, HeartHandshake, LockKeyhole, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ContributionDialog, Directory, RecentContributors, money, type Contribution, type Ledger } from "./contributors";
 import { operationSlot, readOperation, reserve, validAmount } from "./operation";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -30,10 +31,6 @@ async function fundingRequest(path: string, options: RequestInit = {}) {
   });
 }
 
-function money(amount: number) {
-  return "BDT " + amount.toLocaleString("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
 function Status({ item }: { item: Receipt }) {
   if (item.state === "risk_hold") return <Badge variant="warning">Under review</Badge>;
   if (item.state === "paid") return <Badge variant="success">Verified</Badge>;
@@ -43,12 +40,7 @@ function Status({ item }: { item: Receipt }) {
   return <Badge variant="warning"><Clock3 aria-hidden="true" /> Pending</Badge>;
 }
 
-type Ledger = {
-  items: { payerName: string; amountMinor: number; paidAt: string }[];
-  totalPaidMinor: number; total: number; pageSize: number; environment: Environment;
-};
-
-function LedgerPanel({ refresh }: { refresh: number }) {
+function useDirectory(refresh: number) {
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
   const [ledger, setLedger] = useState<Ledger | null>();
@@ -58,48 +50,15 @@ function LedgerPanel({ refresh }: { refresh: number }) {
       setLedger(undefined);
       const response = await fundingRequest("?page=" + page);
       if (!response.ok) throw new Error();
-      const result = await response.json();
-      if (active) setLedger(result);
+      const result: Ledger = await response.json();
+      if (!active) return;
+      if (page > 1 && !result.items.length) setPage(1);
+      else setLedger(result);
     }
     void load().catch(() => { if (active) setLedger(null); });
     return () => { active = false; };
   }, [page, retry, refresh]);
-  return (
-    <section className="mt-9 min-w-0" aria-labelledby="ledger">
-      <h2 id="ledger" className="display mb-4 text-2xl text-wine sm:text-3xl">Verified community funding</h2>
-      {ledger === undefined && <Skeleton className="h-24" />}
-      {ledger === null && <Button variant="outline" onClick={() => setRetry(retry + 1)}>Retry ledger</Button>}
-      {ledger && <Card className="min-w-0 space-y-4">
-        <p className="break-words font-semibold tabular-nums text-wine">
-          {ledger.environment === "live" ? "Live" : "Sandbox"} total · {money(ledger.totalPaidMinor / 100)}
-        </p>
-        {!ledger.total && <p>No verified contributions yet.</p>}
-        {ledger.items.length > 0 && <table className="w-full table-fixed text-left text-sm [overflow-wrap:anywhere]">
-          <caption className="sr-only">Verified contributions in BDT</caption>
-          <thead className="text-muted-foreground">
-            <tr><th scope="col">Contributor and date</th><th scope="col" className="text-right">Amount</th></tr>
-          </thead>
-          <tbody>
-            {ledger.items.map((entry, index) => (
-              <tr key={index} className="border-t">
-                <td className="py-3">{entry.payerName}
-                  <time className="block text-xs text-muted-foreground" dateTime={entry.paidAt}>
-                    {formatBangladeshDateTime(entry.paidAt)}
-                  </time>
-                </td>
-                <td className="text-right font-semibold tabular-nums">{money(entry.amountMinor / 100)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>}
-        {ledger.total > ledger.pageSize && <nav aria-label="Ledger pages" className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous entries</Button>
-          <span>Page {page}</span>
-          <Button variant="outline" disabled={page * ledger.pageSize >= ledger.total} onClick={() => setPage(page + 1)}>Next entries</Button>
-        </nav>}
-      </Card>}
-    </section>
-  );
+  return { ledger, changePage: setPage, retry: () => setRetry((n) => n + 1) };
 }
 
 function HistoryPanel({ refresh, onChange, onEnvironment, queue = false }: {
@@ -300,6 +259,8 @@ export function Funding({ account, phone, notice, reference, admin }: {
   const [mode, setMode] = useState<Mode>("checking");
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const directory = useDirectory(refresh);
+  const [selected, setSelected] = useState<Contribution | null>(null);
   const [check, setCheck] = useState(0);
   const lock = useRef(false);
   const slot = useRef("");
@@ -427,6 +388,7 @@ export function Funding({ account, phone, notice, reference, admin }: {
 
       {notice && <ReturnResult key={notice + reference} notice={notice} reference={reference} onChange={recheck} onTerminal={changed} refresh={statusCheck} />}
 
+      <RecentContributors {...directory} open={setSelected} />
       <form onSubmit={submit} aria-busy={busy} className="grid min-w-0 items-start gap-5 xl:grid-cols-[1.55fr_1fr]">
         <Card className="min-w-0 p-5 sm:p-7">
           <fieldset disabled={!editable || busy} className="grid min-w-0 gap-4">
@@ -498,7 +460,7 @@ export function Funding({ account, phone, notice, reference, admin }: {
               <ArrowUpRight aria-hidden="true" />
             </Button>
             <p className="mt-4 text-xs leading-relaxed text-blush">
-              {environment === "sandbox" && "Test mode only."} Your account name, email and billing details are shared with SSLCommerz. Members can see your name, amount and date after verification.
+              {environment === "sandbox" && "Test mode only."} Your account name, email and billing details are shared with SSLCommerz. After verification, members can see your name, amount, transaction reference and payment and verification times.
             </p>
           </section>
           <aside className="space-y-4 px-2 text-sm leading-relaxed text-muted-foreground">
@@ -516,8 +478,9 @@ export function Funding({ account, phone, notice, reference, admin }: {
           </aside>
         </div>
       </form>
+      <Directory {...directory} open={setSelected} />
+      {selected && <ContributionDialog item={selected} close={() => setSelected(null)} />}
       <HistoryPanel refresh={refresh} onChange={recheck} onEnvironment={setEnvironment} />
-      <LedgerPanel refresh={refresh} />
       {admin && <HistoryPanel queue refresh={refresh} onChange={recheck} onEnvironment={setEnvironment} />}
     </div>
   );

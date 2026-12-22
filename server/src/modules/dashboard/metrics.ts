@@ -1,4 +1,4 @@
-import { totalPaidMinor } from "../funding/verification.ts";
+import { fundingSummary } from "../funding/ledger.ts";
 import { Router, type RequestHandler } from "express";
 import { ObjectId, type Db, type Document } from "mongodb";
 import { authorize } from "../../middleware/auth.ts";
@@ -164,11 +164,12 @@ export function dashboardMetricsRouter(db: Db, guard: RequestHandler, environmen
         ? Promise.resolve<number | undefined>(undefined)
         : db.collection("user").countDocuments({ role: "donor", status: "active" });
 
-    const [facets, assignedRows, donorTotal, activity] = await Promise.all([
+    const [facets, assignedRows, donorTotal, activity, funding] = await Promise.all([
       requestFacet,
       assignedStatuses,
       activeDonors,
       req.actor.role === "donor" ? recentActivity(db, userId) : [],
+      req.actor.role === "donor" ? undefined : fundingSummary(db, environment),
     ]);
     const facet = facets[0] ?? { statuses: [], dailyRequests: [] };
     const counts = statusCounts(facet.statuses);
@@ -185,7 +186,8 @@ export function dashboardMetricsRouter(db: Db, guard: RequestHandler, environmen
             totalAssigned: assigned.inprogress + assigned.done + assigned.canceled,
             recentActivity: activity,
           }
-        : { activeDonors: donorTotal ?? 0, totalPaidMinor: await totalPaidMinor(db, environment), fundingEnvironment: environment }),
+        : { activeDonors: donorTotal ?? 0, totalPaidMinor: funding?.totalPaidMinor,
+            uniqueContributors: funding?.uniqueContributors, fundingEnvironment: environment }),
     };
 
     res.set("Cache-Control", "no-store").json(response);

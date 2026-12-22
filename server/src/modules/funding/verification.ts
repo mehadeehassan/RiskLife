@@ -223,14 +223,3 @@ export async function reconcile(db: Db, settings: FundingSettings | null, send: 
     return finish(503, error instanceof Error && error.name === "TimeoutError" ? "timeout" : stage);
   }
 }
-
-export function paidFilter(environment: string) {
-  return { environment, state: "paid", currency: "BDT", verifiedAt: { $type: "date" } };
-}
-
-export async function totalPaidMinor(db: Db, environment: string) {
-  const [sum] = await db.collection("funding").aggregate<{ total: number }>([
-    { $match: paidFilter(environment) }, { $group: { _id: null, total: { $sum: "$amountMinor" } } },
-  ]).toArray();
-  return sum?.total ?? 0;
-}

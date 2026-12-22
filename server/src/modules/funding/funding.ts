@@ -6,7 +6,8 @@ import type { FundingSettings } from "../../config/env.ts";
 import { authorize } from "../../middleware/auth.ts";
 import { checkoutInput, checkoutUrlFor, startCheckout } from "./checkout.ts";
 
-import { merchant, paidFilter, reconcile, totalPaidMinor, transaction } from "./verification.ts";
+import { fundingDirectory } from "./ledger.ts";
+import { merchant, reconcile, transaction } from "./verification.ts";
 const keyPattern = /^[A-Za-z0-9_-]{16,100}$/;
 const projection = { paidAt: 1, verifiedAt: 1, checkoutStage: 1, _id: 0, tranId: 1, amountMinor: 1, currency: 1, state: 1, createdAt: 1, updatedAt: 1 };
 
@@ -15,7 +16,7 @@ export async function ensureFundingIndexes(db: Db) {
     { key: { tranId: 1 }, unique: true },
     { key: { environment: 1, valId: 1 }, unique: true, partialFilterExpression: { valId: { $type: "string" } } },
     { key: { environment: 1, bankTranId: 1 }, unique: true, partialFilterExpression: { bankTranId: { $type: "string" } } },
-    { key: { environment: 1, state: 1, paidAt: -1, _id: -1 } },
+    { key: { environment: 1, state: 1, paidAt: -1, tranId: -1 } },
     { key: { environment: 1, state: 1, createdAt: 1, _id: 1 } },
     { key: { payerId: 1, idempotencyKey: 1 }, unique: true },
     { key: { payerId: 1, environment: 1, createdAt: -1, _id: -1 } },
@@ -191,17 +192,8 @@ export function fundingRouter(
       }));
       return res.json({ items, total, page: Number(page), pageSize: Number(pageSize), environment });
     }
-    if (req.path === "/") {
-      const filter = paidFilter(environment);
-      const [rows, total, totalMinor] = await Promise.all([
-        funding.find(filter, { projection: { _id: 0, payerName: 1, amountMinor: 1, paidAt: 1 } })
-          .sort({ paidAt: -1, _id: -1 }).skip((Number(page) - 1) * Number(pageSize)).limit(Number(pageSize)).toArray(),
-        funding.countDocuments(filter),
-        totalPaidMinor(db, environment),
-      ]);
-      return res.json({ environment, totalPaidMinor: totalMinor, total, page: Number(page), pageSize: Number(pageSize),
-        items: rows.map(({ payerName, amountMinor, paidAt }) => ({ payerName, amountMinor, paidAt })) });
-    }
+    if (req.path === "/")
+      return res.json(await fundingDirectory(db, environment, Number(page), Number(pageSize)));
     const filter = { payerId: new ObjectId(req.actor.id), environment };
     const [rows, total] = await Promise.all([
       funding.find(filter, { projection }).sort({ createdAt: -1, _id: -1 })
