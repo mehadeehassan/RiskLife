@@ -181,10 +181,11 @@ P09 implementation status: request create/list/detail/my/history/edit/soft-cance
 
 - **Requirements** R39
 - **Objective and scope** Add accessible educational chat, server-only OpenAI client and usage restrictions.
+- **Progress note** Implemented as Original P17. The public homepage chat uses the stateless Express `POST /api/chat`, server-only OpenAI Responses API and fixed professional referral. See the Original P17 record in `AGENTS.md` for exact verification and remaining production constraints.
 - **Dependencies** P08
 - **Expected files or modules** C/components/donation-chat, S/modules/chat
 - **Acceptance** Plain guidance covers all four topics and includes a fixed professional referral.
-- **Verification** Mock API, test unsafe prompts, personal data, timeouts, keyboard access, quotas and approved staging smoke test.
+- **Verification** Mock API, test unsafe prompts, personal data, timeouts, keyboard access, quotas and approved staging smoke test. Automated checks must not call a live provider.
 - **Git milestone** `provide bounded donation education through OpenAI`
 
 ## P19 — Optional enhancements

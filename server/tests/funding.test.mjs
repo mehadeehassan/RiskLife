@@ -1423,6 +1423,22 @@ test("unknown, unsigned malformed and forged notifications cannot insert or chan
   assert.equal(rows[0].state, "pending");
 });
 
+test("public payment callbacks are throttled before additional provider verification", async (t) => {
+  const { proof, notify, calls, row } = await payment(t);
+  proof.failure = "timeout";
+
+  for (let index = 0; index < 59; index++)
+    assert.equal((await notify()).status, 503);
+  assert.equal((await notify({}, "return/success")).status, 303);
+
+  const providerCalls = calls.length;
+  const limited = await notify();
+  assert.equal(limited.status, 429);
+  assert(limited.headers.get("retry-after"));
+  assert.equal(calls.length, providerCalls);
+  assert.equal(row.state, "pending");
+});
+
 test("donors and volunteers cannot reconcile another payer's funding attempt", async (t) => {
   const { check, calls, row } = await payment(t);
   assert.equal((await check("other-donor")).status, 404);

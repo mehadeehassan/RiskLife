@@ -13,6 +13,7 @@ import { authRouter } from "./auth/routes.ts";
 import { dashboardMetricsRouter } from "./modules/dashboard/metrics.ts";
 import { donorsRouter, ensureDonorSearchIndex } from "./modules/users/donors.ts";
 import { ensureAdminControl, ensureUserManagementIndexes } from "./modules/users/management.ts";
+import { chatRouter } from "./modules/chat/chat.ts";
 
 async function start() {
   const { env, settings, funding, paymentDiagnosticMode, database } = createServerRuntime();
@@ -71,6 +72,7 @@ async function start() {
         dashboardMetricsRouter(db, guard, funding?.environment),
         donorsRouter(db),
         fundingRouter(db, guard, funding, env.clientOrigin),
+        chatRouter({ apiKey: env.openaiApiKey }),
       ),
     );
   } catch {

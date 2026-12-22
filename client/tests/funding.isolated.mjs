@@ -122,6 +122,17 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     if (url === checkoutUrl) return route.fulfill({ body: "Intercepted hosted checkout" });
     if (url.startsWith(origin + "/")) return route.continue();
     if (url === api + "/dashboard/metrics") {
+      if (role === "donor") {
+        return route.fulfill({ headers: { "Access-Control-Allow-Origin": origin }, json: {
+          role,
+          totalRequests: Object.values(dashboardCounts).reduce((sum, count) => sum + count, 0),
+          requestCounts: dashboardCounts,
+          assignedDonationCounts: dashboardCounts,
+          totalAssigned: Object.values(dashboardCounts).reduce((sum, count) => sum + count, 0),
+          dailyRequests: dashboardDailyRequests,
+          recentActivity: [],
+        } });
+      }
       return route.fulfill({ headers: { "Access-Control-Allow-Origin": origin }, json: {
         role,
         totalRequests: Object.values(dashboardCounts).reduce((sum, count) => sum + count, 0),
@@ -316,12 +327,15 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await rowPayAgain.waitFor();
   await rowCheckStatus.waitFor();
   assert.match(await rowCheckStatus.getAttribute("class"), /border-input/);
-  for (const width of [320, 375, 768, 1440]) {
+  for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
     for (const control of [rowPayAgain, rowCheckStatus]) {
       await control.waitFor({ state: "visible" });
-      const bounds = await control.boundingBox();
+      const bounds = await control.evaluate((element) => {
+        const { x, width: controlWidth } = element.getBoundingClientRect();
+        return { x, width: controlWidth };
+      });
       assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1, String(width));
     }
   }
@@ -345,7 +359,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   assert.match(await retryDialogElement.getAttribute("class"), /overflow-auto/);
   assert.match(await retryDialogElement.evaluate((element) =>
     element.ownerDocument.defaultView.getComputedStyle(element, "::backdrop").backdropFilter), /blur/);
-  for (const width of [320, 375, 768, 1440]) {
+  for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const dialogBounds = await retryDialogElement.boundingBox();
     assert(dialogBounds, String(width));
@@ -540,7 +554,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await followup.getByText("Replaced attempts", { exact: true }).click();
   await followup.getByText(/Paid through/).waitFor();
   assert.equal(await followup.getByRole("button", { name: "Recheck" }).count(), 1);
-  for (const width of [320, 375, 768, 1440]) {
+  for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
     for (const link of await followup.getByRole("link").all()) {
@@ -587,7 +601,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     await summary.getByRole("group", { name: label }).waitFor();
   await summary.getByText("BDT 126.00", { exact: true }).waitFor();
   await summary.getByText("4", { exact: true }).waitFor();
-  for (const width of [320, 375, 768, 1440]) {
+  for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     assert(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
     for (const cardGroup of await cardGroups.all()) {
@@ -752,7 +766,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   const bannerPayAgain = cancellationBanner.getByRole("button", { name: "Pay again" });
   const bannerCheckStatus = cancellationBanner.getByRole("button", { name: "Check status" });
   await bannerPayAgain.waitFor();
-  for (const width of [320, 375, 768, 1440]) {
+  for (const width of [320, 375, 768, 1024, 1440]) {
     await formPage.setViewportSize({ width, height: 900 });
     assert(await formPage.evaluate(() =>
       globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), String(width));
@@ -780,7 +794,7 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
   await retryPhone.waitFor();
   assert.equal(await retryPhone.inputValue(), "");
   const returnDialogElement = formPage.locator("dialog[aria-labelledby=retry-payment-title]");
-  for (const width of [320, 375, 768, 1440]) {
+  for (const width of [320, 375, 768, 1024, 1440]) {
     await formPage.setViewportSize({ width, height: 900 });
     const dialogBounds = await returnDialogElement.boundingBox();
     const phoneBounds = await retryPhone.boundingBox();
@@ -839,4 +853,17 @@ test("isolated funding UI guards, form, retries, checkout navigation and unverif
     .filter((key) => key.startsWith("risklife.funding."))), []);
   assert.deepEqual(await intentPage.evaluate(() => Object.keys(globalThis.sessionStorage)
     .filter((key) => key.startsWith("risklife.funding."))), []);
+
+  role = "donor";
+  await page.goto(origin + "/dashboard");
+  await page.getByText("Follow requests you created and the donations you accepted.").waitFor();
+  await page.getByRole("region", { name: "Donor activity" }).waitFor();
+  await page.getByText(/No recorded activity yet/).waitFor();
+  for (const width of [320, 375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert(
+      await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth),
+      `donor dashboard at ${width}px`,
+    );
+  }
 });

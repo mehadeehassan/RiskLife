@@ -418,8 +418,15 @@ export function fundingRouter(
     next();
   });
 
+  const limitPublicCallbacks = rateLimit({
+    windowMs: 60_000,
+    limit: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many payment callback requests. Try again later." },
+  });
   const form = urlencoded({ extended: false, limit: "16kb", parameterLimit: 100, inflate: false });
-  router.post("/ipn", form, async (req, res) => {
+  router.post("/ipn", limitPublicCallbacks, form, async (req, res) => {
     const result = await reconcile(db, settings, send, req.body, "ipn");
     if (result.httpStatus === 503) res.set("Retry-After", "30");
     res.status(result.httpStatus).json(result.httpStatus === 200
@@ -427,9 +434,10 @@ export function fundingRouter(
       : { error: "Notification not accepted." });
   });
 
-  router.post("/return/:outcome", form, async (req, res) => {
+  router.post("/return/:outcome", limitPublicCallbacks, form, async (req, res) => {
     const outcome = req.params.outcome;
-    if (!["success", "fail", "cancel"].includes(outcome)) return res.sendStatus(404);
+    if (typeof outcome !== "string" || !["success", "fail", "cancel"].includes(outcome))
+      return res.sendStatus(404);
     const page = new URL("/funding", clientOrigin);
     page.searchParams.set("outcome", outcome);
     const id = req.body?.tran_id;

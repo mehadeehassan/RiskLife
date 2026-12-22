@@ -33,6 +33,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
 
   return {
     imgbbKey: source.IMGBB_API_KEY?.trim(),
+    openaiApiKey: source.OPENAI_API_KEY?.trim() || undefined,
     port,
     clientOrigin: client.origin,
     mongoUri,

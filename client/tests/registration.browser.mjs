@@ -4,6 +4,36 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { chromium } from "playwright";
 
+const masterData = {
+  bloodGroups: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((label, index) => ({
+    code: `GROUP_${index + 1}`,
+    label,
+  })),
+  districts: Array.from({ length: 64 }, (_, index) => ({
+    code: String(index + 1),
+    name: `District ${index + 1}`,
+    nameBn: `District ${index + 1}`,
+  })),
+  upazilas: Array.from({ length: 495 }, (_, index) => ({
+    code: String(index + 1),
+    name: `Area ${index + 1}`,
+    nameBn: `Area ${index + 1}`,
+    districtId: String((index % 64) + 1),
+  })),
+  cityCorporations: Array.from({ length: 12 }, (_, index) => ({
+    code: String(index + 1),
+    name: `City ${index + 1}`,
+    nameBn: `City ${index + 1}`,
+    districtId: String((index % 64) + 1),
+  })),
+};
+
+function masterDataHeaders(route) {
+  return {
+    "access-control-allow-origin": route.request().headers().origin ?? "*",
+  };
+}
+
 // Run separately against the local Next server. Never submit to real providers.
 test("registration validation, location reset, upload retry, duplicate prevention and success", async (t) => {
   const browser = await chromium.launch();
@@ -22,6 +52,12 @@ test("registration validation, location reset, upload retry, duplicate preventio
   const delay = new Promise((resolve) => {
     release = resolve;
   });
+  await page.route("**/api/master-data", (route) =>
+    route.fulfill({
+      headers: masterDataHeaders(route),
+      json: masterData,
+    }),
+  );
   await page.route("**/api/uploads/avatar", (route) => {
     uploads++;
     return uploads === 1
@@ -135,7 +171,7 @@ test("registration validation, location reset, upload retry, duplicate preventio
   assert.deepEqual(errors, []);
 });
 
-test("registration waits for master data, surfaces an error and retries with the real API", async (t) => {
+test("registration waits for master data, surfaces an error and retries from a fixture", async (t) => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -144,18 +180,22 @@ test("registration waits for master data, surfaces an error and retries with the
   const wait = new Promise((resolve) => {
     release = resolve;
   });
-  await page.route(
-    "**/api/master-data",
-    async (route) => {
+  let requests = 0;
+  await page.route("**/api/master-data", async (route) => {
+    requests++;
+    if (requests === 1) {
       await wait;
-      await route.fulfill({
+      return route.fulfill({
         status: 503,
-        headers: { "access-control-allow-origin": "http://localhost:3000" },
+        headers: masterDataHeaders(route),
         json: {},
       });
-    },
-    { times: 1 },
-  );
+    }
+    return route.fulfill({
+      headers: masterDataHeaders(route),
+      json: masterData,
+    });
+  });
   await page.goto("http://localhost:3000/register");
   const submit = page.locator("button[type=submit]");
   await page.getByText(/Loading blood groups/).waitFor();
@@ -168,4 +208,5 @@ test("registration waits for master data, surfaces an error and retries with the
   assert.equal(await page.locator("select[name=districtId] option").count(), 65);
   assert.equal(await page.locator("input[name=bloodGroup]").count(), 8);
   assert(await submit.isEnabled());
+  assert.equal(requests, 2);
 });

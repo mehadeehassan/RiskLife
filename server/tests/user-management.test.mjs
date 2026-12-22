@@ -261,6 +261,14 @@ test("user list is admin-only, paged, filtered and excludes authentication field
   const { send } = await setup(t, [admin, active, blocked]);
 
   assert.equal((await send("/api/users")).status, 401);
+  assert.equal((await send(`/api/users/${active._id}/role`, {
+    method: "PATCH",
+    body: { role: "admin" },
+  })).status, 401);
+  assert.equal((await send(`/api/users/${active._id}/status`, {
+    method: "PATCH",
+    body: { status: "blocked" },
+  })).status, 401);
   for (const user of [active, blocked]) assert.equal((await send("/api/users", { user })).status, 403);
 
   const activeResponse = await send("/api/users", { user: admin, query: "?status=active&page=1&pageSize=1" });
@@ -356,23 +364,35 @@ test("role changes allow all six distinct transitions and reject invalid targets
 test("blocking revokes the existing session immediately and unblocking does not restore it", async (t) => {
   const admin = makeUser("admin");
   const donor = makeUser("donor");
-  const { send, state, base } = await setup(t, [admin, donor]);
+  const volunteer = makeUser("volunteer");
+  const { send, state, base } = await setup(t, [admin, donor, volunteer]);
 
   assert.equal((await send("/private", { user: donor })).status, 200);
   assert.equal((await send(`/api/users/${admin._id}/status`, { user: admin, method: "PATCH", body: { status: "blocked" } })).status, 403);
   assert.equal((await send(`/api/users/${donor._id}/status`, { user: donor, method: "PATCH", body: { status: "blocked" } })).status, 403);
+  assert.equal((await send(`/api/users/${donor._id}/status`, { user: volunteer, method: "PATCH", body: { status: "blocked" } })).status, 403);
   assert.equal((await send(`/api/users/${donor._id}/status`, { user: admin, method: "PATCH", body: { status: "suspended" } })).status, 400);
   assert.equal((await send(`/api/users/${donor._id}/status`, { user: admin, method: "PATCH", body: { status: "blocked", id: admin._id.toHexString() } })).status, 400);
 
   const blocked = await send(`/api/users/${donor._id}/status`, { user: admin, method: "PATCH", body: { status: "blocked" } });
   assert.equal(blocked.status, 200);
   assert.equal((await blocked.json()).activeAdminCount, 1);
+  assert.equal((await send(`/api/users/${donor._id}/status`, {
+    user: admin,
+    method: "PATCH",
+    body: { status: "blocked" },
+  })).status, 409);
   assert.equal((await send("/private", { user: donor })).status, 401);
   assert.equal([...state.sessions.values()].some((session) => session.userId.equals(donor._id)), false);
 
   const unblocked = await send(`/api/users/${donor._id}/status`, { user: admin, method: "PATCH", body: { status: "active" } });
   assert.equal(unblocked.status, 200);
   assert.equal((await unblocked.json()).activeAdminCount, 1);
+  assert.equal((await send(`/api/users/${donor._id}/status`, {
+    user: admin,
+    method: "PATCH",
+    body: { status: "active" },
+  })).status, 409);
   assert.equal((await send("/private", { user: donor })).status, 401);
 
   const refreshedSession = { _id: new ObjectId(), userId: donor._id, expiresAt: new Date(Date.now() + 60_000) };
@@ -382,6 +402,25 @@ test("blocking revokes the existing session immediately and unblocking does not 
     headers: { authorization: `Bearer ${refreshedToken}` },
   });
   assert.equal(response.status, 200);
+});
+
+test("role and status mutations reject malformed target IDs", async (t) => {
+  const admin = makeUser("admin");
+  const donor = makeUser("donor");
+  const { send, state } = await setup(t, [admin, donor]);
+
+  assert.equal((await send("/api/users/not-an-object-id/role", {
+    user: admin,
+    method: "PATCH",
+    body: { role: "admin" },
+  })).status, 400);
+  assert.equal((await send("/api/users/not-an-object-id/status", {
+    user: admin,
+    method: "PATCH",
+    body: { status: "blocked" },
+  })).status, 400);
+  assert.equal(state.users.get(donor._id.toHexString()).role, "donor");
+  assert.equal(state.users.get(donor._id.toHexString()).status, "active");
 });
 
 test("concurrent cross-blocks cannot remove both active administrators", async (t) => {

@@ -45,6 +45,12 @@ Liveness returns HTTP 200 and `{"status":"ok"}`. Readiness pings MongoDB and ret
 
 Run `node --test server/tests/*.test.mjs` for offline configuration, lifecycle and endpoint tests. These use simulated database behavior and require no credentials.
 
+### Donation education chat
+
+The homepage includes a public education chat for general blood-donation preparation, the donation process and aftercare. It is not a medical professional and cannot determine personal eligibility. For provider answers, create a project-scoped [OpenAI API key](https://platform.openai.com/api-keys), set `OPENAI_API_KEY` only in the ignored `server/.env`, and restart Express. Without the key, the API still starts and returns safe local guidance or an unavailable message with retry instructions. The chat is stateless; avoid entering personal or medical details.
+
+The server sends only bounded, contact-redacted questions to the OpenAI Responses API using a fixed model and instructions, no tools, storage disabled, a 12-second timeout and a 300-token output limit. It limits clients to five requests per minute and applies a process-local 500 provider-call daily ceiling. Configure project spending limits and alerts separately; the local ceiling is not shared across instances. Automated chat tests mock the provider: run `node --test server/tests/chat.test.mjs`. The Chromium test uses a loopback mock API and must run against an isolated production client build compiled with `NEXT_PUBLIC_API_URL=http://127.0.0.1:43987/api`; run `node --test --test-concurrency=1 client/tests/chat.browser.mjs` from that isolated copy to avoid touching an active `.next` directory.
+
 ## Root commands
 
 | Command | Purpose |
@@ -94,7 +100,7 @@ Run `node --test client/tests/*.test.mjs server/tests/*.test.mjs` for offline ch
 
 ### Notifications
 
-A single responsive, screen-reader-accessible toast region is mounted by the root layout. Client operations can use `toast.success`, `toast.error`, `toast.warning`, `toast.info` or `toast.loading` from `client/src/lib/toast-store.ts`; pass a stable `id` to update or deduplicate notices for one operation. Loading notices remain until updated or dismissed. Local field validation and background-fetch states stay inline, and payment notifications are not present until verified payment flows are implemented.
+A single responsive, screen-reader-accessible toast region is mounted by the root layout. Client operations can use `toast.success`, `toast.error`, `toast.warning`, `toast.info` or `toast.loading` from `client/src/lib/toast-store.ts`; pass a stable `id` to update or deduplicate notices for one operation. Loading notices remain until updated or dismissed. Local field validation and background-fetch states stay inline. Funding actions use the same notices for checkout and reconciliation outcomes, while return-page feedback is based on the authenticated payment receipt. No persistent notification center or backend notification service is specified.
 
 ### Dashboard access and tests
 
