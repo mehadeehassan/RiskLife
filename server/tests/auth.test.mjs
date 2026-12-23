@@ -124,12 +124,22 @@ test("issuer, audience, server-only defaults and protected fields", () => {
     }),
     ConfigurationError,
   );
+  const legacySecret = randomBytes(32).toString("base64");
+  assert.equal(
+    readAuthEnv({
+      ...config,
+      NODE_ENV: "production",
+      BETTER_AUTH_URL: "https://api.example.invalid",
+      BETTER_AUTH_SECRET: legacySecret,
+    }).secret,
+    legacySecret,
+  );
   assert.throws(
     () => readAuthEnv({
       ...config,
       NODE_ENV: "production",
       BETTER_AUTH_URL: "https://api.example.invalid",
-      BETTER_AUTH_SECRET: "weak-but-long-production-secret-1234567890",
+      BETTER_AUTH_SECRET: "a".repeat(64),
     }),
     ConfigurationError,
   );
