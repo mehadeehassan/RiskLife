@@ -143,10 +143,12 @@ Top-level rewrites send `/api/(.*)` to `server` first and every other path to
 route mounts remain unchanged. No service binding is required because the
 browser and Next.js server-side code call the public API URL.
 
-Both services install from the monorepo root with `npm ci --include=dev
---prefix ..`. This explicitly retains root and workspace development
-dependencies needed by the TypeScript, Tailwind and lint/build tooling even
-when Vercel sets `NODE_ENV=production` during installation.
+Both services' install command checks its current directory for the root
+`package-lock.json`, then checks the parent. This handles Vercel running a
+service install from either the repository root or that service's directory;
+it fails clearly if neither location contains the monorepo lockfile. The
+selected root install uses `npm ci --include=dev` so TypeScript, Tailwind and
+other workspace build tooling remain available when `NODE_ENV=production`.
 
 The client build command derives `NEXT_PUBLIC_API_URL` from Vercel system
 variables:

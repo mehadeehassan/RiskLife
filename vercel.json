@@ -4,14 +4,14 @@
     "client": {
       "root": "client/",
       "framework": "nextjs",
-      "installCommand": "npm ci --include=dev --prefix ..",
+      "installCommand": "if [ -f package-lock.json ]; then npm ci --include=dev; elif [ -f ../package-lock.json ]; then npm ci --include=dev --prefix ..; else echo 'Cannot find the monorepo package-lock.json' >&2; exit 1; fi",
       "buildCommand": "if [ \"$VERCEL_ENV\" = \"production\" ]; then export NEXT_PUBLIC_API_URL=\"https://$VERCEL_PROJECT_PRODUCTION_URL/api\"; else export NEXT_PUBLIC_API_URL=\"https://$VERCEL_URL/api\"; fi; npm run build --workspace=@risklife/client"
     },
     "server": {
       "root": "server/",
       "framework": "express",
       "entrypoint": "src/vercel.ts",
-      "installCommand": "npm ci --include=dev --prefix ..",
+      "installCommand": "if [ -f package-lock.json ]; then npm ci --include=dev; elif [ -f ../package-lock.json ]; then npm ci --include=dev --prefix ..; else echo 'Cannot find the monorepo package-lock.json' >&2; exit 1; fi",
       "buildCommand": "npm run build --workspace=@risklife/server"
     }
   },
