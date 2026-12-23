@@ -12,6 +12,14 @@ Use [semantic Tailwind tokens](client/src/app/globals.css) and the [shared contr
 
 After configuring Atlas, run `npm run seed:master-data --workspace=server` once per environment. The seed validates 8 blood groups, 64 districts, 495 upazilas and 12 city corporations before writing. Repeat after reviewing a snapshot update. It skips unchanged data, preserves disabled records and never deletes records or changes profiles. Do not run it on every server start. See [seed provenance](server/data/README.md) and [indexes](docs/database-design.md).
 
+For local dashboard fixtures only, run this command from the repository root in zsh. It prompts without echoing the password and keeps it only in the seed process environment. The script refuses any database other than `risklife`, production/Vercel environments and non-local Better Auth origins. It uses Better Auth signup, does not change existing users, and inserts private requests labeled as synthetic test data:
+
+```zsh
+read -r -s 'SEED_INITIAL_PASSWORD?Enter fresh initial password (hidden): ' && SEED_INITIAL_PASSWORD="$SEED_INITIAL_PASSWORD" npm run seed:local-development --workspace=server; seed_status=$?; unset SEED_INITIAL_PASSWORD; exit "$seed_status"
+```
+
+Do not add the password to `.env`, a command argument or shell history. Re-running skips existing donor accounts and exact marked requests. Private seeded requests are excluded from public request feeds and no alert integrations are called.
+
 The public [master data API](http://localhost:4000/api/master-data) supplies the homepage, registration, profile, request forms and design preview. It returns districts/upazilas and separately modeled city corporations. Request forms can use a city corporation in metropolitan districts without creating fake upazilas. The homepage blood group control filters the six featured results. Existing users retain blood labels and string location codes. Registration and profile updates accept either the canonical label or active blood-group code, then store the canonical label, so no account migration is needed.
 
 With Express running against the same seeded development database, run `node --env-file=server/.env --test server/tests/master-data.live.mjs`. It compares all API rows and district filters with the snapshot and attempts duplicate inserts inside transactions that always abort. Use a development database supporting transactions.

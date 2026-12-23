@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "seed:master-data": "node --env-file-if-exists=.env src/seed-master-data.ts",
+    "seed:local-development": "node --env-file-if-exists=.env src/seed-local-development.ts",
     "dev": "node --watch --env-file-if-exists=.env src/server.ts",
     "build": "tsc",
     "start": "node --env-file-if-exists=.env dist/server.js",
@@ -20,7 +21,8 @@
     "express-rate-limit": "^8.7.6",
     "jose": "^6.3.1",
     "mongodb": "^7.10.1",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "typescript": "^6.0.3"
   },
   "devDependencies": {
     "@types/cors": "^2.8.0",
