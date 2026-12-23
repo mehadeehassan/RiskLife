@@ -9,7 +9,7 @@ import { ObjectId } from "mongodb";
 import sharp from "sharp";
 import { createApp } from "../src/application.ts";
 import { avatarRouter } from "../src/modules/uploads/avatar.ts";
-import { usersRouter } from "../src/modules/users/profile.ts";
+import { usersRouter } from "../src/modules/uploads/users/profile.ts";
 
 async function setup(t) {
   const secret = randomUUID();

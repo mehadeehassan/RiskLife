@@ -1,8 +1,8 @@
 import { Router, json, type RequestHandler } from "express";
 import { ObjectId, type Db } from "mongodb";
-import { activeActor, actorProjection } from "../../middleware/auth.ts";
-import { profileProofPath, proofCookie, verifiedAvatar } from "../uploads/avatar.ts";
-import { validGroup, validArea } from "../master-data/master-data.ts";
+import { activeActor, actorProjection } from "../../../middleware/auth.ts";
+import { profileProofPath, proofCookie, verifiedAvatar } from "../avatar.ts";
+import { validGroup, validArea } from "../../master-data/master-data.ts";
 import { normalizeBangladeshPhone, validName } from "./validation.ts";
 import { userManagementRouter } from "./management.ts";
 

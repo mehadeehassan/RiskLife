@@ -5,7 +5,7 @@ import { once } from "node:events";
 import express from "express";
 import { errorHandler } from "../src/middleware/error-handler.ts";
 import { MongoRateLimitStore } from "../src/db/shared-state.ts";
-import { donorsRouter, ensureDonorSearchIndex } from "../src/modules/users/donors.ts";
+import { donorsRouter, ensureDonorSearchIndex } from "../src/modules/uploads/users/donors.ts";
 
 const groupRows = [
   { code: "A_POSITIVE", label: "A+", isActive: true },

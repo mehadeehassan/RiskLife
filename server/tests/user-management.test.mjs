@@ -14,7 +14,7 @@ import {
   bootstrapFirstAdmin,
   ensureAdminControl,
   userManagementRouter,
-} from "../src/modules/users/management.ts";
+} from "../src/modules/uploads/users/management.ts";
 
 const settings = readAuthEnv({
   BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),

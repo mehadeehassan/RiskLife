@@ -5,14 +5,14 @@ import { authRouter } from "./auth/routes.ts";
 import { authenticate } from "./middleware/auth.ts";
 import { ensureSharedStateIndexes } from "./db/shared-state.ts";
 import { avatarRouter } from "./modules/uploads/avatar.ts";
-import { usersRouter } from "./modules/users/profile.ts";
+import { usersRouter } from "./modules/uploads/users/profile.ts";
 import { requestsRouter, ensureRequestIndexes } from "./modules/requests/requests.ts";
 import { masterRouter } from "./modules/master-data/master-data.ts";
 import { dashboardMetricsRouter } from "./modules/dashboard/metrics.ts";
-import { donorsRouter, ensureDonorSearchIndex } from "./modules/users/donors.ts";
+import { donorsRouter, ensureDonorSearchIndex } from "./modules/uploads/users/donors.ts";
 import { fundingRouter, ensureFundingIndexes } from "./modules/funding/funding.ts";
 import { chatRouter } from "./modules/chat/chat.ts";
-import { ensureAdminControl, ensureUserManagementIndexes } from "./modules/users/management.ts";
+import { ensureAdminControl, ensureUserManagementIndexes } from "./modules/uploads/users/management.ts";
 
 export async function createRuntimeApp(
   runtime = createServerRuntime(),

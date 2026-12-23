@@ -7,7 +7,7 @@ import {
   validCityCorporation,
   validGroup,
 } from "../master-data/master-data.ts";
-import { normalizeBangladeshPhone } from "../users/validation.ts";
+import { normalizeBangladeshPhone } from "../uploads/users/validation.ts";
 import {
   bangladeshLocalDateTimeToUtc,
   utcToBangladeshLocalDateTime,

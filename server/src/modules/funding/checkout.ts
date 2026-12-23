@@ -1,5 +1,5 @@
 import type { FundingSettings } from "../../config/env.ts";
-import { normalizeBangladeshPhone, validName } from "../users/validation.ts";
+import { normalizeBangladeshPhone, validName } from "../uploads/users/validation.ts";
 
 export const checkoutFailureCategories = [
   "gateway_configuration_missing",

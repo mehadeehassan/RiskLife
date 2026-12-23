@@ -1,6 +1,6 @@
 import type { Db } from "mongodb";
 import { validGroup, validArea } from "../modules/master-data/master-data.ts";
-import { validName } from "../modules/users/validation.ts";
+import { validName } from "../modules/uploads/users/validation.ts";
 import type { RequestHandler } from "express";
 import { proofCookie, proofPath, verifiedAvatar } from "../modules/uploads/avatar.ts";
 import type { AuthSettings } from "../config/env.ts";
