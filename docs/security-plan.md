@@ -108,3 +108,33 @@ Both metrics and history use the active account from the live bearer guard. Only
 ## P12 public donor directory
 
 The public GET `/api/donors` accepts only the documented bloodGroup, districtId, upazilaId and bounded paging parameters. Limit searches to 30 per IP per minute per process; use shared enforcement at trusted ingress before scaling replicas. Require all three search filters and revalidate the active blood group, district and matching active upazila in MongoDB; never trust client roles or status. The query itself fixes `role: "donor"` and `status: "active"`. Use an explicit inclusion projection and serialize only donor name, nullable avatar URL, blood group and area codes. Do not expose `_id`, email, phone, role, status or Better Auth data. Responses are no-store. No donor query runs until explicit user submission, and filter changes do not trigger it. Reject repeated, unknown, malformed, missing and invalid query values with a safe 400 response; database errors use the central sanitized handler.
+
+## P19 local verification and deployment gates
+
+Locally, Next document routes use a per-request nonce CSP; Express applies API-only CSP and standard security headers before CORS and routes. Regression tests cover nonce uniqueness, the configured API origin, response headers, allowed/disallowed origins, preflight, and rejection of spoofed forwarded IPs when `TRUST_PROXY_HOPS=0`. The default remains zero. `client/next.config.ts` disables only Next.js's idle development indicator; the supported Next.js configuration preserves compile/runtime diagnostics and Insights.
+
+These local checks do not establish production ingress behavior. HSTS is intentionally absent from the application until the HTTPS-terminating ingress and public hostname are identified. Before enabling it, verify HTTPS and redirects at that ingress, then check `Strict-Transport-Security` on the deployed frontend/API and all relevant error responses. Do not infer a provider or configure HSTS at an unknown layer.
+
+Before setting `TRUST_PROXY_HOPS` above zero, document every proxy between clients and Express, the exact hop count, and network controls that prevent direct API access or forwarded-header spoofing. Exercise the deployed path with controlled synthetic client addresses and confirm the rate-limit identity. A local one-hop test verifies Express behavior only, not a deployment topology.
+
+The built-in IP rate limits and the chat's 500-provider-calls-per-UTC-day ceiling are per process. Before running multiple replicas, select and test shared rate-limit and quota storage (including outage behavior and atomic increments); provider project spending limits/alerts remain separate. No distributed quota is claimed.
+
+P19's local synthetic profile and route-manifest bundle sizes are exploratory measurements only. Production load testing requires an approved isolated deployment, representative synthetic traffic, a defined concurrency/ramp/duration and observable database/provider dependencies; do not send load to production or infer capacity from loopback fixtures. Cache-aware route transfer needs deployed compression/cache headers and cold/warm browser network traces for the homepage, public routes, auth, dashboards and funding, with a documented budget/baseline before judging size. Manifest gzip/Brotli totals include shared assets per route and model no browser cache.
+
+Finally, deployed authorization/security verification needs an explicitly isolated staging environment, disposable synthetic member/Staff identities, mock or Sandbox-only dependencies, and permission to exercise guest/donor/Volunteer/Admin denial and success paths. Do not use shared/production accounts, databases, payments or provider credentials for P19 regression. Production topology, these deployment checks and optional R40–R42 remain outside the locally verified scope; P19 is partial until its mandatory checks are reviewed.
+
+| P19 area | Classification | Evidence and safe next step |
+|---|---|---|
+| Application CSP/security headers and CORS | Completed and verified locally | Unit and isolated production-browser tests cover nonce CSP, configured API origin, standard headers, allowed/disallowed origins and preflight. Recheck all success/error responses at the deployed hosts. |
+| Production ingress headers and HSTS | Blocked by missing deployment information | Application-level headers are verified; HSTS is not set by the app. Obtain the ingress provider, public hostnames, TLS termination point and edge configuration owner; verify HTTPS/redirects and HSTS at the edge without testing an unknown host. |
+| Actual trusted proxy configuration | Blocked by missing deployment information | Default `TRUST_PROXY_HOPS=0` and local anti-spoof tests pass. Obtain each proxy hop and proof that clients cannot bypass the trusted ingress, then verify rate-limit identity with controlled synthetic source addresses. |
+| Multi-replica rate-limit enforcement | Requires a future infrastructure decision | Current stores are process-local. Decide on a shared limiter store and test atomic limits, replica consistency and store-outage behavior before enabling multiple replicas. |
+| Shared Gemini daily quota | Requires a future infrastructure decision | The 500-call ceiling is per process. Choose shared quota accounting and its failure/alert policy; validate it with a mocked provider, not live calls. Provider-project spend limits remain separate. |
+| Production load testing | Blocked by missing deployment information | Obtain an approved isolated staging URL, replica/DB topology, safe synthetic data and a traffic window/limit. Define ramp, duration and observability first; never load-test production or infer capacity from the loopback profile. |
+| Cache-aware route transfer baseline | Blocked by missing deployment information | Obtain deployed CDN/compression/cache policy and URLs. Capture cold/warm browser network traces for major public, auth, dashboard and funding routes; agree on budgets/baselines before classifying bundle size. |
+| Deployed authorization/security checks | Completed and verified locally; deployment verification required | Synthetic local fixtures and offline authorization regressions pass. Once isolated staging and test identities are authorized, exercise guest/donor/Volunteer/Admin success and denial paths with mock/Sandbox-only integrations and no production records. |
+
+The provider-neutral [production deployment guide](production-deployment-guide.md)
+records the exact configuration, secret, proxy, database, backup, monitoring,
+CI/release and post-deployment smoke-test procedure. It does not claim a
+production deployment or external provider configuration.

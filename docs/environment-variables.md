@@ -4,6 +4,7 @@ The API requires `MONGODB_URI`, `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` on th
 
 | Exact name | Application | Purpose | Exposure | Obtain from | First use |
 |---|---|---|---|---|---|
+| `NODE_ENV` | Server | Standard runtime mode; set `production` in hosted environments | Nonsecret server | Hosting runtime | P03 |
 | `NEXT_PUBLIC_API_URL` | Client | Absolute API base including `/api`, locally `http://localhost:4000/api` | Public, build time | Express deployment URL | P04 |
 | `PORT` | Server | Listening port, default 4000 | Nonsecret server | Host runtime or local default | Setup, retain |
 | `CLIENT_ORIGIN` | Server | Exact Next origin, locally `http://localhost:3000`, trusted browser and return destination | Public, server config | Frontend host | Setup, extend P04 |
@@ -19,6 +20,10 @@ The API requires `MONGODB_URI`, `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` on th
 | `PAYMENT_DIAGNOSTIC_MODE` | Server | Enables isolated local Sandbox diagnostics only | Nonsecret server | Set only in ignored `server/.env.payment-test` | P16.7 |
 | `GEMINI_API_KEY` | Server | Google Gemini Developer API education calls; required to enable provider responses | Secret | [Google AI Studio API keys](https://aistudio.google.com/app/apikey) | Original P17 / roadmap P18 |
 | `GEMINI_MODEL` | Server | Gemini Interactions model; defaults to stable low-cost `gemini-3.5-flash-lite` | Nonsecret | Supported models in [Gemini API documentation](https://ai.google.dev/gemini-api/docs/models) | Original P17 / roadmap P18 |
+
+See the [production deployment guide](production-deployment-guide.md) for
+host-neutral provisioning, URL consistency, secret generation, backup,
+monitoring, CI/release and launch checks.
 
 ## Provisioning sequence
 

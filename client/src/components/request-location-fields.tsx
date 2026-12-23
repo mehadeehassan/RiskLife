@@ -1,6 +1,6 @@
 "use client";
 
-import { NativeSelect } from "@/components/ui/fields";
+import { DropdownSelect, NativeSelect } from "@/components/ui/fields";
 import type { Choices, RequestLocationType } from "@/lib/master-data";
 
 export type RequestLocationValue = {
@@ -37,8 +37,9 @@ export function RequestLocationFields({
     <>
       <label className="grid gap-1.5 text-sm font-semibold">
         District
-        <NativeSelect
+        <DropdownSelect
           name="districtId"
+          aria-label="District"
           required
           value={value.districtId}
           disabled={disabled}
@@ -57,7 +58,7 @@ export function RequestLocationFields({
               {district.name}
             </option>
           ))}
-        </NativeSelect>
+        </DropdownSelect>
       </label>
       <label className="grid gap-1.5 text-sm font-semibold">
         Location type
@@ -80,8 +81,9 @@ export function RequestLocationFields({
       </label>
       <label className="grid gap-1.5 text-sm font-semibold">
         {areaName}
-        <NativeSelect
+        <DropdownSelect
           name={value.locationType === "upazila" ? "upazilaId" : "cityCorporationId"}
+          aria-label={areaName}
           required
           value={areaId}
           disabled={disabled || !value.districtId || areas.length === 0}
@@ -102,7 +104,7 @@ export function RequestLocationFields({
               {area.name}
             </option>
           ))}
-        </NativeSelect>
+        </DropdownSelect>
       </label>
       <input
         type="hidden"

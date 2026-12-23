@@ -6,7 +6,7 @@ import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/fields";
+import { DropdownSelect, NativeSelect } from "@/components/ui/fields";
 import { apiBase } from "@/lib/identity";
 import { useMasterData } from "@/lib/master-data";
 import { toast } from "@/lib/toast-store";
@@ -155,8 +155,9 @@ export function DonorSearch() {
               </label>
               <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 District
-                <NativeSelect
+                <DropdownSelect
                   name="districtId"
+                  aria-label="District"
                   required
                   value={filters.districtId}
                   disabled={state === "loading"}
@@ -174,12 +175,13 @@ export function DonorSearch() {
                       {district.name}
                     </option>
                   ))}
-                </NativeSelect>
+                </DropdownSelect>
               </label>
               <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 Upazila
-                <NativeSelect
+                <DropdownSelect
                   name="upazilaId"
+                  aria-label="Upazila"
                   required
                   value={filters.upazilaId}
                   disabled={state === "loading" || !filters.districtId || !upazilas.length}
@@ -193,7 +195,7 @@ export function DonorSearch() {
                       {upazila.name}
                     </option>
                   ))}
-                </NativeSelect>
+                </DropdownSelect>
               </label>
             </div>
             <div className="mt-6 flex flex-wrap gap-3 border-t border-border/70 pt-5">

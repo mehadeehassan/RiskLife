@@ -802,6 +802,32 @@ test("global donation education chat persists across routes and fits responsive 
     const sendBounds = await sendButton.boundingBox();
     assert(sendBounds && sendBounds.x >= 0 && sendBounds.x + sendBounds.width <= width + 1,
       `send button exceeds ${width}px viewport`);
+    const panelBounds = await panel.boundingBox();
+    const educationNoticeBounds = await panel.getByRole("note").boundingBox();
+    const privacyNoticeBounds = await panel.getByText(
+      "Avoid sharing personal details.",
+      { exact: true },
+    ).boundingBox();
+    const conversationBounds = await chat.boundingBox();
+    assert(panelBounds && educationNoticeBounds && privacyNoticeBounds && conversationBounds);
+    assert(
+      educationNoticeBounds.y >= panelBounds.y &&
+        educationNoticeBounds.y + educationNoticeBounds.height <= panelBounds.y + panelBounds.height,
+      `education notice stays visible inside the panel at ${width}px`,
+    );
+    assert(
+      privacyNoticeBounds.y >= panelBounds.y &&
+        privacyNoticeBounds.y + privacyNoticeBounds.height <= panelBounds.y + panelBounds.height,
+      `privacy notice stays visible inside the panel at ${width}px: ${JSON.stringify({
+        panelBounds,
+        privacyNoticeBounds,
+        conversationBounds,
+      })}`,
+    );
+    assert(
+      conversationBounds.height >= 208,
+      `conversation keeps at least 208px of height at ${width}px`,
+    );
   }
   await page.getByRole("button", { name: "Minimize donation education chat" }).click();
   for (const width of [320, 375, 768, 1024, 1440]) {

@@ -7,7 +7,7 @@ import { DonationRequestSummary } from "@/components/donation-request-summary";
 import { RequestRowsSkeleton } from "@/components/loading-skeletons";
 import { Card } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/fields";
+import { DropdownSelect, NativeSelect } from "@/components/ui/fields";
 import { useMasterData, type RequestLocationType } from "@/lib/master-data";
 import { apiBase } from "@/lib/identity";
 import type { DonationRequest } from "@/lib/donation-requests";
@@ -105,8 +105,9 @@ export function DonationRequestList() {
             </label>
             <label className="grid gap-1.5 text-sm font-semibold">
               District
-              <NativeSelect
+              <DropdownSelect
                 name="districtId"
+                aria-label="District"
                 value={districtId}
                 onChange={(event) => {
                   setDistrictId(event.target.value);
@@ -122,7 +123,7 @@ export function DonationRequestList() {
                     {district.name}
                   </option>
                 ))}
-              </NativeSelect>
+              </DropdownSelect>
             </label>
             <label className="grid gap-1.5 text-sm font-semibold">
               Location type
@@ -149,8 +150,9 @@ export function DonationRequestList() {
             </label>
             <label className="grid gap-1.5 text-sm font-semibold">
               {locationType === "cityCorporation" ? "City corporation" : "Upazila"}
-              <NativeSelect
+              <DropdownSelect
                 name={locationType === "cityCorporation" ? "cityCorporationId" : "upazilaId"}
+                aria-label={locationType === "cityCorporation" ? "City corporation" : "Upazila"}
                 value={selectedAreaId}
                 disabled={!districtId || !locationType || locations.length === 0}
                 onChange={(event) => {
@@ -170,7 +172,7 @@ export function DonationRequestList() {
                     {area.name}
                   </option>
                 ))}
-              </NativeSelect>
+              </DropdownSelect>
             </label>
           </div>
         </section>

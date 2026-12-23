@@ -192,6 +192,7 @@ P09 implementation status: request create/list/detail/my/history/edit/soft-cance
 
 - **Requirements** R40 R41 R42
 - **Objective and scope** If core passes, add motion, printable search and admin trends. Record each deferral independently.
+- **Progress note** Local P19 security, CSP/header, regression, responsive, synthetic profiling and route-bundle checks are recorded in `AGENTS.md`. The chatbot's required education/privacy notices and the idle Next.js development indicator are corrected and locally verified. Optional R40–R42 remain deferred. P19 is still **partial** until the deployed ingress/HSTS and proxy topology, multi-replica limits, deployed authorization, production load and cache-aware transfer behavior are verified.
 - **Dependencies** P12 P17 P18
 - **Expected files or modules** C/components, C/app/(public)/search, dashboard/page.tsx, S/modules/dashboard
 - **Acceptance** Each chosen enhancement is independently usable and safe. Core works without all three.
@@ -202,6 +203,7 @@ P09 implementation status: request create/list/detail/my/history/edit/soft-cance
 
 - **Requirements** R43 R44 R45
 - **Objective and scope** Verify real deployments, audit repository and package documentation, assemble private submission.
+- **Preparation note** The provider-neutral [production deployment guide](production-deployment-guide.md) records environment, architecture, security, database, CI, monitoring, rollback and launch checks. Repository-local production URL validation, standard error pages and CI workflow are prepared. Actual hosting, TLS/HSTS, proxy topology, production credentials, data, monitoring and deployment execution remain pending and must not be inferred.
 - **Dependencies** P19 decision and all required work
 - **Expected files or modules** README.md, deployment settings, release checklist
 - **Acceptance** Live routes and authentication survive reload. Evidence and submission fields meet the confirmed rubric.

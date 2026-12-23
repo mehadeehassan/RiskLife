@@ -28,6 +28,8 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
   ) {
     throw new ConfigurationError("CLIENT_ORIGIN must be an HTTP or HTTPS origin without a path.");
   }
+  if (source.NODE_ENV === "production" && client.protocol !== "https:")
+    throw new ConfigurationError("CLIENT_ORIGIN must use HTTPS in production.");
 
   const mongoUri = source.MONGODB_URI?.trim();
   if (!mongoUri) throw new ConfigurationError("MONGODB_URI is required in the server environment.");

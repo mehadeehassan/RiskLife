@@ -3,7 +3,7 @@
 import type { Choices } from "@/lib/master-data";
 
 import { useState } from "react";
-import { NativeSelect } from "@/components/ui/fields";
+import { DropdownSelect } from "@/components/ui/fields";
 import type { Actor } from "@/lib/identity";
 
 const label = "grid min-w-0 gap-1.5 text-sm font-semibold [&_select]:font-normal";
@@ -38,8 +38,9 @@ export function DonorFields({ user, data }: { user?: Actor; data: Choices }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={label}>
           District
-          <NativeSelect
+          <DropdownSelect
             name="districtId"
+            aria-label="District"
             required
             value={district}
             onChange={(e) => setDistrict(e.target.value)}
@@ -50,13 +51,14 @@ export function DonorFields({ user, data }: { user?: Actor; data: Choices }) {
                 {d.name}
               </option>
             ))}
-          </NativeSelect>
+          </DropdownSelect>
         </label>
         <label className={label}>
           Upazila
-          <NativeSelect
+          <DropdownSelect
             key={district}
             name="upazilaId"
+            aria-label="Upazila"
             required
             disabled={!district}
             defaultValue={district === user?.districtId ? (user?.upazilaId ?? "") : ""}
@@ -69,7 +71,7 @@ export function DonorFields({ user, data }: { user?: Actor; data: Choices }) {
                   {d.name}
                 </option>
               ))}
-          </NativeSelect>
+          </DropdownSelect>
         </label>
       </div>
     </>

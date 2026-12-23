@@ -42,6 +42,25 @@ test("invalid settings fail without echoing their values", () => {
   }
 });
 
+test("production frontend origin requires HTTPS", () => {
+  assert.equal(
+    readEnv({
+      ...local,
+      NODE_ENV: "production",
+      CLIENT_ORIGIN: "https://risklife.example",
+    }).clientOrigin,
+    "https://risklife.example",
+  );
+  assert.throws(
+    () => readEnv({
+      ...local,
+      NODE_ENV: "production",
+      CLIENT_ORIGIN: "http://risklife.example",
+    }),
+    (error) => error instanceof ConfigurationError && /HTTPS/.test(error.message),
+  );
+});
+
 test("missing URI stops the process before listening", () => {
   const result = spawnSync(process.execPath, [join(import.meta.dirname, "../src/server.ts")],
     { env: {}, encoding: "utf8", timeout: 5000 });

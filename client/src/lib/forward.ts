@@ -1,8 +1,9 @@
 // The shared Atlas pool and the only signing authority live in Express.
+import { apiBase } from "./identity";
+
 export async function forward(request: Request) {
   const started = Date.now();
   const url = new URL(request.url);
-  const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
   const headers = new Headers();
   for (const name of ["content-type", "origin", "cookie", "sec-fetch-site", "authorization"]) {
     const value = request.headers.get(name);
@@ -14,7 +15,7 @@ export async function forward(request: Request) {
   }
 
   try {
-    const upstream = await fetch(base + url.pathname.slice(4) + url.search, {
+    const upstream = await fetch(apiBase + url.pathname.slice(4) + url.search, {
       method: request.method,
       headers,
       body: write ? request.body : undefined,

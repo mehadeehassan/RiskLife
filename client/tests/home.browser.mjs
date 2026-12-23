@@ -61,6 +61,25 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
     }),
   );
   await page.goto("http://localhost:3000/");
+  const primaryLinks = page.locator('header [data-testid="primary-navigation"]').getByRole("link");
+  assert.deepEqual(
+    await primaryLinks.evaluateAll((links) =>
+      links.map((link) => ({
+        label: link.textContent?.trim(),
+        href: link.getAttribute("href"),
+        current: link.getAttribute("aria-current"),
+      })),
+    ),
+    [
+      { label: "Home", href: "/", current: "page" },
+      { label: "Find Donor", href: "/search", current: null },
+      {
+        label: "Request Donation",
+        href: "/dashboard/create-donation-request",
+        current: null,
+      },
+    ],
+  );
   assert.equal(
     await page.getByRole("link", { name: /Search donors/ }).getAttribute("href"),
     "/search",
@@ -97,6 +116,8 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
       await page.getByRole("button", { name: "Open menu" }).click();
       await fits();
     }
+    assert.equal(await primaryLinks.count(), 3);
+    for (const link of await primaryLinks.all()) assert(await link.isVisible());
     await page.emulateMedia({ reducedMotion: "reduce" });
     assert.equal(
       await hero
@@ -109,7 +130,14 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
     for (const href of ["/login", "/register"])
       assert(await page.locator('header a[href="' + href + '"]').isVisible());
     assert.equal(await page.locator('header a[href="/dashboard"]').count(), 0);
-    await page.locator('header a[href="#requests"]').click();
+    await page.locator('header a[href="/search"]').click();
+    await page.waitForURL("**/search");
+    await page.getByRole("heading", { name: "Find a donor near you" }).waitFor();
+    assert.equal(
+      await page.locator('header a[href="/search"]').getAttribute("aria-current"),
+      "page",
+    );
+    await page.goto("http://localhost:3000/");
     if (width < 1024) assert(await page.getByRole("button", { name: "Open menu" }).isVisible());
     assert(await page.locator("footer").isVisible());
   }

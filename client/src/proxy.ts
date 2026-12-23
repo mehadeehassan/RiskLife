@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { buildContentSecurityPolicy } from "@/lib/security-policy";
+import { apiBase } from "@/lib/identity";
 
 export function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
@@ -12,7 +13,7 @@ export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const policy = buildContentSecurityPolicy(
     nonce,
-    process.env.NEXT_PUBLIC_API_URL,
+    apiBase,
     process.env.NODE_ENV === "development",
   );
   headers.set("x-nonce", nonce);

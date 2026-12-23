@@ -14,7 +14,34 @@ export type Actor = {
 export type Identity =
   { state: "active"; user: Actor } | { state: "anonymous" | "expired" | "blocked" | "unavailable" };
 
-export const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const localApiBase = "http://localhost:4000/api";
+
+export function resolveApiBase(value: string | undefined, production: boolean) {
+  const configured = value ?? (production ? undefined : localApiBase);
+  if (!configured)
+    throw new Error("NEXT_PUBLIC_API_URL is required in production.");
+  const url = URL.parse(configured);
+  const loopbackHttp =
+    url?.protocol === "http:" &&
+    ["localhost", "127.0.0.1"].includes(url.hostname);
+  if (
+    !url ||
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    (url.pathname !== "/api" && url.pathname !== "/api/") ||
+    url.search ||
+    url.hash ||
+    (production && url.protocol !== "https:" && !loopbackHttp)
+  )
+    throw new Error("NEXT_PUBLIC_API_URL must be an absolute HTTP(S) API base ending in /api.");
+  return url.origin + "/api";
+}
+
+export const apiBase = resolveApiBase(
+  process.env.NEXT_PUBLIC_API_URL,
+  process.env.NODE_ENV === "production",
+);
 
 export function authFailure(status: number): Identity {
   if (status === 401) return { state: "expired" };

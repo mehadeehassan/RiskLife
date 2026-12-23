@@ -17,17 +17,15 @@ export function Navigation({ user }: { user: Actor | null }) {
   const links = [
     { label: "Home", href: "/", active: pathname === "/" },
     {
-      label: "Featured",
-      href: pathname === "/" ? "#requests" : "/#requests",
-      active: false,
+      label: "Find Donor",
+      href: "/search",
+      active: pathname === "/search",
     },
     {
-      label: "Donation requests",
-      href: "/donation-requests",
-      active: pathname.startsWith("/donation-requests"),
+      label: "Request Donation",
+      href: "/dashboard/create-donation-request",
+      active: pathname === "/dashboard/create-donation-request",
     },
-    { label: "Blood groups", href: pathname === "/" ? "#groups" : "/#groups", active: false },
-    { label: "How it works", href: pathname === "/" ? "#about" : "/#about", active: false },
   ];
   return (
     <header
@@ -62,7 +60,10 @@ export function Navigation({ user }: { user: Actor | null }) {
           aria-label="Main"
           className={`${open ? "flex" : "hidden"} w-full flex-col gap-4 text-sm font-semibold lg:flex lg:w-auto lg:flex-1 lg:flex-row lg:items-center`}
         >
-          <div className="flex flex-col gap-1 lg:mx-auto lg:flex-row lg:gap-6 xl:gap-9">
+          <div
+            data-testid="primary-navigation"
+            className="flex flex-col gap-1 lg:mx-auto lg:flex-row lg:gap-6 xl:gap-9"
+          >
             {links.map(({ label, href, active }) => (
               <Link
                 key={label}

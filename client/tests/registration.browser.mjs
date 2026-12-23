@@ -89,7 +89,7 @@ test("registration validation, location reset, upload retry, duplicate preventio
     );
   }
   const field = (name) => page.locator(`[name="${name}"]`);
-  const submit = page.locator("button[type=submit]");
+  const submit = page.locator("main form").locator('button[type="submit"]');
   const alert = page.locator("main [role=alert]");
   await submit.click();
   assert.equal((await page.locator("input:invalid").count()) > 0, true);
@@ -141,7 +141,7 @@ test("registration validation, location reset, upload retry, duplicate preventio
   await submit.click();
   await sent;
   assert(await submit.isDisabled());
-  await page.locator("form").evaluate((form) => form.requestSubmit());
+  await page.locator("main form").evaluate((form) => form.requestSubmit());
   release();
   await page
     .locator('[data-toast-kind="error"]')
@@ -197,7 +197,7 @@ test("registration waits for master data, surfaces an error and retries from a f
     });
   });
   await page.goto("http://localhost:3000/register");
-  const submit = page.locator("button[type=submit]");
+  const submit = page.locator("main form").locator('button[type="submit"]');
   await page.getByText(/Loading blood groups/).waitFor();
   assert(await submit.isDisabled());
   release();

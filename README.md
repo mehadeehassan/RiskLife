@@ -20,6 +20,11 @@ With Express running against the same seeded development database, run `node --e
 
 Start with the [requirements matrix](docs/requirements-matrix.md) and [20-prompt roadmap](docs/development-roadmap.md). The [architecture](docs/system-architecture.md), [data model](docs/database-design.md), [API](docs/api-specification.md), [security controls](docs/security-plan.md) and [environment settings](docs/environment-variables.md) document implemented decisions and remaining phases.
 
+For a provider-neutral production preparation checklist, environment
+reference, CI/release workflow, backup/rollback and post-deployment smoke tests,
+see the [production deployment guide](docs/production-deployment-guide.md).
+It does not configure or deploy a provider.
+
 ## Quick start
 
 Use Node.js 24 and npm 11 or newer. If you use nvm, run `nvm use` in this directory to select the version in `.nvmrc`.

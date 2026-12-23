@@ -219,10 +219,9 @@ test("request list Back to Home supports direct entry and same-origin history", 
   await page.getByRole("heading", { name: "Every type matters." }).waitFor();
   assert.equal(new URL(page.url()).pathname, "/");
 
-  await page
-    .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Donation requests", exact: true })
-    .click();
+  await page.goto("http://localhost:3000/donation-requests", {
+    waitUntil: "domcontentloaded",
+  });
   await page.waitForURL((url) => url.pathname === "/donation-requests", {
     waitUntil: "commit",
     timeout: 10000,

@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/fields';
+import { apiBase } from '@/lib/identity';
 import { HeartPulse, LoaderCircle, MessageCircle, RotateCcw, Send, X } from 'lucide-react';
 import {
   Fragment,
@@ -239,12 +240,7 @@ export function DonationEducationChat() {
     const timeout = window.setTimeout(() => controller.abort(), 14_000);
 
     try {
-      const base = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api').replace(
-        /\/+$/,
-        '',
-      );
-
-      const response = await fetch(`${base}/chat`, {
+      const response = await fetch(`${apiBase}/chat`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -351,6 +347,14 @@ export function DonationEducationChat() {
             </Button>
           </header>
 
+          <p
+            role="note"
+            className="shrink-0 border-b bg-blush/40 px-3 py-2 text-xs leading-snug text-muted-foreground"
+          >
+            General education only — not medical advice. For personal eligibility or health concerns,
+            contact a qualified healthcare professional or your local blood donation service.
+          </p>
+
           {/* Conversation area */}
           <div
             ref={conversationRef}
@@ -364,7 +368,7 @@ export function DonationEducationChat() {
 
               shouldFollowConversation.current = scrollHeight - clientHeight - scrollTop <= 32;
             }}
-            className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:space-y-4 sm:p-4"
+            className="min-h-[13rem] flex-1 space-y-3 overflow-y-auto p-3 sm:space-y-4 sm:p-4"
             data-testid="chat-conversation"
           >
             {messages.map((message) => (
@@ -412,7 +416,7 @@ export function DonationEducationChat() {
           </div>
 
           {/* Compact input footer */}
-          <div className="shrink-0 border-t bg-background/70 px-3 py-2">
+          <div className="max-h-[36%] shrink-0 overflow-y-auto overscroll-contain border-t bg-background/70 px-3 py-2">
             {requestError && (
               <div
                 className="mb-2 rounded-xl border border-destructive/40 bg-destructive/5 p-2"
@@ -438,11 +442,16 @@ export function DonationEducationChat() {
             <form
               ref={formRef}
               onSubmit={onSubmit}
-              className="mt-auto shrink-0 space-y-1 border-t bg-background px-3 pt-2 pb-1"
+              className="shrink-0 space-y-1"
             >
-              <label htmlFor="donation-education-question" className="text-xs font-medium">
-                Your question
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="donation-education-question" className="shrink-0 text-xs font-medium">
+                  Your question
+                </label>
+                <p className="text-right text-xs leading-tight text-muted-foreground">
+                  Avoid sharing personal details.
+                </p>
+              </div>
 
               <Textarea
                 ref={textareaRef}

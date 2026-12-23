@@ -158,5 +158,10 @@ test("production Next pages apply nonce CSP and hydrate without policy violation
     assert.equal(routeResponse.headers()["x-content-type-options"], "nosniff");
     assert.equal(routeResponse.headers()["x-frame-options"], "DENY");
   }
+  const missing = await page.request.get(origin + "/not-a-real-route", {
+    maxRedirects: 0,
+  });
+  assert.equal(missing.status(), 404);
+  assert.match(await missing.text(), /This page does not exist/);
   assert.deepEqual(browserErrors, [], "hydration and CSP produce no browser errors");
 });

@@ -36,14 +36,35 @@ test("public donor directory searches explicitly, filters dependent areas, retri
           { code: "O_POSITIVE", label: "O+" },
           { code: "O_NEGATIVE", label: "O-" },
         ],
-        districts: [
-          { code: "1", name: "Cumilla", nameBn: "কুমিল্লা" },
-          { code: "2", name: "Dhaka", nameBn: "ঢাকা" },
-        ],
+        districts: Array.from({ length: 64 }, (_, index) => ({
+          code: String(index + 1),
+          name:
+            index === 0
+              ? "Cumilla"
+              : index === 1
+                ? "Dhaka"
+                : `District ${index + 1}`,
+          nameBn:
+            index === 0
+              ? "কুমিল্লা"
+              : index === 1
+                ? "ঢাকা"
+                : `District ${index + 1}`,
+        })),
         upazilas: [
-          { code: "11", name: "Debidwar", nameBn: "দেবিদ্বার", districtId: "1" },
-          { code: "12", name: "Muradnagar", nameBn: "মুরাদনগর", districtId: "1" },
-          { code: "21", name: "Savar", nameBn: "সাভার", districtId: "2" },
+          ...Array.from({ length: 64 }, (_, index) => ({
+            code: String(index + 1),
+            name:
+              index + 1 === 11
+                ? "Debidwar"
+                : `Area ${index + 1}`,
+            nameBn:
+              index + 1 === 11
+                ? "দেবিদ্বার"
+                : `Area ${index + 1}`,
+            districtId: "1",
+          })),
+          { code: "101", name: "Savar", nameBn: "সাভার", districtId: "2" },
         ],
         cityCorporations: [{ code: "1", districtId: "1", name: "Cumilla", nameBn: "কুমিল্লা" }],
       },
@@ -91,6 +112,10 @@ test("public donor directory searches explicitly, filters dependent areas, retri
 
   await page.goto("http://localhost:3000/search", { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Find a donor near you" }).waitFor();
+  assert.equal(
+    await page.locator('header a[href="/search"]').getAttribute("aria-current"),
+    "page",
+  );
   await page.getByRole("combobox", { name: "Blood group" }).waitFor();
   await page.getByText(/Search has not been submitted yet/).waitFor();
   assert.equal(await page.locator("form select").count(), 3);
@@ -100,26 +125,30 @@ test("public donor directory searches explicitly, filters dependent areas, retri
   const bloodGroup = page.getByRole("combobox", { name: "Blood group" });
   const district = page.getByRole("combobox", { name: "District" });
   const upazila = page.getByRole("combobox", { name: "Upazila" });
-  const searchButton = page.locator('form button[type="submit"]');
+  const districtNative = page.locator('form select[name="districtId"]');
+  const upazilaNative = page.locator('form select[name="upazilaId"]');
+  const searchButton = page.locator("main form").locator('button[type="submit"]');
   assert.equal(await bloodGroup.locator("option").count(), 9);
   await searchButton.click();
   assert(await page.locator("form select:invalid").count() > 0);
   assert.equal(searches.length, 0);
   assert(await upazila.isDisabled());
   await bloodGroup.selectOption("A+");
-  await district.selectOption("1");
-  assert.deepEqual(await upazila.locator("option").allTextContents(), [
+  await districtNative.selectOption("1");
+  const upazilaOptions = await upazilaNative.locator("option").allTextContents();
+  assert.equal(upazilaOptions.length, 65);
+  assert.equal(upazilaOptions[1], "Area 1");
+  assert.equal(upazilaOptions.at(-1), "Area 64");
+  await upazilaNative.selectOption("11");
+  await districtNative.selectOption("2");
+  assert.equal(await upazilaNative.inputValue(), "");
+  assert.deepEqual(await upazilaNative.locator("option").allTextContents(), [
     "Select upazila",
-    "Debidwar",
-    "Muradnagar",
+    "Savar",
   ]);
-  await upazila.selectOption("11");
-  await district.selectOption("2");
-  assert.equal(await upazila.inputValue(), "");
-  assert.deepEqual(await upazila.locator("option").allTextContents(), ["Select upazila", "Savar"]);
   assert.equal(searches.length, 0);
-  await district.selectOption("1");
-  await upazila.selectOption("11");
+  await districtNative.selectOption("1");
+  await upazilaNative.selectOption("11");
   assert.equal(searches.length, 0);
 
   mode = "slow";
@@ -211,10 +240,62 @@ test("public donor directory searches explicitly, filters dependent areas, retri
 
   await page.getByRole("button", { name: "Reset" }).click();
   assert.equal(await bloodGroup.inputValue(), "");
-  assert.equal(await district.inputValue(), "");
-  assert.equal(await upazila.inputValue(), "");
+  assert.equal(await districtNative.inputValue(), "");
+  assert.equal(await upazilaNative.inputValue(), "");
   await page.getByText(/Search has not been submitted yet/).waitFor();
   assert.equal(searches.length, 6);
+  await page.setViewportSize({ width: 320, height: 500 });
+  await district.evaluate((button) => button.scrollIntoView({ block: "end" }));
+  const triggerBounds = await district.boundingBox();
+  assert(triggerBounds);
+  await district.click();
+  const districtMenu = page.getByRole("listbox", { name: "District options" });
+  await districtMenu.waitFor({ state: "visible" });
+  const districtBounds = await districtMenu.boundingBox();
+  assert(districtBounds);
+  assert(districtBounds.x >= 0);
+  assert(districtBounds.x + districtBounds.width <= 320);
+  assert(districtBounds.y >= 0);
+  assert(districtBounds.y + districtBounds.height <= 500);
+  assert(districtBounds.height <= 280);
+  assert(
+    districtBounds.y + districtBounds.height <= triggerBounds.y,
+    "District menu should open above when the trigger is near the viewport bottom",
+  );
+  assert(
+    await districtMenu.evaluate(
+      (menu) => menu.scrollHeight > menu.clientHeight,
+    ),
+    "District menu should scroll internally",
+  );
+  await page.evaluate(() => globalThis.scrollBy(0, 120));
+  await page.waitForTimeout(50);
+  const scrolledBounds = await districtMenu.boundingBox();
+  assert(scrolledBounds);
+  assert(scrolledBounds.x >= 0 && scrolledBounds.x + scrolledBounds.width <= 320);
+  assert(scrolledBounds.y >= 0 && scrolledBounds.y + scrolledBounds.height <= 500);
+  await districtMenu.getByRole("option", { name: "Cumilla" }).click();
+  assert.equal(await districtNative.inputValue(), "1");
+  await district.press("ArrowDown");
+  await district.press("Enter");
+  assert.equal(await districtNative.inputValue(), "2");
+  await districtNative.selectOption("1");
+  await upazila.click();
+  const upazilaMenu = page.getByRole("listbox", { name: "Upazila options" });
+  await upazilaMenu.waitFor({ state: "visible" });
+  const upazilaBounds = await upazilaMenu.boundingBox();
+  assert(upazilaBounds);
+  assert(upazilaBounds.x >= 0 && upazilaBounds.x + upazilaBounds.width <= 320);
+  assert(upazilaBounds.y >= 0 && upazilaBounds.y + upazilaBounds.height <= 500);
+  assert(upazilaBounds.height <= 280);
+  assert(
+    await upazilaMenu.evaluate(
+      (menu) => menu.scrollHeight > menu.clientHeight,
+    ),
+    "Upazila menu should scroll internally",
+  );
+  await upazilaMenu.getByRole("option", { name: "Debidwar" }).click();
+  assert.equal(await upazilaNative.inputValue(), "11");
   for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     assert(
@@ -228,5 +309,27 @@ test("public donor directory searches explicitly, filters dependent areas, retri
     assert(await district.isVisible());
     assert(await upazila.isVisible());
   }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await district.click();
+  const desktopDistrictMenu = page.getByRole("listbox", { name: "District options" });
+  await desktopDistrictMenu.waitFor({ state: "visible" });
+  const desktopDistrictBounds = await desktopDistrictMenu.boundingBox();
+  assert(desktopDistrictBounds);
+  assert(desktopDistrictBounds.x >= 0);
+  assert(desktopDistrictBounds.x + desktopDistrictBounds.width <= 1440);
+  assert(desktopDistrictBounds.y >= 0);
+  assert(desktopDistrictBounds.y + desktopDistrictBounds.height <= 900);
+  assert(desktopDistrictBounds.height <= 280);
+  await district.press("Escape");
+  await upazila.click();
+  const desktopUpazilaMenu = page.getByRole("listbox", { name: "Upazila options" });
+  await desktopUpazilaMenu.waitFor({ state: "visible" });
+  const desktopUpazilaBounds = await desktopUpazilaMenu.boundingBox();
+  assert(desktopUpazilaBounds);
+  assert(desktopUpazilaBounds.x >= 0);
+  assert(desktopUpazilaBounds.x + desktopUpazilaBounds.width <= 1440);
+  assert(desktopUpazilaBounds.y >= 0);
+  assert(desktopUpazilaBounds.y + desktopUpazilaBounds.height <= 900);
+  assert(desktopUpazilaBounds.height <= 280);
   assert.deepEqual(errors, []);
 });
