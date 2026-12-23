@@ -11,13 +11,13 @@ test("root Vercel Services config routes API first and uses repository roots", a
   assert.deepEqual(Object.keys(config.services), ["client", "server"]);
   assert.equal(config.services.client.root, "client/");
   assert.equal(config.services.client.framework, "nextjs");
-  assert.match(config.services.client.installCommand, /npm ci --prefix \.\./);
+  assert.match(config.services.client.installCommand, /npm ci --include=dev --prefix \.\./);
   assert.match(config.services.client.buildCommand, /NEXT_PUBLIC_API_URL/);
   assert.match(config.services.client.buildCommand, /@risklife\/client/);
   assert.equal(config.services.server.root, "server/");
   assert.equal(config.services.server.framework, "express");
   assert.equal(config.services.server.entrypoint, "src/vercel.ts");
-  assert.match(config.services.server.installCommand, /npm ci --prefix \.\./);
+  assert.match(config.services.server.installCommand, /npm ci --include=dev --prefix \.\./);
   assert.match(config.services.server.buildCommand, /@risklife\/server/);
   assert.deepEqual(config.rewrites, [
     {

@@ -143,6 +143,11 @@ Top-level rewrites send `/api/(.*)` to `server` first and every other path to
 route mounts remain unchanged. No service binding is required because the
 browser and Next.js server-side code call the public API URL.
 
+Both services install from the monorepo root with `npm ci --include=dev
+--prefix ..`. This explicitly retains root and workspace development
+dependencies needed by the TypeScript, Tailwind and lint/build tooling even
+when Vercel sets `NODE_ENV=production` during installation.
+
 The client build command derives `NEXT_PUBLIC_API_URL` from Vercel system
 variables:
 
