@@ -1,10 +1,11 @@
-/* global fetch, setTimeout, URL */
+/* global console, fetch, setTimeout, URL */
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import test from "node:test";
 import express from "express";
+import { ConfigurationError } from "../src/config/env.ts";
 import discoveredHandler from "../src/app.ts";
 import { createVercelHandler } from "../src/vercel.ts";
 
@@ -34,6 +35,25 @@ test("the Vercel handler serves health and returns a normal not-found response f
     assert.equal(response.status, 404);
     assert.deepEqual(await response.json(), { error: "Route not found" });
   }
+});
+
+test("standalone Server root and favicon requests do not initialize the runtime", async (t) => {
+  let calls = 0;
+  const handler = createVercelHandler(async () => {
+    calls++;
+    throw new Error("runtime should not initialize for non-API routes");
+  });
+  const { server, base } = await listen(handler);
+  t.after(() => new Promise((resolve, reject) =>
+    server.close((error) => error ? reject(error) : resolve()),
+  ));
+
+  for (const path of ["/", "/favicon.ico"]) {
+    const response = await fetch(base + path);
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: "Route not found" });
+  }
+  assert.equal(calls, 0);
 });
 
 async function listen(app) {
@@ -92,4 +112,50 @@ test("Vercel handler retries after a failed initialization", async (t) => {
   assert.equal(recovered.status, 200);
   assert.deepEqual(await recovered.json(), { status: "ok" });
   assert.equal(calls, 2);
+});
+
+test("unhandled API failures log sanitized stack locations without the error message", async (t) => {
+  const logged = [];
+  const previousError = console.error;
+  console.error = (...values) => logged.push(values.join(" "));
+  t.after(() => { console.error = previousError; });
+
+  const secretMarker = "mongodb://user:password@private.invalid/db?token=hidden";
+  const handler = createVercelHandler(async () => {
+    const error = new Error(secretMarker);
+    error.name = "MongoNetworkError";
+    throw error;
+  });
+  const { server, base } = await listen(handler);
+  t.after(() => new Promise((resolve, reject) =>
+    server.close((error) => error ? reject(error) : resolve()),
+  ));
+
+  const response = await fetch(base + "/api/health");
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: "Internal Server Error" });
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /api_unhandled_error/);
+  assert.match(logged[0], /MongoNetworkError/);
+  assert.doesNotMatch(logged[0], /private\.invalid|password|token=hidden/);
+});
+
+test("configuration failures include only the safe actionable configuration message in logs", async (t) => {
+  const logged = [];
+  const previousError = console.error;
+  console.error = (...values) => logged.push(values.join(" "));
+  t.after(() => { console.error = previousError; });
+
+  const handler = createVercelHandler(async () => {
+    throw new ConfigurationError("MONGODB_URI is required in the server environment.");
+  });
+  const { server, base } = await listen(handler);
+  t.after(() => new Promise((resolve, reject) =>
+    server.close((error) => error ? reject(error) : resolve()),
+  ));
+
+  const response = await fetch(base + "/api/health");
+  assert.equal(response.status, 500);
+  assert.match(logged[0], /MONGODB_URI is required in the server environment/);
+  assert.deepEqual(await response.json(), { error: "Internal Server Error" });
 });

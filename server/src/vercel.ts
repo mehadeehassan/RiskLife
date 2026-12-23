@@ -8,6 +8,16 @@ export function createVercelHandler(initialize: RuntimeInitializer = createRunti
   const app = express();
   let initialized: ReturnType<typeof createRuntimeApp> | undefined;
 
+  // Standalone Server Projects can receive frontend paths directly. Do not
+  // initialize MongoDB/auth for paths outside the API surface.
+  app.use((req, res, next) => {
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+      next();
+      return;
+    }
+    res.status(404).json({ error: "Route not found" });
+  });
+
   app.use(async (req, res, next) => {
     try {
       initialized ??= initialize().catch((error) => {
