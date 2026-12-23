@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { createApp } from "../src/app.ts";
+import { createApp } from "../src/application.ts";
 import { readEnv } from "../src/config/env.ts";
 import { chatRouter } from "../src/modules/chat/chat.ts";
 

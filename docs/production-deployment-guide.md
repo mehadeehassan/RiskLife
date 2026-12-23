@@ -138,6 +138,36 @@ The repository root contains `vercel.json` with two services:
 - `client` at `client/`, framework `nextjs`;
 - `server` at `server/`, framework `express`, entrypoint `src/vercel.ts`.
 
+The Vercel Project itself must be connected to the repository root (`./`) and
+use the Services framework preset. Do not set the Project Root Directory to
+`client/` or `server/`; those are service roots declared by the root
+`vercel.json`. To prepare the authoritative project without changing the two
+existing projects:
+
+1. In the Vercel Dashboard, select the intended team and choose **Add New →
+   Project**. Import the complete `mehadeehassan/RiskLife` Git repository.
+2. Before the first deployment, set **Root Directory** to `./` and **Framework
+   Preset** to **Services**. Keep the production branch as `main`; do not use
+   either existing separate project as the target.
+3. Confirm the detected configuration is the root `vercel.json`. It must show
+   the `client` and `server` services and the root rewrites. Do not enter a
+   service-specific project root or replace the file settings with global
+   build settings.
+4. Configure the required environment variables on this new Project for
+   Development, Preview and Production as appropriate. Copy secret values
+   only from the approved secret source into the dashboard; never copy values
+   into Git, chat or build logs. Enable Vercel system environment variables so
+   the client build can derive `NEXT_PUBLIC_API_URL`.
+5. Save the project without deploying yet. Verify its repository, `./` root,
+   Services preset and two-service configuration in Project Settings. Then
+   run the local CI/build checks and request deployment approval.
+
+Vercel Services is the intended single-project model: each service has an
+independent root and build configuration, while the Project root remains the
+directory containing `vercel.json`. Existing standalone projects cannot be
+converted by changing this repository file alone; importing the repository as
+a new root-level Services Project is the safe route that leaves them intact.
+
 Top-level rewrites send `/api/(.*)` to `server` first and every other path to
 `client`. The server receives the original `/api/...` path, so its existing
 route mounts remain unchanged. No service binding is required because the
@@ -187,7 +217,10 @@ The host must provide `PORT`, `MONGODB_URI`, `BETTER_AUTH_URL`,
 The server creates a MongoClient, pings the database, ensures required indexes,
 constructs Better Auth and only then listens.
 
-The Vercel entrypoint is `server/src/vercel.ts`. It exports an Express app and
+The explicit Vercel entrypoint is `server/src/vercel.ts`. Vercel's Express
+framework can also discover the conventional `server/src/app.ts`; that module
+re-exports the same default Express handler so both resolution paths load the
+lazy serverless handler rather than the application factory. The handler
 initializes MongoDB, indexes, Better Auth and routers lazily on the first
 request. Concurrent cold-start requests share one initialization promise.
 The local `server/src/server.ts` entrypoint remains the long-running Node
@@ -426,9 +459,11 @@ Recommended release workflow:
 1. Require CI and branch review.
 2. Build with the target public API URL.
 3. Run isolated browser and security tests.
-4. Deploy the API and frontend separately.
-5. Run the post-deployment smoke tests.
-6. Keep the previous frontend build and API artifact for rollback.
+4. Deploy once from the root Services Project; Vercel builds both services
+   from that single repository commit.
+5. Run post-deployment smoke tests against the shared deployment URL, checking
+   both frontend routes and rewritten `/api/*` routes.
+6. Keep the previous combined deployment available for rollback.
 7. Record the deployed commit and configuration names, never values.
 
 Do not configure automatic production deployment in this repository.

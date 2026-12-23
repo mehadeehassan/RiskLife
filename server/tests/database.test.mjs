@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { createApp } from "../src/app.ts";
+import { createApp } from "../src/application.ts";
 import { ConfigurationError, readEnv } from "../src/config/env.ts";
 import { createDatabase, Database } from "../src/db/database.ts";
 

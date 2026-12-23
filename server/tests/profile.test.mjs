@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
 import sharp from "sharp";
-import { createApp } from "../src/app.ts";
+import { createApp } from "../src/application.ts";
 import { avatarRouter } from "../src/modules/uploads/avatar.ts";
 import { usersRouter } from "../src/modules/users/profile.ts";
 

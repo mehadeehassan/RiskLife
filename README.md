@@ -49,9 +49,10 @@ API URL.
 For a first deployment:
 
 1. Push the repository to GitHub without committing secrets.
-2. Import the repository into Vercel and select the repository root.
+2. Import the repository into Vercel, set Project Root Directory to `./`, and
+   select the `Services` framework preset.
 3. Confirm Vercel detects the root `vercel.json` and both `client`/`server`
-   services.
+   services; their individual roots stay `client/` and `server/`.
 4. Enable access to Vercel system environment variables.
 5. Configure the client service's public API URL through the build command;
    the repository derives production and preview URLs from Vercel system values.
@@ -179,6 +180,6 @@ Run `node --test server/tests/requests.test.mjs` for offline lifecycle checks. I
 ## Project layout
 
 - [client/src/app](client/src/app) contains the App Router layout, page and Tailwind v4 theme. [components.json](client/components.json) configures shadcn/ui. The alias `@/` points to `client/src/`.
-- [server/src/app.ts](server/src/app.ts) assembles Express middleware and routes. [server.ts](server/src/server.ts) starts the listener. The health router lives in [modules/health](server/src/modules/health).
+- [server/src/application.ts](server/src/application.ts) assembles Express middleware and routes. The conventional [server/src/app.ts](server/src/app.ts) re-exports the lazy Vercel handler for runtime discovery. [server.ts](server/src/server.ts) starts the local listener. The health router lives in [modules/health](server/src/modules/health).
 - The server runs TypeScript directly during development. Use `.ts` extensions in relative imports and `import type` for types. The production compiler rewrites relative imports to `.js`.
 - The root [package.json](package.json) defines the workspaces and shared tools. Use npm from the root to maintain one [lockfile](package-lock.json). For workspace-specific packages, use `npm install <package> --workspace ./client` or `npm install <package> --workspace ./server`.

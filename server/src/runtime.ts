@@ -1,5 +1,5 @@
 import { createServerRuntime } from "./config/startup.ts";
-import { createApp } from "./app.ts";
+import { createApp } from "./application.ts";
 import { ensureAuthIndexes } from "./auth/auth.ts";
 import { authRouter } from "./auth/routes.ts";
 import { authenticate } from "./middleware/auth.ts";

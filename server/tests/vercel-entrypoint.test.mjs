@@ -4,7 +4,34 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import express from "express";
+import discoveredHandler from "../src/app.ts";
 import { createVercelHandler } from "../src/vercel.ts";
+
+test("the conventional Express app entrypoint exports the Vercel handler function", () => {
+  assert.equal(typeof discoveredHandler, "function");
+});
+
+test("the Vercel handler serves health and returns a normal not-found response for other API paths", async (t) => {
+  const initialize = async () => {
+    const app = express();
+    app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+    app.use((_req, res) => res.status(404).json({ error: "Route not found" }));
+    return { app };
+  };
+  const handler = createVercelHandler(initialize);
+  const { server, base } = await listen(handler);
+  t.after(() => new Promise((resolve, reject) =>
+    server.close((error) => error ? reject(error) : resolve()),
+  ));
+  const health = await fetch(base + "/api/health");
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: "ok" });
+  for (const path of ["/", "/favicon.ico"]) {
+    const response = await fetch(base + path);
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: "Route not found" });
+  }
+});
 
 async function listen(app) {
   const server = createServer(app);
