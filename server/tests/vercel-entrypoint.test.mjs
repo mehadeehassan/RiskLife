@@ -1,13 +1,16 @@
-/* global fetch, setTimeout */
+/* global fetch, setTimeout, URL */
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import test from "node:test";
 import express from "express";
 import discoveredHandler from "../src/app.ts";
 import { createVercelHandler } from "../src/vercel.ts";
 
-test("the conventional Express app entrypoint exports the Vercel handler function", () => {
+test("the conventional Express entrypoint imports Express and exports the Vercel handler function", async () => {
+  const source = await readFile(new URL("../src/app.ts", import.meta.url), "utf8");
+  assert.match(source, /import express from ["']express["']/);
   assert.equal(typeof discoveredHandler, "function");
 });
 
