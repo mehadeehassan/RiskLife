@@ -10,7 +10,7 @@ import {
   ensureAdminControl,
   ensureUserManagementIndexes,
   userManagementRouter,
-} from "../src/modules/users/management.ts";
+} from "../src/modules/uploads/users/management.ts";
 
 const databaseName = "risklife_admin_management_test";
 

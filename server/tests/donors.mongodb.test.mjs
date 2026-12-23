@@ -6,7 +6,7 @@ import express from "express";
 import { MongoClient, ObjectId } from "mongodb";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { errorHandler } from "../src/middleware/error-handler.ts";
-import { donorsRouter, ensureDonorSearchIndex } from "../src/modules/users/donors.ts";
+import { donorsRouter, ensureDonorSearchIndex } from "../src/modules/uploads/users/donors.ts";
 
 const databaseName = "risklife_donor_search_test";
 

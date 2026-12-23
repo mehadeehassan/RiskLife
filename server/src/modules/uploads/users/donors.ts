@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import type { Db } from "mongodb";
-import { validArea, validGroup } from "../master-data/master-data.ts";
-import { MongoRateLimitStore } from "../../db/shared-state.ts";
+import { validArea, validGroup } from "../../master-data/master-data.ts";
+import { MongoRateLimitStore } from "../../../db/shared-state.ts";
 
 const queryKeys = new Set(["bloodGroup", "districtId", "upazilaId", "page", "pageSize"]);
 const codePattern = /^[1-9]\d{0,8}$/;

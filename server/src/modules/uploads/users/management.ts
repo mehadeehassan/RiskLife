@@ -1,7 +1,7 @@
 import { Router, json, type RequestHandler, type Response } from "express";
 import { MongoServerError, ObjectId, type ClientSession, type Db, type Document } from "mongodb";
-import { authorize } from "../../middleware/auth.ts";
-import { roles, type Role } from "../../auth/auth.ts";
+import { authorize } from "../../../middleware/auth.ts";
+import { roles, type Role } from "../../../auth/auth.ts";
 
 const controlId = "role-status";
 const queryKeys = new Set(["page", "pageSize", "status"]);
