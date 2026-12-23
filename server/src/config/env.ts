@@ -115,14 +115,8 @@ export function readAuthEnv(source: NodeJS.ProcessEnv = process.env) {
       "BETTER_AUTH_SECRET requires a strong random value of at least 32 characters.",
     );
   }
-  if (
-    source.NODE_ENV === "production" &&
-    !/^[a-f0-9]{64}$/i.test(secret)
-  ) {
-    throw new ConfigurationError(
-      "BETTER_AUTH_SECRET requires 32 random bytes encoded as 64 hexadecimal characters in production.",
-    );
-  }
+  // Keep accepting the existing strong secret format so Better Auth can decrypt
+  // JWKS private keys already encrypted with that exact secret.
   return { issuer: issuer.origin, audience: issuer.origin + "/api", secret };
 }
 
