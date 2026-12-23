@@ -36,10 +36,11 @@ export function DonorFields({ user, data }: { user?: Actor; data: Choices }) {
         </div>
       </fieldset>
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className={label}>
+        <label className={label} htmlFor="district-trigger">
           District
           <DropdownSelect
             name="districtId"
+            id="district-trigger"
             aria-label="District"
             required
             value={district}
@@ -53,11 +54,12 @@ export function DonorFields({ user, data }: { user?: Actor; data: Choices }) {
             ))}
           </DropdownSelect>
         </label>
-        <label className={label}>
+        <label className={label} htmlFor="upazila-trigger">
           Upazila
           <DropdownSelect
             key={district}
             name="upazilaId"
+            id="upazila-trigger"
             aria-label="Upazila"
             required
             disabled={!district}

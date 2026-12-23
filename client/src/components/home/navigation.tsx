@@ -26,6 +26,11 @@ export function Navigation({ user }: { user: Actor | null }) {
       href: "/dashboard/create-donation-request",
       active: pathname === "/dashboard/create-donation-request",
     },
+    {
+      label: "Funding",
+      href: "/funding",
+      active: pathname === "/funding",
+    },
   ];
   return (
     <header

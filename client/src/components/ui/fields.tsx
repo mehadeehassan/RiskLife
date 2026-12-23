@@ -58,13 +58,6 @@ type SelectOption = {
   disabled: boolean;
 };
 
-type DropdownPosition = {
-  left: number;
-  top: number;
-  width: number;
-  maxHeight: number;
-};
-
 function optionText(value: ReactNode) {
   return typeof value === "string" || typeof value === "number" ? String(value) : "";
 }
@@ -112,18 +105,13 @@ export function DropdownSelect({
   );
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [position, setPosition] = useState<DropdownPosition>({
-    left: 0,
-    top: 0,
-    width: 0,
-    maxHeight: 280,
-  });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const nativeRef = useRef<HTMLSelectElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const typeahead = useRef({ text: "", time: 0 });
   const reactId = useId();
+  const triggerId = id ?? reactId;
   const listboxId = `dropdown-listbox-${reactId.replace(/:/g, "")}`;
   const selectedValue = value === undefined ? localValue : String(value);
   const selectedIndex = options.findIndex((option) => option.value === selectedValue);
@@ -152,7 +140,11 @@ export function DropdownSelect({
     const top = below
       ? rect.bottom + gap
       : Math.max(8, rect.top - Math.min(menuHeight, maxHeight) - gap);
-    setPosition({ left, top, width, maxHeight });
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    menu.style.width = `${width}px`;
+    menu.style.maxHeight = `${maxHeight}px`;
+    menu.style.visibility = "visible";
   }, []);
 
   useLayoutEffect(() => {
@@ -302,10 +294,11 @@ export function DropdownSelect({
             aria-label={ariaLabel ? `${ariaLabel} options` : "Options"}
             className="fixed overflow-y-auto rounded-xl border border-border bg-card py-1 text-card-foreground shadow-floating"
             style={{
-              left: position.left,
-              top: position.top,
-              width: position.width,
-              maxHeight: position.maxHeight,
+              left: 0,
+              top: 0,
+              width: 0,
+              maxHeight: 280,
+              visibility: "hidden",
               zIndex: 100,
             }}
             data-testid="dropdown-listbox"
@@ -345,7 +338,7 @@ export function DropdownSelect({
         ref={nativeRef}
         {...props}
         name={name}
-        id={id ? `${id}-native` : `${reactId}-native`}
+        id={`${triggerId}-native`}
         value={selectedValue}
         required={required}
         disabled={disabled}
@@ -357,13 +350,13 @@ export function DropdownSelect({
         onInvalid={onInvalid}
         aria-hidden="true"
         tabIndex={-1}
-        className="sr-only"
+        className="pointer-events-none sr-only"
       >
         {children}
       </select>
       <button
         ref={triggerRef}
-        id={id}
+        id={triggerId}
         type="button"
         role="combobox"
         aria-controls={listboxId}

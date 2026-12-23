@@ -6,7 +6,7 @@ import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { DropdownSelect, NativeSelect } from "@/components/ui/fields";
+import { DropdownSelect } from "@/components/ui/fields";
 import { apiBase } from "@/lib/identity";
 import { useMasterData } from "@/lib/master-data";
 import { toast } from "@/lib/toast-store";
@@ -134,10 +134,12 @@ export function DonorSearch() {
         {data ? (
           <form onSubmit={submit} aria-busy={state === "loading"}>
             <div className="grid gap-4 md:grid-cols-3">
-              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+              <label className="grid min-w-0 gap-1.5 text-sm font-semibold" htmlFor="blood-group-trigger">
                 Blood group
-                <NativeSelect
+                <DropdownSelect
                   name="bloodGroup"
+                  id="blood-group-trigger"
+                  aria-label="Blood group"
                   required
                   value={filters.bloodGroup}
                   disabled={state === "loading"}
@@ -151,12 +153,13 @@ export function DonorSearch() {
                       {label}
                     </option>
                   ))}
-                </NativeSelect>
+                </DropdownSelect>
               </label>
-              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+              <label className="grid min-w-0 gap-1.5 text-sm font-semibold" htmlFor="district-trigger">
                 District
                 <DropdownSelect
                   name="districtId"
+                  id="district-trigger"
                   aria-label="District"
                   required
                   value={filters.districtId}
@@ -177,10 +180,11 @@ export function DonorSearch() {
                   ))}
                 </DropdownSelect>
               </label>
-              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+              <label className="grid min-w-0 gap-1.5 text-sm font-semibold" htmlFor="upazila-trigger">
                 Upazila
                 <DropdownSelect
                   name="upazilaId"
+                  id="upazila-trigger"
                   aria-label="Upazila"
                   required
                   value={filters.upazilaId}

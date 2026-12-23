@@ -1,4 +1,4 @@
-/* global URL */
+/* global URL, document, getComputedStyle */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -125,15 +125,82 @@ test("public donor directory searches explicitly, filters dependent areas, retri
   const bloodGroup = page.getByRole("combobox", { name: "Blood group" });
   const district = page.getByRole("combobox", { name: "District" });
   const upazila = page.getByRole("combobox", { name: "Upazila" });
+  const bloodGroupNative = page.locator('form select[name="bloodGroup"]');
   const districtNative = page.locator('form select[name="districtId"]');
   const upazilaNative = page.locator('form select[name="upazilaId"]');
   const searchButton = page.locator("main form").locator('button[type="submit"]');
-  assert.equal(await bloodGroup.locator("option").count(), 9);
+  const [bloodGroupStyle, districtStyle] = await Promise.all([
+    bloodGroup.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        backgroundColor: style.backgroundColor,
+        borderColor: style.borderColor,
+        borderRadius: style.borderRadius,
+      };
+    }),
+    district.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        backgroundColor: style.backgroundColor,
+        borderColor: style.borderColor,
+        borderRadius: style.borderRadius,
+      };
+    }),
+  ]);
+  assert.deepEqual(bloodGroupStyle, districtStyle);
+  assert.equal(await bloodGroupNative.locator("option").count(), 9);
   await searchButton.click();
   assert(await page.locator("form select:invalid").count() > 0);
   assert.equal(searches.length, 0);
   assert(await upazila.isDisabled());
-  await bloodGroup.selectOption("A+");
+  await bloodGroup.click();
+  await page
+    .getByRole("listbox", { name: "Blood group options" })
+    .getByRole("option", { name: "A+", exact: true })
+    .click();
+  assert.equal(await bloodGroupNative.inputValue(), "A+");
+  await bloodGroup.click();
+  const selectedBloodGroup = page
+    .getByRole("listbox", { name: "Blood group options" })
+    .getByRole("option", { name: "A+", exact: true });
+  assert.equal(await selectedBloodGroup.getAttribute("aria-selected"), "true");
+  assert.equal(await selectedBloodGroup.evaluate(
+    (option) => getComputedStyle(option).fontWeight,
+  ), "600");
+  await page.keyboard.press("Escape");
+
+  async function assertCustomOnly(trigger, triggerId) {
+    const labelTarget = page.locator(`label[for="${triggerId}"]`);
+    assert.equal(await labelTarget.getAttribute("for"), triggerId);
+    assert.equal(await trigger.getAttribute("id"), triggerId);
+    await labelTarget.click({ position: { x: 8, y: 8 } });
+    assert.equal(await page.getByRole("listbox").count(), 1);
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      triggerId,
+    );
+    assert.equal(await page.locator(`select#${triggerId}-native`).evaluate(
+      (select) => select === document.activeElement,
+    ), false);
+    await page.keyboard.press("Escape");
+    await trigger.click({ position: { x: 10, y: 10 } });
+    assert.equal(await page.getByRole("listbox").count(), 1);
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      triggerId,
+    );
+    await page.keyboard.press("Escape");
+    await trigger.click();
+    assert.equal(await page.getByRole("listbox").count(), 1);
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      triggerId,
+    );
+    await page.keyboard.press("Escape");
+    assert.equal(await page.getByRole("listbox").count(), 0);
+  }
+
+  await assertCustomOnly(district, "district-trigger");
   await districtNative.selectOption("1");
   const upazilaOptions = await upazilaNative.locator("option").allTextContents();
   assert.equal(upazilaOptions.length, 65);
@@ -147,6 +214,7 @@ test("public donor directory searches explicitly, filters dependent areas, retri
     "Savar",
   ]);
   assert.equal(searches.length, 0);
+  await assertCustomOnly(upazila, "upazila-trigger");
   await districtNative.selectOption("1");
   await upazilaNative.selectOption("11");
   assert.equal(searches.length, 0);
@@ -228,7 +296,7 @@ test("public donor directory searches explicitly, filters dependent areas, retri
   );
 
   mode = "empty";
-  await bloodGroup.selectOption("O-");
+  await bloodGroupNative.selectOption("O-");
   assert.equal(await page.getByTestId("donor-card").count(), 0);
   assert.equal(await page.getByRole("navigation", { name: "Donor result pages" }).count(), 0);
   assert.equal(searches.length, 5);
@@ -239,7 +307,7 @@ test("public donor directory searches explicitly, filters dependent areas, retri
   assert.equal(searches.at(-1).searchParams.get("bloodGroup"), "O-");
 
   await page.getByRole("button", { name: "Reset" }).click();
-  assert.equal(await bloodGroup.inputValue(), "");
+  assert.equal(await bloodGroupNative.inputValue(), "");
   assert.equal(await districtNative.inputValue(), "");
   assert.equal(await upazilaNative.inputValue(), "");
   await page.getByText(/Search has not been submitted yet/).waitFor();

@@ -85,10 +85,12 @@ export function DonationRequestList() {
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <label className="grid gap-1.5 text-sm font-semibold">
+            <label className="grid gap-1.5 text-sm font-semibold" htmlFor="blood-group-trigger">
               Blood group
-              <NativeSelect
+              <DropdownSelect
                 name="bloodGroup"
+                id="blood-group-trigger"
+                aria-label="Blood group"
                 value={bloodGroup}
                 onChange={(event) => {
                   setBloodGroup(event.target.value);
@@ -101,12 +103,13 @@ export function DonationRequestList() {
                     {group.label}
                   </option>
                 ))}
-              </NativeSelect>
+              </DropdownSelect>
             </label>
-            <label className="grid gap-1.5 text-sm font-semibold">
+            <label className="grid gap-1.5 text-sm font-semibold" htmlFor="district-trigger">
               District
               <DropdownSelect
                 name="districtId"
+                id="district-trigger"
                 aria-label="District"
                 value={districtId}
                 onChange={(event) => {
@@ -125,7 +128,7 @@ export function DonationRequestList() {
                 ))}
               </DropdownSelect>
             </label>
-            <label className="grid gap-1.5 text-sm font-semibold">
+            <label className="grid gap-1.5 text-sm font-semibold" htmlFor="area-trigger">
               Location type
               <NativeSelect
                 name="locationType"
@@ -152,6 +155,7 @@ export function DonationRequestList() {
               {locationType === "cityCorporation" ? "City corporation" : "Upazila"}
               <DropdownSelect
                 name={locationType === "cityCorporation" ? "cityCorporationId" : "upazilaId"}
+                id="area-trigger"
                 aria-label={locationType === "cityCorporation" ? "City corporation" : "Upazila"}
                 value={selectedAreaId}
                 disabled={!districtId || !locationType || locations.length === 0}

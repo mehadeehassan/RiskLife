@@ -35,10 +35,11 @@ export function RequestLocationFields({
 
   return (
     <>
-      <label className="grid gap-1.5 text-sm font-semibold">
+      <label className="grid gap-1.5 text-sm font-semibold" htmlFor="district-trigger">
         District
         <DropdownSelect
           name="districtId"
+          id="district-trigger"
           aria-label="District"
           required
           value={value.districtId}
@@ -60,7 +61,7 @@ export function RequestLocationFields({
           ))}
         </DropdownSelect>
       </label>
-      <label className="grid gap-1.5 text-sm font-semibold">
+      <label className="grid gap-1.5 text-sm font-semibold" htmlFor="area-trigger">
         Location type
         <NativeSelect
           name="locationType"
@@ -83,6 +84,7 @@ export function RequestLocationFields({
         {areaName}
         <DropdownSelect
           name={value.locationType === "upazila" ? "upazilaId" : "cityCorporationId"}
+          id="area-trigger"
           aria-label={areaName}
           required
           value={areaId}

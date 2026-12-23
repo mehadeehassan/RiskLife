@@ -1,3 +1,4 @@
+/* global document */
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
@@ -80,6 +81,15 @@ test("registration validation, location reset, upload retry, duplicate preventio
   await page.locator('svg[data-visual="join"]').waitFor({ state: "visible" });
   assert(await page.getByText("One act of care can make a difference.").isVisible());
   await page.locator('select[name="districtId"]').waitFor();
+  assert.equal(
+    await page.locator('label[for="district-trigger"]').getAttribute("for"),
+    "district-trigger",
+  );
+  await page.locator('label[for="district-trigger"]').click({ position: { x: 8, y: 8 } });
+  await page.getByRole("listbox", { name: "District options" }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "district-trigger");
+  assert.equal(await page.getByRole("listbox").count(), 1);
+  await page.keyboard.press("Escape");
   for (const width of [320, 360, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     assert(
@@ -95,6 +105,11 @@ test("registration validation, location reset, upload retry, duplicate preventio
   assert.equal((await page.locator("input:invalid").count()) > 0, true);
   assert(await field("upazilaId").isDisabled());
   await field("districtId").selectOption("1");
+  await page.locator('label[for="upazila-trigger"]').click({ position: { x: 8, y: 8 } });
+  await page.getByRole("listbox", { name: "Upazila options" }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "upazila-trigger");
+  assert.equal(await page.getByRole("listbox").count(), 1);
+  await page.keyboard.press("Escape");
   await field("upazilaId").selectOption("1");
   await field("districtId").selectOption("2");
   assert.equal(await field("upazilaId").inputValue(), "");
