@@ -40,7 +40,7 @@ function resolvesWithExactCase(importer, specifier) {
 
 test("every relative Server TypeScript import resolves with exact path casing", () => {
   const failures = [];
-  const importPattern = /(?:\\bfrom\\s*|\\bimport\\s*\\(\\s*)["'](\\.{1,2}\\/[^"']+)["']/g;
+  const importPattern = /(?:\bfrom\s*|\bimport\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g;
 
   for (const file of sourceFiles(sourceRoot)) {
     const source = readFileSync(file, "utf8");
