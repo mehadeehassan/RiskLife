@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import { errorHandler } from "./middleware/error-handler.ts";
+import { apiSecurityHeaders } from "./middleware/security-headers.ts";
 import { healthRouter } from "./modules/health/health.routes.ts";
 
 export function createApp(
@@ -15,10 +16,13 @@ export function createApp(
   donors?: express.Router,
   funding?: express.Router,
   chat?: express.Router,
+  trustedProxyHops = 0,
 ) {
   const app = express();
 
+  app.set("trust proxy", trustedProxyHops);
   app.disable("x-powered-by");
+  app.use(apiSecurityHeaders);
   app.use(cors({ origin: [clientOrigin] }));
   if (auth) app.use("/api/auth", auth);
   if (uploads) app.use("/api/uploads", uploads);

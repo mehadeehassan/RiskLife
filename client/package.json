@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint . --max-warnings 0",
+    "analyze:bundles": "node scripts/analyze-route-bundles.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {

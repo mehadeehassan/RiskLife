@@ -1,47 +1,175 @@
-"use client";
+'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { HeartPulse, LoaderCircle, MessageCircle, RotateCcw, Send, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Textarea } from "@/components/ui/fields";
-import styles from "./floating-donation-education-chat.module.css";
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Textarea } from '@/components/ui/fields';
+import { HeartPulse, LoaderCircle, MessageCircle, RotateCcw, Send, X } from 'lucide-react';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import styles from './floating-donation-education-chat.module.css';
 
 const messageLimit = 1000;
-const quickQuestions = [
-  "What affects donor eligibility?",
-  "How can I prepare to donate?",
-  "What happens during a donation?",
-  "What should I know about aftercare?",
-];
-const clinicianNotice =
-  "General education only — not medical advice. For personal eligibility or health concerns, contact a qualified healthcare professional or your local blood donation service.";
+
+type AssistantBlock =
+  | { type: 'paragraph'; lines: string[] }
+  | { type: 'unordered-list'; items: string[] }
+  | { type: 'ordered-list'; start: number; items: string[] };
 
 type Message = {
   id: number;
-  role: "assistant" | "user";
+  role: 'assistant' | 'user';
   text: string;
 };
 
+function renderInlineMarkdown(text: string): ReactNode[] {
+  const parts = text.split(/(\*\*[^*\n]+?\*\*|__[^_\n]+?__)/g);
+
+  return parts.map((part, index) => {
+    if (
+      (part.startsWith('**') && part.endsWith('**')) ||
+      (part.startsWith('__') && part.endsWith('__'))
+    ) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+
+    return part;
+  });
+}
+
+function parseAssistantResponse(text: string): AssistantBlock[] {
+  const blocks: AssistantBlock[] = [];
+  let paragraphLines: string[] = [];
+
+  let list: Extract<AssistantBlock, { type: 'unordered-list' | 'ordered-list' }> | null = null;
+
+  function flushParagraph() {
+    if (!paragraphLines.length) return;
+
+    blocks.push({ type: 'paragraph', lines: paragraphLines });
+    paragraphLines = [];
+  }
+
+  function flushList() {
+    if (!list) return;
+
+    blocks.push(list);
+    list = null;
+  }
+
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    if (!line.trim()) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+
+    const unorderedItem = line.match(/^\s*(?:\\?[*+-]|•)\s+(.+?)\s*$/);
+    const orderedItem = line.match(/^\s*(\d+)[.)]\s+(.+?)\s*$/);
+
+    if (unorderedItem || orderedItem) {
+      flushParagraph();
+
+      const type = unorderedItem ? 'unordered-list' : 'ordered-list';
+
+      if (list?.type !== type) {
+        flushList();
+
+        list = unorderedItem
+          ? { type: 'unordered-list', items: [] }
+          : {
+              type: 'ordered-list',
+              start: Number(orderedItem?.[1]),
+              items: [],
+            };
+      }
+
+      list.items.push(unorderedItem?.[1] ?? orderedItem?.[2] ?? '');
+      continue;
+    }
+
+    flushList();
+    paragraphLines.push(line.trimEnd());
+  }
+
+  flushParagraph();
+  flushList();
+
+  return blocks;
+}
+
+function renderAssistantResponse(text: string) {
+  return (
+    <div className="space-y-3">
+      {parseAssistantResponse(text).map((block, blockIndex) => {
+        if (block.type === 'paragraph') {
+          return (
+            <p key={blockIndex} className="leading-relaxed">
+              {block.lines.map((line, lineIndex) => (
+                <Fragment key={lineIndex}>
+                  {lineIndex > 0 && <br />}
+                  {renderInlineMarkdown(line)}
+                </Fragment>
+              ))}
+            </p>
+          );
+        }
+
+        if (block.type === 'unordered-list') {
+          return (
+            <ul key={blockIndex} className="list-disc space-y-1 pl-5 leading-relaxed">
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>{renderInlineMarkdown(item)}</li>
+              ))}
+            </ul>
+          );
+        }
+
+        return (
+          <ol
+            key={blockIndex}
+            start={block.start}
+            className="list-decimal space-y-1 pl-5 leading-relaxed"
+          >
+            {block.items.map((item, itemIndex) => (
+              <li key={itemIndex}>{renderInlineMarkdown(item)}</li>
+            ))}
+          </ol>
+        );
+      })}
+    </div>
+  );
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 export function DonationEducationChat() {
   const [open, setOpen] = useState(false);
+
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 0,
-      role: "assistant",
-      text: "Hello! I can share general information about blood donation preparation, the donation process, and aftercare. What would you like to know?",
+      role: 'assistant',
+      text: 'Hello! I can share general information about blood donation preparation, the donation process, and aftercare. What would you like to know?',
     },
   ]);
-  const [draft, setDraft] = useState("");
-  const [fieldError, setFieldError] = useState("");
-  const [requestError, setRequestError] = useState("");
+
+  const [draft, setDraft] = useState('');
+  const [fieldError, setFieldError] = useState('');
+  const [requestError, setRequestError] = useState('');
   const [pending, setPending] = useState(false);
-  const [lastFailedMessage, setLastFailedMessage] = useState("");
+  const [lastFailedMessage, setLastFailedMessage] = useState('');
+
   const pendingRef = useRef(false);
+  const shouldFollowConversation = useRef(true);
   const wasOpen = useRef(false);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const messageId = useRef(1);
@@ -51,77 +179,120 @@ export function DonationEducationChat() {
 
   useEffect(() => {
     const conversation = conversationRef.current;
-    if (conversation) conversation.scrollTop = conversation.scrollHeight;
+
+    if (conversation && shouldFollowConversation.current) {
+      conversation.scrollTop = conversation.scrollHeight;
+    }
   }, [messages, pending, open]);
 
   useEffect(() => {
-    if (open) textareaRef.current?.focus();
-    else if (wasOpen.current) launcherRef.current?.focus();
+    if (open) {
+      textareaRef.current?.focus();
+    } else if (wasOpen.current) {
+      launcherRef.current?.focus();
+    }
+
     wasOpen.current = open;
   }, [open]);
 
   async function submitMessage(text: string, addUserMessage: boolean) {
     const message = text.trim();
+
     if (pendingRef.current) return;
+
     if (!message) {
-      setFieldError("Enter a question before sending.");
-      textareaRef.current?.focus();
-      return;
-    }
-    if (message.length > messageLimit) {
-      setFieldError("Keep your question to 1,000 characters or fewer.");
+      setFieldError('Enter a question before sending.');
       textareaRef.current?.focus();
       return;
     }
 
+    if (message.length > messageLimit) {
+      setFieldError('Keep your question to 1,000 characters or fewer.');
+      textareaRef.current?.focus();
+      return;
+    }
+
+    if (addUserMessage && conversationRef.current) {
+      const { scrollHeight, scrollTop, clientHeight } = conversationRef.current;
+
+      shouldFollowConversation.current = scrollHeight - clientHeight - scrollTop <= 32;
+    }
+
     pendingRef.current = true;
     setPending(true);
-    setRequestError("");
-    setFieldError("");
+    setRequestError('');
+    setFieldError('');
+
     if (addUserMessage) {
-      const userMessage = { id: messageId.current++, role: "user" as const, text: message };
+      const userMessage = {
+        id: messageId.current++,
+        role: 'user' as const,
+        text: message,
+      };
+
       setMessages((current) => [...current, userMessage]);
-      setDraft("");
+      setDraft('');
     }
+
     const controller = new AbortController();
+
     const timeout = window.setTimeout(() => controller.abort(), 14_000);
+
     try {
-      const base = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api").replace(/\/+$/, "");
+      const base = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api').replace(
+        /\/+$/,
+        '',
+      );
+
       const response = await fetch(`${base}/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({ message }),
         signal: controller.signal,
       });
+
       let payload: unknown;
+
       try {
         payload = await response.json();
       } catch {
         payload = null;
       }
+
       if (!response.ok) {
         const explanation =
-          isRecord(payload) && typeof payload.fallback === "string"
+          isRecord(payload) && typeof payload.fallback === 'string'
             ? payload.fallback
-            : isRecord(payload) && typeof payload.error === "string"
+            : isRecord(payload) && typeof payload.error === 'string'
               ? payload.error
               : "The assistant couldn't reply. Please try again.";
+
         throw new Error(explanation);
       }
-      if (!isRecord(payload) || typeof payload.answer !== "string" || !payload.answer.trim())
-        throw new Error("The assistant returned an unavailable response. Please try again.");
-      const answer = payload.answer;
-      const assistantMessage = { id: messageId.current++, role: "assistant" as const, text: answer };
+
+      if (!isRecord(payload) || typeof payload.answer !== 'string' || !payload.answer.trim()) {
+        throw new Error('The assistant returned an unavailable response. Please try again.');
+      }
+
+      const assistantMessage = {
+        id: messageId.current++,
+        role: 'assistant' as const,
+        text: payload.answer,
+      };
+
       setMessages((current) => [...current, assistantMessage]);
-      setLastFailedMessage("");
+      setLastFailedMessage('');
     } catch (error) {
       setRequestError(
-        error instanceof Error && error.name === "AbortError"
-          ? "The reply took too long. Please try again."
+        error instanceof Error && error.name === 'AbortError'
+          ? 'The reply took too long. Please try again.'
           : error instanceof Error
             ? error.message
             : "The assistant couldn't reply. Please try again.",
       );
+
       setLastFailedMessage(message);
     } finally {
       window.clearTimeout(timeout);
@@ -136,7 +307,7 @@ export function DonationEducationChat() {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       formRef.current?.requestSubmit();
     }
@@ -158,22 +329,29 @@ export function DonationEducationChat() {
             <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-blush text-primary">
               <HeartPulse aria-hidden="true" size={20} />
             </span>
+
             <div className="min-w-0 flex-1">
               <h2 id="education-chat-heading" className="font-semibold">
                 Donation education
               </h2>
-              <p className="text-xs text-white/75">General information, not medical advice</p>
             </div>
+
             <Button
               variant="ghost"
               aria-label="Minimize donation education chat"
-              className="size-11 min-h-11 rounded-full text-white hover:bg-white/15 focus-visible:outline-blush"
+              className="size-11 min-h-11 rounded-full bg-white/15 hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
               onClick={() => setOpen(false)}
             >
-              <X aria-hidden="true" />
+              <X
+                aria-hidden="true"
+                className="!size-6 !text-white"
+                stroke="white"
+                strokeWidth={3}
+              />
             </Button>
           </header>
 
+          {/* Conversation area */}
           <div
             ref={conversationRef}
             role="log"
@@ -181,58 +359,67 @@ export function DonationEducationChat() {
             aria-live="polite"
             aria-relevant="additions text"
             aria-busy={pending}
-            className="min-h-24 flex-1 space-y-3 overflow-y-auto p-3 sm:space-y-4 sm:p-4"
+            onScroll={(event) => {
+              const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+
+              shouldFollowConversation.current = scrollHeight - clientHeight - scrollTop <= 32;
+            }}
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:space-y-4 sm:p-4"
             data-testid="chat-conversation"
           >
             {messages.map((message) => (
               <div
                 key={message.id}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+                className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
-                <p
+                <div
                   className={`max-w-[88%] break-words whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                    message.role === "user"
-                      ? "rounded-br-md bg-primary text-primary-foreground"
-                      : "rounded-bl-md bg-muted text-card-foreground"
+                    message.role === 'user'
+                      ? 'rounded-br-md bg-primary text-primary-foreground'
+                      : 'rounded-bl-md bg-muted text-card-foreground'
                   }`}
                   data-message-role={message.role}
                 >
                   <span className="sr-only">
-                    {message.role === "user" ? "You: " : "Donation education assistant: "}
+                    {message.role === 'user' ? 'You: ' : 'Donation education assistant: '}
                   </span>
-                  {message.text}
-                </p>
+
+                  {message.role === 'assistant'
+                    ? renderAssistantResponse(message.text)
+                    : message.text}
+                </div>
               </div>
             ))}
+
+            {/* Typing indicator */}
             {pending && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-                Preparing a response…
-              </p>
+              <div className="flex justify-start" data-testid="chat-typing-indicator">
+                <div
+                  className="flex items-center gap-2 rounded-2xl rounded-bl-md bg-muted px-4 py-3"
+                  role="status"
+                  aria-label="AI is typing"
+                >
+                  <span className="sr-only">AI is typing…</span>
+
+                  <span aria-hidden="true" className={styles.typingDots}>
+                    <span className={styles.typingDot} data-typing-dot />
+                    <span className={styles.typingDot} data-typing-dot />
+                    <span className={styles.typingDot} data-typing-dot />
+                  </span>
+                </div>
+              </div>
             )}
           </div>
 
-          <div className="max-h-[62%] shrink-0 overflow-y-auto border-t bg-background/70 p-3 sm:p-4">
-            <p className="mb-3 text-xs leading-relaxed text-muted-foreground">{clinicianNotice}</p>
-            {!messages.some((message) => message.role === "user") && (
-              <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Suggested questions">
-                {quickQuestions.map((question) => (
-                  <Button
-                    key={question}
-                    variant="outline"
-                    size="sm"
-                    disabled={pending}
-                    onClick={() => void submitMessage(question, true)}
-                    className="h-auto min-h-11 whitespace-normal text-left text-xs"
-                  >
-                    {question}
-                  </Button>
-                ))}
-              </div>
-            )}
+          {/* Compact input footer */}
+          <div className="shrink-0 border-t bg-background/70 px-3 py-2">
             {requestError && (
-              <div className="mb-3 rounded-xl border border-destructive/40 bg-destructive/5 p-3" role="alert">
+              <div
+                className="mb-2 rounded-xl border border-destructive/40 bg-destructive/5 p-2"
+                role="alert"
+              >
                 <p className="text-sm leading-relaxed">{requestError}</p>
+
                 {lastFailedMessage && (
                   <Button
                     variant="outline"
@@ -247,10 +434,16 @@ export function DonationEducationChat() {
                 )}
               </div>
             )}
-            <form ref={formRef} onSubmit={onSubmit} className="space-y-2">
-              <label htmlFor="donation-education-question" className="text-sm font-semibold">
+
+            <form
+              ref={formRef}
+              onSubmit={onSubmit}
+              className="mt-auto shrink-0 space-y-1 border-t bg-background px-3 pt-2 pb-1"
+            >
+              <label htmlFor="donation-education-question" className="text-xs font-medium">
                 Your question
               </label>
+
               <Textarea
                 ref={textareaRef}
                 id="donation-education-question"
@@ -258,21 +451,24 @@ export function DonationEducationChat() {
                 value={draft}
                 onChange={(event) => {
                   setDraft(event.target.value);
-                  setFieldError("");
+                  setFieldError('');
                 }}
                 onKeyDown={onKeyDown}
                 maxLength={messageLimit}
-                rows={2}
-                placeholder="Ask a general question about donating blood…"
+                rows={1}
+                placeholder="Type your question..."
                 aria-describedby="chat-character-count chat-field-error"
                 aria-invalid={Boolean(fieldError)}
                 disabled={pending}
                 data-testid="chat-input"
+                className="min-h-9 resize-none"
               />
+
               <div className="flex items-center justify-between gap-3">
                 <p id="chat-character-count" className="text-xs text-muted-foreground">
                   {draft.length}/{messageLimit}
                 </p>
+
                 <Button type="submit" disabled={pending} data-testid="chat-send">
                   {pending ? (
                     <>
@@ -287,14 +483,11 @@ export function DonationEducationChat() {
                   )}
                 </Button>
               </div>
-              <p id="chat-field-error" className="min-h-5 text-sm text-destructive" role="status">
+
+              <p id="chat-field-error" className="min-h-0 text-xs text-destructive" role="status">
                 {fieldError}
               </p>
             </form>
-            <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-              <MessageCircle aria-hidden="true" size={14} />
-              Avoid sharing personal details.
-            </p>
           </div>
         </Card>
       </section>

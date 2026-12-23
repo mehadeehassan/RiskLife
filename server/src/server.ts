@@ -73,6 +73,7 @@ async function start() {
         donorsRouter(db),
         fundingRouter(db, guard, funding, env.clientOrigin),
         chatRouter({ apiKey: env.geminiApiKey, model: env.geminiModel }),
+        env.trustedProxyHops,
       ),
     );
   } catch {

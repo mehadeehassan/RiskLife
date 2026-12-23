@@ -9,6 +9,7 @@
     "build": "tsc",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "lint": "eslint . --max-warnings 0",
+    "profile:p19": "node scripts/profile-p19.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

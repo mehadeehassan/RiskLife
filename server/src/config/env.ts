@@ -7,6 +7,15 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
     throw new ConfigurationError("PORT must be an integer between 1 and 65535.");
   }
 
+  const trustedProxyHopsText = source.TRUST_PROXY_HOPS ?? "0";
+  const trustedProxyHops = Number(trustedProxyHopsText);
+  if (
+    !/^(?:0|[1-9]\d*)$/.test(trustedProxyHopsText) ||
+    !Number.isSafeInteger(trustedProxyHops)
+  ) {
+    throw new ConfigurationError("TRUST_PROXY_HOPS must be a non-negative safe integer.");
+  }
+
   const client = URL.parse(source.CLIENT_ORIGIN ?? "http://localhost:3000");
   if (
     !client ||
@@ -39,6 +48,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
     clientOrigin: client.origin,
     mongoUri,
     databaseName: match[1],
+    trustedProxyHops,
   } as const;
 }
 
