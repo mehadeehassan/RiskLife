@@ -215,9 +215,11 @@ Before setting a positive hop count:
 4. Confirm the ingress removes or overwrites forwarded client-IP headers.
 5. Re-run the proxy-spoofing and rate-limit tests.
 
-The built-in rate-limit store is process-local. Multi-replica deployments require
-a shared store and a verified ingress strategy. The same applies to the Gemini
-daily provider-call ceiling.
+Rate limits and the Gemini daily provider-call ceiling use atomic counters in
+MongoDB, so instances connected to the same database share their counts. Store
+errors fail closed. Multi-replica deployments still require the same database
+configuration and a verified ingress strategy so all instances derive the same
+client IP key.
 
 On Vercel, set `TRUST_PROXY_HOPS=1` in the server service. Vercel overwrites
 `X-Forwarded-For` with the public client IP and the server is one proxy hop
@@ -329,9 +331,9 @@ Set `GEMINI_API_KEY` only in the server secret environment. Never use a
 `gemini-3.5-flash-lite`.
 
 Create a separate production Google AI Studio project, spending limit and
-alert. The application has a process-local 500-call-per-UTC-day ceiling and a
-per-IP chat limit. These are not distributed quotas. Multi-replica deployments
-require shared quota enforcement and a shared rate-limit store.
+alert. The application has a shared MongoDB-backed 500-call-per-UTC-day ceiling
+and per-IP chat limit. All replicas must use the same database; provider project
+spending limits and alerts remain necessary for a hard external cost boundary.
 
 The current server:
 
@@ -380,8 +382,7 @@ Deployment verification remains required for:
 
 - HSTS at the confirmed HTTPS edge;
 - actual trusted proxy hop count and direct-ingress bypass protection;
-- shared rate-limit storage across replicas;
-- shared Gemini quota enforcement;
+- all replicas use the same MongoDB shared-state database for rate limits and Gemini quota;
 - deployed authorization and data-isolation checks;
 - dependency and advisory review;
 - production load and cache-aware transfer;
@@ -503,7 +504,7 @@ version is compatible before rolling back.
 
 - HSTS at the actual TLS edge;
 - proxy bypass protection;
-- shared replica rate-limit and Gemini quota storage;
+- verified same-database rate-limit and Gemini quota behavior across replicas;
 - production load and cache-aware route baseline;
 - deployed authorization/security verification;
 - provider-specific hosting configuration;

@@ -6,6 +6,7 @@ import { ObjectId } from "mongodb";
 import express from "express";
 import { createServerRuntime } from "../src/config/startup.ts";
 import { readFundingEnv } from "../src/config/env.ts";
+import { MongoRateLimitStore } from "../src/db/shared-state.ts";
 import { ensureFundingIndexes, fundingRouter } from "../src/modules/funding/funding.ts";
 import { fundingSummary } from "../src/modules/funding/ledger.ts";
 import { checkoutInput, parseAmount } from "../src/modules/funding/checkout.ts";
@@ -23,15 +24,33 @@ const gateway = {
   GatewayPageURL: "https://sandbox.sslcommerz.com/gwprocess/v4/pay.php?fixture=1",
 };
 
-function rateLimitCollection() {
-  const rows = new Map();
+function rateLimitCollection(rows = new Map()) {
   return {
-    async findOneAndUpdate(filter) {
+    async findOneAndUpdate(filter, update, options = {}) {
       const current = rows.get(filter._id);
-      const count = (current?.count ?? 0) + 1;
-      const expiresAt = new Date(Date.now() + 60_000);
-      rows.set(filter._id, { count, expiresAt });
-      return { count, expiresAt };
+      if (!current && !options.upsert) return null;
+
+      const before = current ? { ...current } : null;
+      const fields = update?.[0]?.$set;
+      assert(fields, "rate-limit fixture expects a MongoDB update pipeline");
+      const next = current ? { ...current } : { _id: filter._id };
+      if (fields.count?.$cond) {
+        const expiresAtCondition = fields.expiresAt.$cond;
+        const now = expiresAtCondition[0].$or[1].$lte[2];
+        const expired = !(current?.expiresAt instanceof Date) || current.expiresAt <= now;
+        next.count = expired ? 1 : (current.count ?? 0) + 1;
+        next.expiresAt = expired ? expiresAtCondition[1] : current.expiresAt;
+      } else if (fields.count?.$max) {
+        next.count = Math.max(0, (current?.count ?? 0) - 1);
+      } else {
+        assert.fail("rate-limit fixture received an unsupported update pipeline");
+      }
+
+      rows.set(filter._id, next);
+      const value = options.returnDocument === "after" ? { ...next } : before;
+      if (options.includeResultMetadata)
+        return { value, ok: 1, lastErrorObject: { n: 1, updatedExisting: Boolean(current) } };
+      return value;
     },
   };
 }
@@ -40,6 +59,7 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
   const rows = [];
   const calls = [];
   const indexes = [];
+  const rateLimits = rateLimitCollection();
   const match = (row, query) => Object.entries(query).every(([key, value]) => {
     if (key === "$or") return value.some((clause) => match(row, clause));
     if (key === "$and") return value.every((clause) => match(row, clause));
@@ -124,7 +144,7 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
   };
   const db = {
     collection(name) {
-      if (name === "rateLimits") return rateLimitCollection();
+      if (name === "rateLimits") return rateLimits;
       assert.equal(name, "funding");
       return collection;
     },
@@ -1456,6 +1476,19 @@ test("public payment callbacks are throttled before additional provider verifica
   assert(limited.headers.get("retry-after"));
   assert.equal(calls.length, providerCalls);
   assert.equal(row.state, "pending");
+});
+
+test("funding limiter fixture preserves counters across repeated collection access", async (t) => {
+  const { db } = await fixture(t);
+  assert.strictEqual(db.collection("rateLimits"), db.collection("rateLimits"));
+  const store = new MongoRateLimitStore(db, "fixture-counter");
+  store.init({ windowMs: 60_000 });
+  const counts = await Promise.all([
+    store.increment("same-client"),
+    store.increment("same-client"),
+    store.increment("same-client"),
+  ]);
+  assert.deepEqual(counts.map(({ totalHits }) => totalHits), [1, 2, 3]);
 });
 
 test("donors and volunteers cannot reconcile another payer's funding attempt", async (t) => {

@@ -1,52 +1,52 @@
-"use client";
+'use client';
 
-import Link from "next/link";
-import { ChevronDown, Menu, X } from "lucide-react";
-import { useState } from "react";
-import { usePathname } from "next/navigation";
-import { Brand } from "@/components/brand";
-import { Container } from "@/components/container";
-import { Logout } from "@/components/logout";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Avatar } from "@/components/avatar";
-import type { Actor } from "@/lib/identity";
+import { Avatar } from '@/components/avatar';
+import { Brand } from '@/components/brand';
+import { Container } from '@/components/container';
+import { Logout } from '@/components/logout';
+import { Button, buttonVariants } from '@/components/ui/button';
+import type { Actor } from '@/lib/identity';
+import { ChevronDown, Menu, X } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useState } from 'react';
 
 export function Navigation({ user }: { user: Actor | null }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const links = [
-    { label: "Home", href: "/", active: pathname === "/" },
+    { label: 'Home', href: '/', active: pathname === '/' },
     {
-      label: "Find Donor",
-      href: "/search",
-      active: pathname === "/search",
+      label: 'Find Donor',
+      href: '/search',
+      active: pathname === '/search',
     },
     {
-      label: "Create Donation Request",
-      href: "/dashboard/create-donation-request",
-      active: pathname === "/dashboard/create-donation-request",
+      label: 'Donation Requests',
+      href: '/donation-requests',
+      active: pathname === '/donation-requests',
     },
     {
-      label: "Funding",
-      href: "/funding",
-      active: pathname === "/funding",
+      label: 'Funding',
+      href: '/funding',
+      active: pathname === '/funding',
     },
     {
-      label: "Donation Requests",
-      href: "/donation-requests",
-      active: pathname === "/donation-requests",
+      label: 'Create Request',
+      href: '/dashboard/create-donation-request',
+      active: pathname === '/dashboard/create-donation-request',
     },
   ];
   return (
     <header
       className="border-b bg-background"
       onKeyDown={(event) => {
-        if (event.key === "Escape" && open) {
+        if (event.key === 'Escape' && open) {
           setOpen(false);
-          document.getElementById("menu-toggle")?.focus();
+          document.getElementById('menu-toggle')?.focus();
         }
-        if (event.key === "Escape")
-          document.querySelectorAll<HTMLDetailsElement>("header details[open]").forEach((menu) => {
+        if (event.key === 'Escape')
+          document.querySelectorAll<HTMLDetailsElement>('header details[open]').forEach((menu) => {
             menu.open = false;
           });
       }}
@@ -58,7 +58,7 @@ export function Navigation({ user }: { user: Actor | null }) {
           variant="outline"
           size="sm"
           className="lg:hidden"
-          aria-label={open ? "Close menu" : "Open menu"}
+          aria-label={open ? 'Close menu' : 'Open menu'}
           aria-controls="main-nav"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
@@ -68,7 +68,7 @@ export function Navigation({ user }: { user: Actor | null }) {
         <nav
           id="main-nav"
           aria-label="Main"
-          className={`${open ? "flex" : "hidden"} w-full flex-col gap-4 text-sm font-semibold lg:flex lg:w-auto lg:flex-1 lg:flex-row lg:items-center`}
+          className={`${open ? 'flex' : 'hidden'} w-full flex-col gap-4 text-sm font-semibold lg:flex lg:w-auto lg:flex-1 lg:flex-row lg:items-center`}
         >
           <div
             data-testid="primary-navigation"
@@ -78,7 +78,7 @@ export function Navigation({ user }: { user: Actor | null }) {
               <Link
                 key={label}
                 href={href}
-                aria-current={active ? "page" : undefined}
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setOpen(false)}
                 className="py-3 transition-colors hover:text-primary aria-[current=page]:text-primary aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
               >
@@ -132,7 +132,7 @@ export function Navigation({ user }: { user: Actor | null }) {
             ) : (
               <>
                 <Link
-                  className={buttonVariants({ variant: "ghost" })}
+                  className={buttonVariants({ variant: 'ghost' })}
                   href="/login"
                   onClick={() => setOpen(false)}
                 >

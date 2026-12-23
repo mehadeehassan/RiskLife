@@ -4,6 +4,7 @@ import test from "node:test";
 import { once } from "node:events";
 import express from "express";
 import { errorHandler } from "../src/middleware/error-handler.ts";
+import { MongoRateLimitStore } from "../src/db/shared-state.ts";
 import { donorsRouter, ensureDonorSearchIndex } from "../src/modules/users/donors.ts";
 
 const groupRows = [
@@ -32,21 +33,40 @@ function matches(row, filter) {
   });
 }
 
-function rateLimitCollection() {
-  const rows = new Map();
+function rateLimitCollection(rows = new Map()) {
   return {
-    async findOneAndUpdate(filter) {
+    async findOneAndUpdate(filter, update, options = {}) {
       const current = rows.get(filter._id);
-      const count = (current?.count ?? 0) + 1;
-      const expiresAt = new Date(Date.now() + 60_000);
-      rows.set(filter._id, { count, expiresAt });
-      return { count, expiresAt };
+      if (!current && !options.upsert) return null;
+
+      const before = current ? { ...current } : null;
+      const fields = update?.[0]?.$set;
+      assert(fields, "rate-limit fixture expects a MongoDB update pipeline");
+      const next = current ? { ...current } : { _id: filter._id };
+      if (fields.count?.$cond) {
+        const expiresAtCondition = fields.expiresAt.$cond;
+        const now = expiresAtCondition[0].$or[1].$lte[2];
+        const expired = !(current?.expiresAt instanceof Date) || current.expiresAt <= now;
+        next.count = expired ? 1 : (current.count ?? 0) + 1;
+        next.expiresAt = expired ? expiresAtCondition[1] : current.expiresAt;
+      } else if (fields.count?.$max) {
+        next.count = Math.max(0, (current?.count ?? 0) - 1);
+      } else {
+        assert.fail("rate-limit fixture received an unsupported update pipeline");
+      }
+
+      rows.set(filter._id, next);
+      const value = options.returnDocument === "after" ? { ...next } : before;
+      if (options.includeResultMetadata)
+        return { value, ok: 1, lastErrorObject: { n: 1, updatedExisting: Boolean(current) } };
+      return value;
     },
   };
 }
 
 function createDb(users = []) {
   const calls = { filter: null, projection: null, index: null };
+  const rateLimits = rateLimitCollection();
   const db = {
     collection(name) {
       if (name === "bloodGroups") {
@@ -58,7 +78,7 @@ function createDb(users = []) {
       if (name === "upazilas") {
         return { findOne: (filter) => upazilas.find((row) => matches(row, filter)) ?? null };
       }
-      if (name === "rateLimits") return rateLimitCollection();
+      if (name === "rateLimits") return rateLimits;
       assert.equal(name, "user");
       return {
         createIndex: async (keys, options) => {
@@ -336,4 +356,17 @@ test("public donor search is limited to 30 requests per minute per IP", async (t
   assert.deepEqual(await limited.json(), {
     error: "Too many donor searches. Try again shortly.",
   });
+});
+
+test("donor limiter fixture preserves atomic counters across collection access", async () => {
+  const { db } = createDb();
+  assert.strictEqual(db.collection("rateLimits"), db.collection("rateLimits"));
+  const store = new MongoRateLimitStore(db, "fixture-counter");
+  store.init({ windowMs: 60_000 });
+  const counts = await Promise.all([
+    store.increment("same-client"),
+    store.increment("same-client"),
+    store.increment("same-client"),
+  ]);
+  assert.deepEqual(counts.map(({ totalHits }) => totalHits), [1, 2, 3]);
 });
