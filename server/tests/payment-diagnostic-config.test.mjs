@@ -15,6 +15,7 @@ const validDiagnosticEnv = {
   SSLCOMMERZ_STORE_PASSWORD: "sandbox-password-fixture",
   SSLCOMMERZ_IS_LIVE: "false",
 };
+const productionSecret = "0123456789abcdef".repeat(4);
 
 function runtime(source, calls) {
   return createServerRuntime(source, (config) => {
@@ -59,6 +60,7 @@ test("rejects production before creating a MongoClient", () => {
     () => runtime({
       ...validDiagnosticEnv,
       NODE_ENV: "production",
+      BETTER_AUTH_SECRET: productionSecret,
       CLIENT_ORIGIN: "https://risklife.example",
       BETTER_AUTH_URL: "https://api.risklife.example",
       SSLCOMMERZ_STORE_ID: "",
@@ -108,6 +110,7 @@ test("leaves ordinary development and production startup configuration unchanged
       PAYMENT_DIAGNOSTIC_MODE: "false",
       NODE_ENV: "production",
       PORT: "4000",
+      BETTER_AUTH_SECRET: productionSecret,
       CLIENT_ORIGIN: "https://risklife.example",
       BETTER_AUTH_URL: "https://api.risklife.example",
       MONGODB_URI: "mongodb://127.0.0.1:27017/risklife",

@@ -7,7 +7,7 @@ import express from "express";
 import { ObjectId } from "mongodb";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { algorithm, userFields } from "../src/auth/auth.ts";
-import { readAuthEnv, ConfigurationError } from "../src/config/env.ts";
+import { readAuthEnv, readFundingEnv, ConfigurationError } from "../src/config/env.ts";
 import { activeActor, authenticate, authorize } from "../src/middleware/auth.ts";
 
 const config = {
@@ -116,6 +116,63 @@ test("issuer, audience, server-only defaults and protected fields", () => {
   ]) {
     assert.throws(() => readAuthEnv({ ...config, ...invalid }), ConfigurationError);
   }
+  assert.throws(
+    () => readAuthEnv({
+      ...config,
+      NODE_ENV: "production",
+      BETTER_AUTH_URL: "http://localhost:4000",
+    }),
+    ConfigurationError,
+  );
+  assert.throws(
+    () => readAuthEnv({
+      ...config,
+      NODE_ENV: "production",
+      BETTER_AUTH_URL: "https://api.example.invalid",
+      BETTER_AUTH_SECRET: "weak-but-long-production-secret-1234567890",
+    }),
+    ConfigurationError,
+  );
+});
+
+test("Vercel preview derives a safe issuer and rejects explicit mismatches", () => {
+  const preview = {
+    ...config,
+    BETTER_AUTH_URL: undefined,
+    NODE_ENV: "production",
+    VERCEL_ENV: "preview",
+    VERCEL_URL: "risklife-preview.vercel.app",
+  };
+  assert.equal(
+    readAuthEnv(preview).issuer,
+    "https://risklife-preview.vercel.app",
+  );
+  assert.throws(
+    () => readAuthEnv({
+      ...preview,
+      BETTER_AUTH_URL: "https://another-preview.example",
+    }),
+    ConfigurationError,
+  );
+});
+
+test("Vercel preview funding callbacks use the derived deployment origin", () => {
+  const preview = {
+    NODE_ENV: "production",
+    VERCEL_ENV: "preview",
+    VERCEL_URL: "risklife-preview.vercel.app",
+    SSLCOMMERZ_STORE_ID: "sandbox-store",
+    SSLCOMMERZ_STORE_PASSWORD: "sandbox-password",
+    SSLCOMMERZ_IS_LIVE: "false",
+  };
+  const funding = readFundingEnv(preview, {
+    issuer: "https://risklife-preview.vercel.app",
+    clientOrigin: "https://risklife-preview.vercel.app",
+  });
+  assert.equal(
+    funding?.callbackBase,
+    "https://risklife-preview.vercel.app/api/funding/return",
+  );
 });
 
 test("missing, malformed and unverifiable credentials fail closed", async () => {

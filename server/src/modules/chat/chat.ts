@@ -1,6 +1,11 @@
 import { Router, json, type Response as ExpressResponse } from "express";
 import { rateLimit } from "express-rate-limit";
 import { GoogleGenAI } from "@google/genai";
+import type { Db } from "mongodb";
+import {
+  consumeSharedDailyCounter,
+  MongoRateLimitStore,
+} from "../../db/shared-state.ts";
 
 const defaultModel = "gemini-3.5-flash-lite";
 const messageLimit = 1000;
@@ -43,6 +48,7 @@ type ChatRouterOptions = {
   interactions?: GeminiInteractions;
   now?: () => number;
   dailyLimit?: number;
+  db?: Db;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -101,6 +107,7 @@ export function chatRouter({
   interactions,
   now = Date.now,
   dailyLimit = dailyRequestLimit,
+  db,
 }: ChatRouterOptions) {
   const router = Router();
   const provider = interactions ?? (
@@ -120,6 +127,7 @@ export function chatRouter({
     rateLimit({
       windowMs: 60_000,
       limit: 5,
+      ...(db && { store: new MongoRateLimitStore(db, "chat-ip") }),
       standardHeaders: true,
       legacyHeaders: false,
       handler: (_req, res) => res
@@ -164,30 +172,47 @@ export function chatRouter({
 
       const currentTime = now();
       const day = new Date(currentTime).toISOString().slice(0, 10);
-      if (day !== usageDay) {
-        usageDay = day;
-        dailyCalls = 0;
+      let dailyAllowed: boolean;
+      let retryAfter: number;
+      if (db) {
+        const counter = await consumeSharedDailyCounter(
+          db,
+          `chat-daily:${day}`,
+          dailyLimit,
+          new Date(currentTime),
+        );
+        dailyAllowed = counter.allowed;
+        retryAfter = Math.max(
+          1,
+          Math.ceil((counter.resetAt.getTime() - currentTime) / 1000),
+        );
+      } else {
+        if (day !== usageDay) {
+          usageDay = day;
+          dailyCalls = 0;
+        }
+        dailyAllowed = dailyCalls < dailyLimit;
+        retryAfter = Math.max(
+          1,
+          Math.ceil((
+            Date.UTC(
+              new Date(currentTime).getUTCFullYear(),
+              new Date(currentTime).getUTCMonth(),
+              new Date(currentTime).getUTCDate() + 1,
+            ) - currentTime
+          ) / 1000),
+        );
+        if (dailyAllowed) dailyCalls += 1;
       }
-      if (dailyCalls >= dailyLimit)
+      if (!dailyAllowed)
         return res
-          .set("Retry-After", String(Math.max(
-            1,
-            Math.ceil((
-              Date.UTC(
-                new Date(currentTime).getUTCFullYear(),
-                new Date(currentTime).getUTCMonth(),
-                new Date(currentTime).getUTCDate() + 1,
-              ) - currentTime
-            ) / 1000),
-          )))
+          .set("Retry-After", String(retryAfter))
           .status(429).json({
           error: "The daily education question limit has been reached. Please try again tomorrow.",
           code: "chat_daily_limit",
           fallback,
           clinicianNotice,
         });
-      dailyCalls += 1;
-
       let interaction: unknown;
       try {
         if (!provider) return fail(res, 503, "chat_not_configured");

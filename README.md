@@ -25,6 +25,43 @@ reference, CI/release workflow, backup/rollback and post-deployment smoke tests,
 see the [production deployment guide](docs/production-deployment-guide.md).
 It does not configure or deploy a provider.
 
+## Vercel Services deployment
+
+The repository root contains `vercel.json` for one Vercel project with two
+services:
+
+- `client`, rooted at `client/`, using Next.js;
+- `server`, rooted at `server/`, using Express and `src/vercel.ts`.
+
+Top-level rewrites route `/api/(.*)` to `server` first and every other path to
+`client`. The backend receives the original `/api/...` path. No internal service
+binding is required because browser and Next.js server-side code call the public
+API URL.
+
+For a first deployment:
+
+1. Push the repository to GitHub without committing secrets.
+2. Import the repository into Vercel and select the repository root.
+3. Confirm Vercel detects the root `vercel.json` and both `client`/`server`
+   services.
+4. Enable access to Vercel system environment variables.
+5. Configure the client service's public API URL through the build command;
+   the repository derives production and preview URLs from Vercel system values.
+6. Configure server service variables from
+   [the environment plan](docs/environment-variables.md).
+7. Set `TRUST_PROXY_HOPS=1` for the Vercel server service.
+8. Configure MongoDB Atlas network access and the dedicated database user.
+9. Set production `CLIENT_ORIGIN` and `BETTER_AUTH_URL` to the final HTTPS
+   deployment origin. Preview origins are derived only from `VERCEL_URL`.
+10. Configure SSLCommerz Sandbox callbacks first, then Live credentials only
+    after authorized verification.
+11. Deploy and check `https://<deployment-host>/api/health`; it returns
+    `{"status":"ok"}`.
+
+The detailed provider-neutral setup, preview behavior, rollback, monitoring and
+post-deployment smoke tests are in
+[the production deployment guide](docs/production-deployment-guide.md).
+
 ## Quick start
 
 Use Node.js 24 and npm 11 or newer. If you use nvm, run `nvm use` in this directory to select the version in `.nvmrc`.

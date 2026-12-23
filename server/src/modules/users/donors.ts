@@ -2,6 +2,7 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import type { Db } from "mongodb";
 import { validArea, validGroup } from "../master-data/master-data.ts";
+import { MongoRateLimitStore } from "../../db/shared-state.ts";
 
 const queryKeys = new Set(["bloodGroup", "districtId", "upazilaId", "page", "pageSize"]);
 const codePattern = /^[1-9]\d{0,8}$/;
@@ -31,6 +32,7 @@ export function donorsRouter(db: Db) {
     rateLimit({
       windowMs: 60000,
       limit: 30,
+      store: new MongoRateLimitStore(db, "donor-search"),
       message: { error: "Too many donor searches. Try again shortly." },
     }),
     async (req, res) => {

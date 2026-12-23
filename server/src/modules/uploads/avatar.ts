@@ -2,6 +2,8 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { raw, Router, type RequestHandler, type Response as ExpressResponse } from "express";
 import { rateLimit } from "express-rate-limit";
 import sharp from "sharp";
+import type { Db } from "mongodb";
+import { MongoRateLimitStore } from "../../db/shared-state.ts";
 
 const limit = 2 * 1024 * 1024;
 const lifetime = 10 * 60 * 1000;
@@ -118,6 +120,7 @@ export function avatarRouter(
   key?: string,
   send = fetch,
   guard?: RequestHandler,
+  db?: Db,
 ) {
   const router = Router();
   router.post(
@@ -126,6 +129,7 @@ export function avatarRouter(
     rateLimit({
       windowMs: 60000,
       limit: 3,
+      ...(db && { store: new MongoRateLimitStore(db, "avatar-upload") }),
       message: { error: "Too many uploads. Try again shortly." },
     }),
     (req, res, next) => {

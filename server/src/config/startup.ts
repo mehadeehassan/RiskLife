@@ -12,7 +12,10 @@ export function createServerRuntime(
 ) {
   const env = readEnv(source);
   const settings = readAuthEnv(source);
-  const funding = readFundingEnv(source);
+  const funding = readFundingEnv(source, {
+    issuer: settings.issuer,
+    clientOrigin: env.clientOrigin,
+  });
   const paymentDiagnosticMode = validatePaymentDiagnosticMode(source, env, settings, funding);
   const database = makeDatabase(env);
 

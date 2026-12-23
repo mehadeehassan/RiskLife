@@ -22,6 +22,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: node -e "JSON.parse(require('node:fs').readFileSync('vercel.json','utf8'))"
       - run: npm run lint
       - run: npm run typecheck
       - run: node --test --test-concurrency=1 client/tests/*.test.mjs server/tests/*.test.mjs

@@ -23,6 +23,19 @@ const gateway = {
   GatewayPageURL: "https://sandbox.sslcommerz.com/gwprocess/v4/pay.php?fixture=1",
 };
 
+function rateLimitCollection() {
+  const rows = new Map();
+  return {
+    async findOneAndUpdate(filter) {
+      const current = rows.get(filter._id);
+      const count = (current?.count ?? 0) + 1;
+      const expiresAt = new Date(Date.now() + 60_000);
+      rows.set(filter._id, { count, expiresAt });
+      return { count, expiresAt };
+    },
+  };
+}
+
 async function fixture(t, send = async () => Response.json(gateway), config = settings) {
   const rows = [];
   const calls = [];
@@ -109,7 +122,13 @@ async function fixture(t, send = async () => Response.json(gateway), config = se
       };
     },
   };
-  const db = { collection(name) { assert.equal(name, "funding"); return collection; } };
+  const db = {
+    collection(name) {
+      if (name === "rateLimits") return rateLimitCollection();
+      assert.equal(name, "funding");
+      return collection;
+    },
+  };
   await ensureFundingIndexes(db);
   const actors = Object.fromEntries([["donor", "donor"], ["other-donor", "donor"], ["volunteer", "volunteer"],
     ["admin", "admin"]].map(([key, role]) => [key, {

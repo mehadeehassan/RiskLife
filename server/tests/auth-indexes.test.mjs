@@ -11,6 +11,7 @@ function fixture() {
       { key: { userId: 1 }, name: "session_userId_idx" },
     ],
     account: [{ key: { userId: 1 }, name: "account_userId_idx" }],
+    rateLimit: [{ key: { key: 1 }, name: "rateLimit_key_uidx", unique: true }],
   };
   const writes = [];
   const db = {
@@ -45,13 +46,13 @@ test("custom Atlas auth names survive startup and a repeat run adds nothing", as
   ]);
 });
 
-test("fresh namespaces get all six indexes once", async () => {
+test("fresh namespaces get all seven indexes once", async () => {
   const { db, indexes, writes } = fixture();
   for (const name of Object.keys(indexes)) delete indexes[name];
   await ensureAuthIndexes(db);
   await ensureAuthIndexes(db);
-  assert.equal(writes.length, 6);
-  assert.equal(writes.filter(i => i.unique).length, 3);
+  assert.equal(writes.length, 7);
+  assert.equal(writes.filter(i => i.unique).length, 4);
 });
 
 for (const [label, change] of Object.entries({

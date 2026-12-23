@@ -32,6 +32,19 @@ function matches(row, filter) {
   });
 }
 
+function rateLimitCollection() {
+  const rows = new Map();
+  return {
+    async findOneAndUpdate(filter) {
+      const current = rows.get(filter._id);
+      const count = (current?.count ?? 0) + 1;
+      const expiresAt = new Date(Date.now() + 60_000);
+      rows.set(filter._id, { count, expiresAt });
+      return { count, expiresAt };
+    },
+  };
+}
+
 function createDb(users = []) {
   const calls = { filter: null, projection: null, index: null };
   const db = {
@@ -45,6 +58,7 @@ function createDb(users = []) {
       if (name === "upazilas") {
         return { findOne: (filter) => upazilas.find((row) => matches(row, filter)) ?? null };
       }
+      if (name === "rateLimits") return rateLimitCollection();
       assert.equal(name, "user");
       return {
         createIndex: async (keys, options) => {
@@ -278,6 +292,7 @@ test("public donor search index is deterministic and database errors are sanitiz
       if (name === "bloodGroups") return { findOne: async () => ({ label: "A+" }) };
       if (name === "districts" || name === "upazilas")
         return { findOne: async () => ({ _id: "active" }) };
+      if (name === "rateLimits") return rateLimitCollection();
       return {
         find: () => ({
           sort() {

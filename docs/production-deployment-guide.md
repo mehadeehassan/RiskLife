@@ -131,6 +131,27 @@ approved.
 Next applies standard security headers. HSTS is intentionally not set by the
 application; configure it only at the confirmed HTTPS-terminating edge.
 
+### Vercel Services
+
+The repository root contains `vercel.json` with two services:
+
+- `client` at `client/`, framework `nextjs`;
+- `server` at `server/`, framework `express`, entrypoint `src/vercel.ts`.
+
+Top-level rewrites send `/api/(.*)` to `server` first and every other path to
+`client`. The server receives the original `/api/...` path, so its existing
+route mounts remain unchanged. No service binding is required because the
+browser and Next.js server-side code call the public API URL.
+
+The client build command derives `NEXT_PUBLIC_API_URL` from Vercel system
+variables:
+
+- Production: `https://$VERCEL_PROJECT_PRODUCTION_URL/api`
+- Preview: `https://$VERCEL_URL/api`
+
+Enable access to system environment variables for the project. Do not set a
+localhost API URL in a production or preview build.
+
 ### Frontend smoke tests
 
 After deployment, verify:
@@ -158,6 +179,12 @@ The host must provide `PORT`, `MONGODB_URI`, `BETTER_AUTH_URL`,
 `BETTER_AUTH_SECRET`, `CLIENT_ORIGIN` and the selected provider settings.
 The server creates a MongoClient, pings the database, ensures required indexes,
 constructs Better Auth and only then listens.
+
+The Vercel entrypoint is `server/src/vercel.ts`. It exports an Express app and
+initializes MongoDB, indexes, Better Auth and routers lazily on the first
+request. Concurrent cold-start requests share one initialization promise.
+The local `server/src/server.ts` entrypoint remains the long-running Node
+listener and preserves graceful SIGINT/SIGTERM shutdown.
 
 ### Health and readiness
 
@@ -191,6 +218,10 @@ Before setting a positive hop count:
 The built-in rate-limit store is process-local. Multi-replica deployments require
 a shared store and a verified ingress strategy. The same applies to the Gemini
 daily provider-call ceiling.
+
+On Vercel, set `TRUST_PROXY_HOPS=1` in the server service. Vercel overwrites
+`X-Forwarded-For` with the public client IP and the server is one proxy hop
+behind it. Do not set a larger value or trust arbitrary forwarded headers.
 
 ## 6. MongoDB
 
@@ -374,6 +405,10 @@ The repository CI workflow runs:
 The workflow uses a synthetic HTTPS API URL for the production client build.
 It does not deploy, read secrets or configure production infrastructure.
 
+The repository also validates `vercel.json` through
+`server/tests/vercel-config.test.mjs` and exercises the lazy Vercel Express
+entrypoint through `server/tests/vercel-entrypoint.test.mjs`.
+
 Browser tests that require a running Next server or a specific build-time API
 origin remain separate, isolated test commands. Add them to CI only after the
 selected build fixture and server lifecycle are documented.
@@ -450,6 +485,7 @@ version is compatible before rolling back.
 - production URL validation;
 - standard error/not-found pages;
 - CI workflow.
+- Vercel Services configuration and API-first routing.
 
 ### NEEDS CONFIGURATION
 
@@ -471,6 +507,7 @@ version is compatible before rolling back.
 - production load and cache-aware route baseline;
 - deployed authorization/security verification;
 - provider-specific hosting configuration;
+- Vercel preview authentication origin strategy;
 - release and evaluator credentials.
 
 Do not mark P19 or P20 complete until the deployment-dependent items above are

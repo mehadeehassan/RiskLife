@@ -15,6 +15,7 @@ import {
 
 import { fundingDirectory } from "./ledger.ts";
 import { merchant, reconcile, transaction } from "./verification.ts";
+import { MongoRateLimitStore } from "../../db/shared-state.ts";
 const keyPattern = /^[A-Za-z0-9_-]{16,100}$/;
 const projection = {
   paidAt: 1, verifiedAt: 1, checkoutStage: 1, checkoutFailureCategory: 1,
@@ -421,6 +422,7 @@ export function fundingRouter(
   const limitPublicCallbacks = rateLimit({
     windowMs: 60_000,
     limit: 60,
+    store: new MongoRateLimitStore(db, "funding-callback"),
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: "Too many payment callback requests. Try again later." },
@@ -450,7 +452,10 @@ export function fundingRouter(
 
   router.use(guard, authorize("donor", "volunteer", "admin"));
   const limitCheckout = rateLimit({
-    windowMs: 60_000, limit: 20, keyGenerator: (req) => req.actor!.id,
+    windowMs: 60_000,
+    limit: 20,
+    keyGenerator: (req) => req.actor!.id,
+    store: new MongoRateLimitStore(db, "funding-checkout"),
     message: { error: "Too many checkout requests. Try again later." },
   });
   router.post("/", limitCheckout, json({ limit: "4kb", inflate: false }), async (req, res) => {

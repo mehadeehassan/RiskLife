@@ -61,6 +61,23 @@ test("production frontend origin requires HTTPS", () => {
   );
 });
 
+test("Vercel preview derives only its system deployment origin", () => {
+  const preview = {
+    ...local,
+    NODE_ENV: "production",
+    VERCEL_ENV: "preview",
+    VERCEL_URL: "risklife-preview.vercel.app",
+  };
+  assert.equal(readEnv(preview).clientOrigin, "https://risklife-preview.vercel.app");
+  assert.throws(
+    () => readEnv({
+      ...preview,
+      CLIENT_ORIGIN: "https://another-preview.example",
+    }),
+    /current Vercel preview origin/,
+  );
+});
+
 test("missing URI stops the process before listening", () => {
   const result = spawnSync(process.execPath, [join(import.meta.dirname, "../src/server.ts")],
     { env: {}, encoding: "utf8", timeout: 5000 });

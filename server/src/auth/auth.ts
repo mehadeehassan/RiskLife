@@ -70,6 +70,7 @@ export async function ensureAuthIndexes(db: Db) {
     { key: { providerId: 1, accountId: 1 }, unique: true },
     { key: { userId: 1 } },
   ]);
+  await ensureIndexes(db, "rateLimit", [{ key: { key: 1 }, unique: true }]);
 }
 
 export function createAuth(db: Db, settings: AuthSettings, clientOrigin: string) {
@@ -83,7 +84,7 @@ export function createAuth(db: Db, settings: AuthSettings, clientOrigin: string)
     emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128 },
     user: { additionalFields: userFields, changeEmail: { enabled: false } },
     session: { cookieCache: { enabled: false } },
-    rateLimit: { enabled: true },
+    rateLimit: { enabled: true, storage: "database" },
     databaseHooks: {
       session: {
         create: {

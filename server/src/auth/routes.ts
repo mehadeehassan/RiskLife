@@ -6,6 +6,7 @@ import type { Db } from "mongodb";
 import type { AuthSettings } from "../config/env.ts";
 import { authenticate } from "../middleware/auth.ts";
 import { createAuth } from "./auth.ts";
+import { MongoRateLimitStore } from "../db/shared-state.ts";
 
 export async function authRouter(
   db: Db,
@@ -26,7 +27,12 @@ export async function authRouter(
   // Keep raw provider signup inaccessible. Validate before calling its server API.
   router.post(
     "/sign-up/email",
-    rateLimit({ windowMs: 60000, limit: 5, message: { message: "Try again in a minute." } }),
+    rateLimit({
+      windowMs: 60000,
+      limit: 5,
+      store: new MongoRateLimitStore(db, "auth-signup"),
+      message: { message: "Try again in a minute." },
+    }),
     json({ limit: "32kb", inflate: false }),
     registration(db, settings, clientOrigin, auth.api.signUpEmail),
   );

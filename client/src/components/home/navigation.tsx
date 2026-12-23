@@ -22,7 +22,7 @@ export function Navigation({ user }: { user: Actor | null }) {
       active: pathname === "/search",
     },
     {
-      label: "Request Donation",
+      label: "Create Donation Request",
       href: "/dashboard/create-donation-request",
       active: pathname === "/dashboard/create-donation-request",
     },
@@ -30,6 +30,11 @@ export function Navigation({ user }: { user: Actor | null }) {
       label: "Funding",
       href: "/funding",
       active: pathname === "/funding",
+    },
+    {
+      label: "Donation Requests",
+      href: "/donation-requests",
+      active: pathname === "/donation-requests",
     },
   ];
   return (
