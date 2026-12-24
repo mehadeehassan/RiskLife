@@ -6,6 +6,7 @@ import { requireDashboardUser } from '@/lib/server-session';
 import { CircleCheck } from 'lucide-react';
 import { DonorIllustrationCard } from './donor-illustration-card';
 import { RecentDonationRequests } from './recent-requests';
+import { MyDonationRequests } from './my-donation-requests/my-requests';
 
 export default async function DashboardPage() {
   const user = await requireDashboardUser();
@@ -61,7 +62,8 @@ export default async function DashboardPage() {
         </Card>
       )}
       <DashboardAnalytics role={user.role} />
-      {!donor && <RecentDonationRequests />}
+      {donor && <MyDonationRequests recent />}
+      {!donor && <RecentDonationRequests role={user.role as "admin" | "volunteer"} />}
     </div>
   );
 }
