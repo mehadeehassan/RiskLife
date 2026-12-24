@@ -12,7 +12,7 @@ import { BackToHome } from "@/components/back-to-home";
 import Link from "next/link";
 import { Input } from "@/components/ui/fields";
 import { apiBase, verifyBearer } from "@/lib/identity";
-import { authClient } from "@/lib/auth-client";
+import { getAuthToken } from "@/lib/auth-client";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import { requestLocationLabel, formatDonationSchedule, type DonationRequest } from "@/lib/donation-requests";
 import { useMasterData } from "@/lib/master-data";
@@ -46,7 +46,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
     const controller = new AbortController();
     async function read() {
       try {
-        const session = await authClient.token();
+        const session = await getAuthToken();
         const headers = session.data?.token
           ? { Authorization: "Bearer " + session.data.token }
           : undefined;
@@ -76,7 +76,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
     setError("");
     setPhoneRequired(false);
     try {
-      const { data, error: tokenError } = await authClient.token();
+      const { data, error: tokenError } = await getAuthToken();
       if (!data?.token) {
         return setError(
           tokenError?.status === 429
