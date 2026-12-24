@@ -42,3 +42,14 @@ export function useAuth() {
   if (data.user.status !== "active") return { state: "restricted" } as const;
   return { state: "authenticated", user: data.user } as const;
 }
+
+
+// Share concurrent Better Auth token requests across dashboard widgets.
+let pendingToken: ReturnType<typeof authClient.token> | undefined;
+
+export function getAuthToken() {
+  pendingToken ??= authClient.token().finally(() => {
+    pendingToken = undefined;
+  });
+  return pendingToken;
+}
