@@ -10,7 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/fields";
 import { Card } from "@/components/ui/card";
 import { useMasterData } from "@/lib/master-data";
-import { authClient } from "@/lib/auth-client";
+import { getAuthToken } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import type { DonationRequest } from "@/lib/donation-requests";
 import { toast } from "@/lib/toast-store";
@@ -41,7 +41,7 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
     async function load() {
       setItems(undefined);
       try {
-        const session = await authClient.token();
+        const session = await getAuthToken();
         if (!session.data?.token) throw new Error();
         const params = new URLSearchParams({
           page: String(page),
@@ -85,7 +85,7 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
       return;
     setWorking(item.id);
     try {
-      const session = await authClient.token();
+      const session = await getAuthToken();
       if (!session.data?.token) throw new Error("Please log in again.");
       const response = await fetch(apiBase + "/donation-requests/" + item.id + "/status", {
         method: "PATCH",
