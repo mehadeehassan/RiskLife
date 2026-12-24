@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/fields";
-import { authClient } from "@/lib/auth-client";
+import { getAuthToken } from "@/lib/auth-client";
 import { toast } from "@/lib/toast-store";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import type { Actor } from "@/lib/identity";
@@ -101,7 +101,7 @@ export function Profile({ user }: { user: Actor }) {
     setError("");
     setWorking("Saving…");
     try {
-      const session = await authClient.token();
+      const session = await getAuthToken();
       const token = session.data?.token;
       if (!token) return fail(session.error?.status);
       if (photo) {
