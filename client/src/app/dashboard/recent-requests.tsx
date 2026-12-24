@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DonationRequestSummary } from "@/components/donation-request-summary";
 import { RequestRowsSkeleton } from "@/components/loading-skeletons";
-import { authClient } from "@/lib/auth-client";
+import { getAuthToken } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import type { DonationRequest } from "@/lib/donation-requests";
 import { useMasterData } from "@/lib/master-data";
@@ -20,7 +20,7 @@ export function RecentDonationRequests() {
     async function load() {
       setItems(undefined);
       try {
-        const session = await authClient.token();
+        const session = await getAuthToken();
         if (!session.data?.token) throw new Error();
         const path = "/donation-requests/management?page=1&pageSize=3";
         const response = await fetch(apiBase + path, {
