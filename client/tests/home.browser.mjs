@@ -74,11 +74,16 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
       { label: "Home", href: "/", current: "page" },
       { label: "Find Donor", href: "/search", current: null },
       {
-        label: "Request Donation",
-        href: "/dashboard/create-donation-request",
+        label: "Donation Requests",
+        href: "/donation-requests",
         current: null,
       },
       { label: "Funding", href: "/funding", current: null },
+      {
+        label: "Create Request",
+        href: "/dashboard/create-donation-request",
+        current: null,
+      },
     ],
   );
   assert.equal(
@@ -117,7 +122,7 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
       await page.getByRole("button", { name: "Open menu" }).click();
       await fits();
     }
-    assert.equal(await primaryLinks.count(), 4);
+    assert.equal(await primaryLinks.count(), 5);
     for (const link of await primaryLinks.all()) assert(await link.isVisible());
     await page.emulateMedia({ reducedMotion: "reduce" });
     assert.equal(
