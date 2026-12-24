@@ -10,7 +10,7 @@ import {
   RequestLocationFields,
   type RequestLocationValue,
 } from "@/components/request-location-fields";
-import { authClient } from "@/lib/auth-client";
+import { getAuthToken } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import {
   donationRequestStatusLabel,
@@ -36,7 +36,7 @@ export function EditDonationRequest({ id, backHref }: { id: string; backHref: st
   });
   useEffect(() => {
     async function load() {
-      const session = await authClient.token();
+      const session = await getAuthToken();
       if (!session.data?.token) return setItem(null);
       const response = await fetch(apiBase + "/donation-requests/" + id, {
         headers: { Authorization: "Bearer " + session.data.token },
@@ -68,7 +68,7 @@ export function EditDonationRequest({ id, backHref }: { id: string; backHref: st
     setWorking(true);
     setError("");
     try {
-      const session = await authClient.token();
+      const session = await getAuthToken();
       const token = session.data?.token;
       if (!token) throw new Error("Please log in again.");
       const response = await fetch(apiBase + "/donation-requests/" + id, {
@@ -119,7 +119,7 @@ export function EditDonationRequest({ id, backHref }: { id: string; backHref: st
     setWorking(true);
     setError("");
     try {
-      const session = await authClient.token();
+      const session = await getAuthToken();
       const token = session.data?.token;
       if (!token) throw new Error("Please log in again.");
       const response = await fetch(apiBase + "/donation-requests/" + id + "/status", {

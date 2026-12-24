@@ -9,7 +9,7 @@ import { RequestAmbientGlow } from "@/components/request-ambient-glow";
 import { Input, Textarea } from "@/components/ui/fields";
 import { RequestLocationFields, type RequestLocationValue } from "@/components/request-location-fields";
 import { useMasterData, isValidRequestLocation } from "@/lib/master-data";
-import { authClient } from "@/lib/auth-client";
+import { getAuthToken } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
 import { bangladeshLocalDateTimeToIso } from "@/lib/bangladesh-time";
@@ -61,7 +61,7 @@ export function CreateDonationRequest() {
     setWorking(true);
     setError("");
     try {
-      const session = await authClient.token();
+      const session = await getAuthToken();
       if (!session.data?.token) throw new Error("SIGN_IN_REQUIRED");
       const response = await fetch(apiBase + "/donation-requests", {
         method: "POST",
