@@ -30,7 +30,6 @@ export function DonationRequestDetail({ id }: { id: string }) {
     phoneNumber: string | null;
     token: string;
   } | null>(null);
-  const [phoneRequired, setPhoneRequired] = useState(false);
   const [guest, setGuest] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -74,7 +73,6 @@ export function DonationRequestDetail({ id }: { id: string }) {
     if (working) return;
     setWorking(true);
     setError("");
-    setPhoneRequired(false);
     try {
       const { data, error: tokenError } = await getAuthToken();
       if (!data?.token) {
@@ -90,10 +88,6 @@ export function DonationRequestDetail({ id }: { id: string }) {
       if (identity.state !== "active") return setError("Couldn’t verify your account. Please log in again.");
       const { name, email } = identity.user;
       const phoneNumber = normalizeBangladeshPhone(identity.user.phoneNumber ?? "");
-      if (identity.user.role === "donor" && !phoneNumber) {
-        setPhoneRequired(true);
-        return;
-      }
       setConfirming({ name, email, phoneNumber, token: data.token });
     } catch {
       setError("Couldn’t verify your account. Please try again.");
@@ -128,13 +122,6 @@ export function DonationRequestDetail({ id }: { id: string }) {
       if (response.status === 403) {
         const message = "You cannot claim this request.";
         toast.error(message, { id: `donation-request-${id}-claim` });
-        return;
-      }
-      if (response.status === 422) {
-        setPhoneRequired(true);
-        toast.error("Add a valid mobile number to your profile before confirming.", {
-          id: `donation-request-${id}-claim`,
-        });
         return;
       }
       if (response.status === 409) {
@@ -242,15 +229,6 @@ export function DonationRequestDetail({ id }: { id: string }) {
             data-request-donate-action=""
             className="mt-6 border-t border-border/70 pt-5"
           >
-            {phoneRequired && (
-              <p role="alert" className="mb-4 text-sm leading-relaxed text-muted-foreground">
-                Add a mobile number to your profile so the requester can coordinate with you.{" "}
-                <Link className="font-semibold text-primary underline" href="/dashboard/profile">
-                  Update your profile
-                </Link>{" "}
-                and return here to confirm.
-              </p>
-            )}
             <div className="flex justify-end">
             {guest ? (
               <Link
@@ -318,6 +296,11 @@ export function DonationRequestDetail({ id }: { id: string }) {
               Donor mobile number
               <Input readOnly value={confirming.phoneNumber ?? "Not provided"} />
             </label>
+            {!confirming.phoneNumber && (
+              <Link className="block font-normal text-primary underline" href="/dashboard/profile">
+                Add a mobile number in Profile (optional)
+              </Link>
+            )}
             <p className="font-normal">
               The requester will see these contact details after you confirm.
             </p>
@@ -357,7 +340,7 @@ function Contact({ title, name, email, phone }: {
         </div>
         <div>
           <dt className="eyebrow">Phone</dt>
-          <dd>{phone ? <a className="text-primary underline" href={`tel:${phone}`}>{phone}</a> : "Unavailable"}</dd>
+          <dd>{phone ? <a className="text-primary underline" href={`tel:${phone}`}>{phone}</a> : title === "Assigned donor" ? "Not provided" : "Unavailable"}</dd>
         </div>
       </dl>
     </Card>
