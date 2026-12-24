@@ -17,13 +17,18 @@ export function createApp(
   funding?: express.Router,
   chat?: express.Router,
   trustedProxyHops = 0,
+  contact?: express.Router,
 ) {
   const app = express();
 
   app.set("trust proxy", trustedProxyHops);
   app.disable("x-powered-by");
   app.use(apiSecurityHeaders);
-  app.use(cors({ origin: [clientOrigin] }));
+  app.use(cors({
+    origin: [clientOrigin],
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "If-Match"],
+  }));
   if (auth) app.use("/api/auth", auth);
   if (uploads) app.use("/api/uploads", uploads);
   if (users) app.use("/api/users", users);
@@ -33,6 +38,7 @@ export function createApp(
   if (donors) app.use("/api/donors", donors);
   if (funding) app.use("/api/funding", funding);
   if (chat) app.use("/api/chat", chat);
+  if (contact) app.use("/api/contact", contact);
   app.use(express.json());
 
   app.use("/api", healthRouter(ping));

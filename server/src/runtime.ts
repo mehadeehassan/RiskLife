@@ -13,6 +13,7 @@ import { donorsRouter, ensureDonorSearchIndex } from "./modules/uploads/users/do
 import { fundingRouter, ensureFundingIndexes } from "./modules/funding/funding.ts";
 import { chatRouter } from "./modules/chat/chat.ts";
 import { ensureAdminControl, ensureUserManagementIndexes } from "./modules/uploads/users/management.ts";
+import { contactRouter, ensureContactIndexes } from "./modules/contact/contact.ts";
 
 export async function createRuntimeApp(
   runtime = createServerRuntime(),
@@ -25,6 +26,7 @@ export async function createRuntimeApp(
     await ensureAdminControl(db);
     await ensureUserManagementIndexes(db);
     await ensureRequestIndexes(db);
+    await ensureContactIndexes(db);
     if (runtime.funding) await ensureFundingIndexes(db);
 
     const guard = authenticate(db, runtime.settings);
@@ -53,6 +55,7 @@ export async function createRuntimeApp(
         db,
       }),
       runtime.env.trustedProxyHops,
+      contactRouter(db),
     );
     return {
       app,

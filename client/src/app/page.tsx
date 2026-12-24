@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, MapPin, Search } from "lucide-react";
-import { Brand } from "@/components/brand";
 import { Container } from "@/components/container";
 import { Navigation } from "@/components/home/navigation";
 import { Featured } from "@/components/home/featured";
 import { buttonVariants } from "@/components/ui/button";
 import { getIdentity } from "@/lib/server-session";
 import { HeroVisual } from "@/components/home/hero-visual";
+import { ContactSection } from "@/components/contact-section";
+import { SiteFooter } from "@/components/site-footer";
 
 const steps = [
   ["Join the community", "Create your donor profile with your blood group, district and upazila."],
@@ -133,17 +134,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             </Link>
           </section>
         </Container>
+        <ContactSection />
       </main>
-      <footer className="border-t">
-        <Container className="flex flex-wrap items-center justify-between gap-6 py-9">
-          <Brand />
-          <nav aria-label="Footer" className="flex flex-wrap gap-5 text-sm font-semibold">
-            <a href="#requests">Donation requests</a>
-            <a href="#about">About</a>
-            <Link href={member ? "/dashboard" : "/login"}>{member ? "Dashboard" : "Login"}</Link>
-          </nav>
-        </Container>
-      </footer>
+      <SiteFooter user={user} />
     </>
   );
 }
