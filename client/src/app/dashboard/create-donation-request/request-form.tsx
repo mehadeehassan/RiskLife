@@ -162,7 +162,7 @@ export function CreateDonationRequest() {
               <label className="grid gap-1.5 text-sm font-semibold">
                 Donation time
                 <Input name="donationTime" type="time" required />
-                <span className="text-xs font-normal text-muted-foreground">Bangladesh time (Asia/Dhaka)</span>
+                {/* <span className="text-xs font-normal text-muted-foreground">Bangladesh time (Asia/Dhaka)</span> */}
               </label>
             </div>
             <label className="grid gap-1.5 text-sm font-semibold">

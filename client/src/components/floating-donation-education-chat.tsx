@@ -347,13 +347,13 @@ export function DonationEducationChat() {
             </Button>
           </header>
 
-          <p
+          {/* <p
             role="note"
             className="shrink-0 border-b bg-blush/40 px-3 py-2 text-xs leading-snug text-muted-foreground"
           >
             General education only — not medical advice. For personal eligibility or health concerns,
             contact a qualified healthcare professional or your local blood donation service.
-          </p>
+          </p> */}
 
           {/* Conversation area */}
           <div
