@@ -15,21 +15,21 @@ test("the conventional Express entrypoint imports Express and exports the Vercel
   assert.equal(typeof discoveredHandler, "function");
 });
 
-test("the Vercel handler serves health and returns a normal not-found response for other API paths", async (t) => {
-  const initialize = async () => {
-    const app = express();
-    app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
-    app.use((_req, res) => res.status(404).json({ error: "Route not found" }));
-    return { app };
-  };
-  const handler = createVercelHandler(initialize);
+test("Vercel liveness stays available without initializing MongoDB or auth", async (t) => {
+  let calls = 0;
+  const handler = createVercelHandler(async () => {
+    calls++;
+    throw new Error("database unavailable");
+  });
   const { server, base } = await listen(handler);
   t.after(() => new Promise((resolve, reject) =>
     server.close((error) => error ? reject(error) : resolve()),
   ));
   const health = await fetch(base + "/api/health");
   assert.equal(health.status, 200);
+  assert.equal(health.headers.get("cache-control"), "no-store");
   assert.deepEqual(await health.json(), { status: "ok" });
+  assert.equal(calls, 0);
   for (const path of ["/", "/favicon.ico"]) {
     const response = await fetch(base + path);
     assert.equal(response.status, 404);
@@ -66,13 +66,13 @@ async function listen(app) {
   };
 }
 
-test("Vercel handler shares one concurrent initialization", async (t) => {
+test("Vercel handler shares one concurrent initialization for API routes", async (t) => {
   let calls = 0;
   const initialize = async () => {
     calls++;
     await new Promise((resolve) => setTimeout(resolve, 20));
     const app = express();
-    app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+    app.get("/api/ready", (_req, res) => res.json({ status: "ready" }));
     return { app };
   };
   const handler = createVercelHandler(initialize);
@@ -82,21 +82,21 @@ test("Vercel handler shares one concurrent initialization", async (t) => {
   ));
 
   const responses = await Promise.all([
-    fetch(base + "/api/health"),
-    fetch(base + "/api/health"),
-    fetch(base + "/api/health"),
+    fetch(base + "/api/ready"),
+    fetch(base + "/api/ready"),
+    fetch(base + "/api/ready"),
   ]);
   assert.deepEqual(responses.map((response) => response.status), [200, 200, 200]);
   assert.equal(calls, 1);
 });
 
-test("Vercel handler retries after a failed initialization", async (t) => {
+test("Vercel handler retries after a failed initialization for API routes", async (t) => {
   let calls = 0;
   const initialize = async () => {
     calls++;
     if (calls === 1) throw new Error("simulated startup failure");
     const app = express();
-    app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+    app.get("/api/ready", (_req, res) => res.json({ status: "ready" }));
     return { app };
   };
   const handler = createVercelHandler(initialize);
@@ -105,12 +105,12 @@ test("Vercel handler retries after a failed initialization", async (t) => {
     server.close((error) => error ? reject(error) : resolve()),
   ));
 
-  const failed = await fetch(base + "/api/health");
+  const failed = await fetch(base + "/api/ready");
   assert.equal(failed.status, 500);
   assert.deepEqual(await failed.json(), { error: "Internal Server Error" });
-  const recovered = await fetch(base + "/api/health");
+  const recovered = await fetch(base + "/api/ready");
   assert.equal(recovered.status, 200);
-  assert.deepEqual(await recovered.json(), { status: "ok" });
+  assert.deepEqual(await recovered.json(), { status: "ready" });
   assert.equal(calls, 2);
 });
 
@@ -131,7 +131,7 @@ test("unhandled API failures log sanitized stack locations without the error mes
     server.close((error) => error ? reject(error) : resolve()),
   ));
 
-  const response = await fetch(base + "/api/health");
+  const response = await fetch(base + "/api/ready");
   assert.equal(response.status, 500);
   assert.deepEqual(await response.json(), { error: "Internal Server Error" });
   assert.equal(logged.length, 1);
@@ -154,7 +154,7 @@ test("configuration failures include only the safe actionable configuration mess
     server.close((error) => error ? reject(error) : resolve()),
   ));
 
-  const response = await fetch(base + "/api/health");
+  const response = await fetch(base + "/api/ready");
   assert.equal(response.status, 500);
   assert.match(logged[0], /MONGODB_URI is required in the server environment/);
   assert.deepEqual(await response.json(), { error: "Internal Server Error" });

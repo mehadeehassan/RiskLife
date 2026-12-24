@@ -11,6 +11,11 @@ export function createVercelHandler(initialize: RuntimeInitializer = createRunti
   // Standalone Server Projects can receive frontend paths directly. Do not
   // initialize MongoDB/auth for paths outside the API surface.
   app.use((req, res, next) => {
+    // Keep liveness independent from MongoDB and the rest of runtime startup.
+    if (req.method === "GET" && req.path === "/api/health") {
+      res.set("Cache-Control", "no-store").json({ status: "ok" });
+      return;
+    }
     if (req.path === "/api" || req.path.startsWith("/api/")) {
       next();
       return;
