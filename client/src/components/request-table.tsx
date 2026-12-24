@@ -30,18 +30,18 @@ export function RequestTable({
 }: RequestTableProps) {
   return (
     <div className="max-w-full overflow-x-auto rounded-2xl border border-border/70 bg-card shadow-[0_8px_24px_rgba(64,20,38,.04)]">
-      <table className="w-full min-w-[1040px] border-collapse text-left text-sm">
+      <table className="w-full min-w-[1120px] table-fixed border-collapse text-left text-sm">
         <caption className="sr-only">Blood donation requests</caption>
         <thead className="border-b border-border/80 bg-muted/70 text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
           <tr>
-            <th scope="col" className="px-5 py-4">Recipient</th>
-            <th scope="col" className="px-4 py-4">Location</th>
-            <th scope="col" className="px-4 py-4">Date</th>
-            <th scope="col" className="px-4 py-4">Time</th>
-            <th scope="col" className="px-4 py-4 text-center">Blood</th>
-            <th scope="col" className="px-4 py-4">Status</th>
-            <th scope="col" className="px-4 py-4">Donor info</th>
-            <th scope="col" className="px-5 py-4 text-right">Actions</th>
+            <th scope="col" className="w-[16%] px-5 py-4">Recipient</th>
+            <th scope="col" className="w-[15%] px-4 py-4">Location</th>
+            <th scope="col" className="w-[10%] px-4 py-4">Date</th>
+            <th scope="col" className="w-[10%] px-4 py-4">Time</th>
+            <th scope="col" className="w-[7%] px-4 py-4 text-center">Blood</th>
+            <th scope="col" className="w-[9%] px-4 py-4">Status</th>
+            <th scope="col" className="w-[15%] px-4 py-4">Donor info</th>
+            <th scope="col" className="w-[18%] px-5 py-4 text-right">Actions</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border/70 bg-card">
@@ -49,14 +49,29 @@ export function RequestTable({
             const date = item.neededAt ? formatBangladeshDate(item.neededAt) : null;
             const time = item.neededAt ? formatBangladeshTime(item.neededAt) : null;
             const location = choices ? requestLocationLabel(item, choices) : "Loading location";
+            const locationParts = location.includes(", ")
+              ? location.split(", ")
+              : [location];
+            const area = locationParts[0] ?? "Location unavailable";
+            const district = locationParts.slice(1).join(", ");
             return (
               <tr key={item.id} className="align-top transition-colors hover:bg-blush/20">
-                <th scope="row" className="max-w-44 px-5 py-5 font-semibold">
-                  <span className="block break-words text-[0.95rem] text-foreground">{item.recipientName}</span>
-                  {item.hospital && <span className="mt-1.5 block max-w-44 text-xs font-normal leading-5 text-muted-foreground">{item.hospital}</span>}
+                <th scope="row" className="px-5 py-5 align-middle">
+                  <div className="rounded-lg border-l-2 border-primary/25 pl-3">
+                    <span className="block break-words text-[0.95rem] font-bold text-foreground">{item.recipientName}</span>
+                    {item.hospital && (
+                      <span className="mt-1.5 block break-words text-xs leading-5 text-muted-foreground">
+                        <span className="font-semibold text-foreground/60">Hospital:</span>{" "}
+                        {item.hospital}
+                      </span>
+                    )}
+                  </div>
                 </th>
-                <td className="max-w-52 px-4 py-5 leading-5 text-foreground/85">
-                  <span className="block break-words">{location}</span>
+                <td className="px-4 py-5 align-middle leading-5">
+                  <span className="block break-words text-sm font-semibold text-foreground">{area}</span>
+                  {district && (
+                    <span className="mt-1 block break-words text-xs text-muted-foreground">{district}</span>
+                  )}
                 </td>
                 <td className="whitespace-nowrap px-4 py-5 font-medium">{date ?? "Unavailable"}</td>
                 <td className="px-4 py-5">

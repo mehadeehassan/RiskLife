@@ -907,9 +907,15 @@ P00 introduced the names below. P01–P06 added none. P04 activates the authenti
 #### Bangladesh-time and footer/table follow-up
 
 - **Completed changes** Replaced visible schedule labels from “Bangladesh time” to “BD time” in shared formatting, request detail, create/edit forms and table time cells. The request table now uses a wider self-contained overflow container, a sticky-style bordered header treatment, clearer row padding/hover, separate date/time columns, a compact blood badge, stronger location hierarchy and right-aligned wrapped actions. No page-level horizontal overflow is introduced.
-- **Footer** Replaced the placeholder contact number with `01643896271` in the Contact Us section and footer. Reworked the footer with a dark wine gradient, grouped link sections, thin divider and cleaner social buttons. Added inline SVG marks for X, Facebook, LinkedIn and Instagram, with the supplied public URLs and `noopener noreferrer`.
+- **Footer** Replaced the placeholder contact number with the supplied Gmail `mehedi19999@gmail.com` in the Contact Us section and footer. Reworked the footer with a dark wine gradient, grouped link sections, thin divider and cleaner social buttons. Added inline SVG marks for X, Facebook, LinkedIn and Instagram, with the supplied public URLs and `noopener noreferrer`.
 - **Verification** `npm run lint` passed. `npm run typecheck` passed. `npm run build` passed with 17 client pages and the server production build. Full serial unit suite passed 277/277. Focused BD-time/unit and home/request browser suites passed 7/7. The home browser test additionally verifies the real phone link and all four accessible social links. The public and request browser checks covered 320, 360, 375, 390, 768, 1024 and 1440px widths without horizontal overflow.
 - **Unverified** No live database/provider/payment call was made. The updated table and footer were not separately captured in a production browser screenshot after the final commit; the existing browser and build checks cover layout and links.
+
+#### Table, Search footer and Gmail follow-up
+
+- **Table** Improved the recipient/hospital hierarchy with a bordered recipient label, Hospital: caption and separate, more legible location area/district lines. Adjusted table column proportions and the horizontal-scroll container to keep the full request view organized without expanding the page body.
+- **Search footer** Added a flex column/min-height page shell to `/search` and made the main search section flex-grow, pinning the footer to the viewport bottom when search results are empty or short.
+- **Contact** Replaced the visible phone value with the supplied Gmail `mehedi19999@gmail.com` in the Contact Us section and footer, using `mailto:` links.
 
 ### Final production-readiness audit (repository verified; external actions required)
 

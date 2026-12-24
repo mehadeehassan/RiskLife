@@ -4,7 +4,7 @@ import { Container } from "@/components/container";
 import type { Actor } from "@/lib/identity";
 
 export function SiteFooter({ user }: { user: Actor | null }) {
-  const publicNumber = "01643896271";
+  const publicEmail = "mehedi19999@gmail.com";
   return (
     <footer className="border-t border-border/70 bg-[linear-gradient(135deg,#401426,#281c22)] text-white">
       <Container className="py-10 lg:py-12">
@@ -15,7 +15,7 @@ export function SiteFooter({ user }: { user: Actor | null }) {
               Connect with blood donors and request help for donation needs across Bangladesh.
             </p>
             <p className="mt-4 text-sm font-semibold text-white/90">
-              Contact: <a className="text-blush underline decoration-white/30 underline-offset-4" href={`tel:${publicNumber}`}>{publicNumber}</a>
+              Email: <a className="text-blush underline decoration-white/30 underline-offset-4" href={`mailto:${publicEmail}`}>{publicEmail}</a>
             </p>
           </div>
           <nav aria-label="Footer" className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm font-semibold sm:grid-cols-3">

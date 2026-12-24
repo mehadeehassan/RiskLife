@@ -10,9 +10,9 @@ export const metadata = { title: "Find donors" };
 export default async function DonorSearchPage() {
   const identity = await getIdentity();
   return (
-    <>
+    <div className="flex min-h-dvh flex-col">
       <Navigation user={identity.state === "active" ? identity.user : null} />
-      <main>
+      <main className="flex-1">
         <Container className="space-y-8 py-8 lg:py-14">
           <section className="grid gap-6 rounded-[2rem] border border-primary/10 bg-gradient-to-br from-card via-card to-blush/40 p-6 shadow-card sm:p-10 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
             <div className="max-w-3xl">
@@ -34,6 +34,6 @@ export default async function DonorSearchPage() {
         </Container>
       </main>
       <SiteFooter user={identity.state === "active" ? identity.user : null} />
-    </>
+    </div>
   );
 }

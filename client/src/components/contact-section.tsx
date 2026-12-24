@@ -59,7 +59,7 @@ export function ContactSection() {
             Send a message to the RiskLife team. For urgent medical or blood needs, contact the hospital or emergency services directly.
           </p>
           <p className="mt-5 font-semibold">
-            Phone: <a className="text-primary underline" href="tel:01643896271">01643896271</a>
+            Email: <a className="text-primary underline" href="mailto:mehedi19999@gmail.com">mehedi19999@gmail.com</a>
           </p>
         </div>
         <form onSubmit={submit} className="grid gap-4 rounded-3xl border bg-background p-5 shadow-card sm:p-7" noValidate>

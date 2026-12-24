@@ -1,4 +1,4 @@
-/* global URL, document, getComputedStyle */
+/* global URL, document, getComputedStyle, Node */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -121,6 +121,22 @@ test("public donor directory searches explicitly, filters dependent areas, retri
   assert.equal(await page.locator("form select").count(), 3);
   assert.equal(masterReads, 1);
   assert.equal(searches.length, 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const footer = page.getByRole("contentinfo");
+  await footer.waitFor();
+  const layout = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    const footerElement = document.querySelector("footer");
+    return {
+      mainFlexGrow: main ? getComputedStyle(main).flexGrow : "",
+      footerAfterMain:
+        !!main &&
+        !!footerElement &&
+        !!(main.compareDocumentPosition(footerElement) & Node.DOCUMENT_POSITION_FOLLOWING),
+    };
+  });
+  assert.equal(layout.mainFlexGrow, "1");
+  assert(layout.footerAfterMain);
 
   const bloodGroup = page.getByRole("combobox", { name: "Blood group" });
   const district = page.getByRole("combobox", { name: "District" });

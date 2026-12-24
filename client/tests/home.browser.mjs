@@ -63,7 +63,7 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
   await page.goto("http://localhost:3000/");
   const primaryLinks = page.locator('header [data-testid="primary-navigation"]').getByRole("link");
   const footer = page.getByRole("contentinfo");
-  await footer.getByRole("link", { name: "01643896271" }).waitFor();
+  await footer.getByRole("link", { name: "mehedi19999@gmail.com" }).waitFor();
   for (const name of ["X", "Facebook", "LinkedIn", "Instagram"]) {
     assert.equal(await footer.getByRole("link", { name: `RiskLife on ${name}` }).count(), 1);
   }
