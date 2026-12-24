@@ -98,7 +98,17 @@ export function RequestTable({
                           {item.assignedDonorPhoneNumber}
                         </a>
                       ) : (
-                        <span className="mt-1 block text-xs text-muted-foreground">Not provided</span>
+                        <span className="mt-1 block text-xs text-muted-foreground">Phone: Not provided</span>
+                      )}
+                      {item.assignedDonorEmail ? (
+                        <a
+                          className="mt-1 block break-all text-[11px] font-medium leading-4 text-primary underline decoration-primary/30 underline-offset-2"
+                          href={`mailto:${item.assignedDonorEmail}`}
+                        >
+                          {item.assignedDonorEmail}
+                        </a>
+                      ) : (
+                        <span className="mt-1 block text-xs text-muted-foreground">Email: Not provided</span>
                       )}
                     </div>
                   ) : (

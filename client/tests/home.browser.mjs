@@ -63,7 +63,14 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
   await page.goto("http://localhost:3000/");
   const primaryLinks = page.locator('header [data-testid="primary-navigation"]').getByRole("link");
   const footer = page.getByRole("contentinfo");
-  await footer.getByRole("link", { name: "mehedi19999@gmail.com" }).waitFor();
+  const footerEmail = footer.getByRole("link", {
+    name: "Email RiskLife at mehedi19999@gmail.com",
+  });
+  await footerEmail.waitFor();
+  assert.equal(await footerEmail.getAttribute("href"), "mailto:mehedi19999@gmail.com");
+  assert.equal((await footerEmail.innerText()).trim(), "");
+  assert.equal(await footerEmail.locator("svg").count(), 1);
+  assert.equal((await footer.innerText()).includes("mehedi19999@gmail.com"), false);
   for (const name of ["X", "Facebook", "LinkedIn", "Instagram"]) {
     assert.equal(await footer.getByRole("link", { name: `RiskLife on ${name}` }).count(), 1);
   }

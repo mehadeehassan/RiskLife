@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Mail } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Container } from "@/components/container";
 import type { Actor } from "@/lib/identity";
@@ -13,9 +14,6 @@ export function SiteFooter({ user }: { user: Actor | null }) {
             <Brand />
             <p className="mt-4 max-w-md text-sm leading-7 text-white/70">
               Connect with blood donors and request help for donation needs across Bangladesh.
-            </p>
-            <p className="mt-4 text-sm font-semibold text-white/90">
-              Email: <a className="text-blush underline decoration-white/30 underline-offset-4" href={`mailto:${publicEmail}`}>{publicEmail}</a>
             </p>
           </div>
           <nav aria-label="Footer" className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm font-semibold sm:grid-cols-3">
@@ -33,7 +31,14 @@ export function SiteFooter({ user }: { user: Actor | null }) {
         </div>
         <div className="mt-9 flex flex-wrap items-center justify-between gap-5 border-t border-white/15 pt-6">
           <p className="text-xs text-white/55">© {new Date().getFullYear()} RiskLife</p>
-          <nav aria-label="Social links" className="flex items-center gap-2">
+          <nav aria-label="Social and contact links" className="flex items-center gap-2">
+            <a
+              href={`mailto:${publicEmail}`}
+              aria-label={`Email RiskLife at ${publicEmail}`}
+              className="grid size-10 place-items-center rounded-full border border-white/20 bg-white/5 transition-colors hover:border-blush/60 hover:bg-blush/10"
+            >
+              <Mail aria-hidden="true" className="size-4" />
+            </a>
             <a
               href="https://x.com/mehedi_ahnaf"
               target="_blank"

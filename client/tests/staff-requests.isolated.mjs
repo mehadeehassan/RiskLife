@@ -45,6 +45,8 @@ function createFixture() {
   ];
   requests[1].assignedDonorId = "synthetic-assigned-donor";
   requests[1].assignedDonorName = "Synthetic assigned donor";
+  requests[1].assignedDonorEmail = "assigned-donor@example.invalid";
+  requests[1].assignedDonorPhoneNumber = "01712345678";
   const listRequests = [];
   const mutations = [];
   let role = "admin";
@@ -172,10 +174,19 @@ function createFixture() {
         version: item.version,
         createdAt: item.createdAt,
         ...(role === "admin" ? { contactNumber: item.contactNumber } : {}),
+        ...(role === "admin" && item.status === "inprogress" ? {
+          assignedDonorName: item.assignedDonorName,
+          assignedDonorEmail: item.assignedDonorEmail,
+          assignedDonorPhoneNumber: item.assignedDonorPhoneNumber,
+        } : {}),
       }));
       requestInfo.returnedIds = visibleItems.map((item) => item.id);
       requestInfo.exposesAssignment = visibleItems.some(
-        (item) => "assignedDonorId" in item || "assignedDonorName" in item,
+        (item) =>
+          "assignedDonorId" in item ||
+          "assignedDonorName" in item ||
+          "assignedDonorEmail" in item ||
+          "assignedDonorPhoneNumber" in item,
       );
       return send(200, {
         items: visibleItems,
@@ -322,6 +333,14 @@ test("isolated admin and volunteer request queue browser regressions", {
   await page.getByText("12 matching requests", { exact: true }).waitFor();
   await page.getByText("Page 1 of 2 · 12 requests", { exact: true }).waitFor();
   await page.getByText("Pending recipient", { exact: true }).waitFor();
+  const adminInProgress = row(page, "In-progress recipient");
+  await adminInProgress.getByText("Synthetic assigned donor", { exact: true }).waitFor();
+  await adminInProgress.getByRole("link", { name: "01712345678" }).waitFor();
+  const donorEmail = adminInProgress.getByRole("link", {
+    name: "assigned-donor@example.invalid",
+  });
+  await donorEmail.waitFor();
+  assert.equal(await donorEmail.getAttribute("href"), "mailto:assigned-donor@example.invalid");
   await page.getByRole("link", { name: "Request management", exact: true }).waitFor();
 
   const statusFilters = page.getByRole("group", { name: "Filter requests by status" });
@@ -404,6 +423,9 @@ test("isolated admin and volunteer request queue browser regressions", {
   assert.equal(await volunteerPending.getByRole("button", { name: "Cancel Pending recipient's request" }).count(), 0);
   assert.equal(await volunteerPending.getByRole("link", { name: "Edit Pending recipient's request" }).count(), 0);
   const volunteerInProgress = row(page, "In-progress recipient");
+  assert.equal(await volunteerInProgress.getByText("Synthetic assigned donor", { exact: true }).count(), 0);
+  assert.equal(await volunteerInProgress.getByText("01712345678", { exact: true }).count(), 0);
+  assert.equal(await volunteerInProgress.getByText("assigned-donor@example.invalid", { exact: true }).count(), 0);
   await volunteerInProgress.getByRole("button", {
     name: "Mark In-progress recipient's request done",
   }).waitFor();
