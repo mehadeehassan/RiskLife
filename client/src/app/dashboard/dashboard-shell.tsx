@@ -35,7 +35,7 @@ const navigation = [
     title: "Create request",
     href: "/dashboard/create-donation-request",
     icon: Plus,
-    roles: ["donor"],
+    roles: ["donor", "admin"],
   },
   {
     title: "My requests",

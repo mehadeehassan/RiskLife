@@ -6,7 +6,7 @@ export const metadata = { title: "Create donation request" };
 
 export default async function CreateRequestPage() {
   const user = await requireDashboardUser();
-  if (user.role !== "donor") redirect("/dashboard");
+  if (user.role !== "donor" && user.role !== "admin") redirect("/dashboard");
   return (
     <div>
       <p className="eyebrow">New request</p>
