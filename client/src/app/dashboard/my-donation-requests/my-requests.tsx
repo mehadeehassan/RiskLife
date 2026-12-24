@@ -10,7 +10,7 @@ import { RequestAmbientGlow } from "@/components/request-ambient-glow";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { apiBase } from "@/lib/identity";
-import { authClient } from "@/lib/auth-client";
+import { getAuthToken } from "@/lib/auth-client";
 import { useMasterData } from "@/lib/master-data";
 import type { DonationRequest } from "@/lib/donation-requests";
 import { cn } from "@/lib/utils";
@@ -55,7 +55,7 @@ export function MyDonationRequests({ recent = false, onChange }: {
     async function load() {
       setItems(undefined);
       try {
-        const session = await authClient.token();
+        const session = await getAuthToken();
         if (!session.data?.token) throw new Error();
         const params = new URLSearchParams({
           page: String(page),
@@ -94,7 +94,7 @@ export function MyDonationRequests({ recent = false, onChange }: {
       return;
     setWorking(item.id);
     try {
-      const session = await authClient.token();
+      const session = await getAuthToken();
       if (!session.data?.token) throw new Error("Please log in again.");
       const response = await fetch(apiBase + "/donation-requests/" + item.id + "/status", {
         method: "PATCH",
