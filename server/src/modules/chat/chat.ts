@@ -81,7 +81,7 @@ function suitableAnswer(value: string | null) {
     answer.length > 4000 ||
     hasControlCharacters ||
     /<[^>]+>/.test(answer) ||
-    /\\b(?:you (?:are|are not|aren't) eligible|you (?:can|cannot|can't|should|shouldn't|must) donate|you have (?:a|an|the)\\s+\\w+|you should (?:start|stop|take)|take \\d+(?:\\.\\d+)?\\s*(?:mg|ml|tablets?)|diagnos(?:is|e)|prescri(?:be|ption)|medically verified|doctor-approved)\\b|(?:আপনি রক্ত দিতে পারবেন|আপনি রক্ত দিতে পারবেন না|আপনার রক্ত দেওয়া উচিত|আপনার রোগ|আপনার ওষুধের কারণে)/i.test(answer) ||
+    /\b(?:you (?:are|are not|aren't) eligible|you (?:can|cannot|can't|should|shouldn't|must) donate|you have (?:a|an|the)\s+\w+|you should (?:start|stop|take)|take \d+(?:\.\d+)?\s*(?:mg|ml|tablets?)|diagnos(?:is|e)|prescri(?:be|ption)|medically verified|doctor-approved)\b|(?:আপনি রক্ত দিতে পারবেন|আপনি রক্ত দিতে পারবেন না|আপনার রক্ত দেওয়া উচিত|আপনার রোগ|আপনার ওষুধের কারণে)/i.test(answer) ||
     privateDataPatterns.some((pattern) => {
       pattern.lastIndex = 0;
       return pattern.test(answer);
