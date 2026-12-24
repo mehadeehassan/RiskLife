@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card";
 import { dashboardPath } from "@/lib/dashboard-path";
 import { getIdentity } from "@/lib/server-session";
 import { LoginForm } from "./login-form";
+import { SiteFooter } from "@/components/site-footer";
 
 export const metadata = { title: "Log in" };
 
@@ -16,6 +17,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const expired = identity.state === "expired" || reason === "expired";
 
   return (
+    <>
     <AuthFrame login>
       <Card className="rounded-2xl sm:p-8 lg:mx-auto lg:w-full lg:max-w-lg">
         {identity.state === "blocked" ? (
@@ -40,5 +42,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         )}
       </Card>
     </AuthFrame>
+    <SiteFooter user={null} />
+    </>
   );
 }

@@ -3,6 +3,7 @@ import { Container } from "@/components/container";
 import { Navigation } from "@/components/home/navigation";
 import { DonorSearch } from "./donor-search";
 import { getIdentity } from "@/lib/server-session";
+import { SiteFooter } from "@/components/site-footer";
 
 export const metadata = { title: "Find donors" };
 
@@ -32,6 +33,7 @@ export default async function DonorSearchPage() {
           <DonorSearch />
         </Container>
       </main>
+      <SiteFooter user={identity.state === "active" ? identity.user : null} />
     </>
   );
 }

@@ -4,6 +4,7 @@ import { Navigation } from "@/components/home/navigation";
 import { getIdentity } from "@/lib/server-session";
 import { HeartPulse } from "lucide-react";
 import { RequestAmbientGlow } from "@/components/request-ambient-glow";
+import { SiteFooter } from "@/components/site-footer";
 
 export const metadata = { title: "Donation requests" };
 
@@ -31,6 +32,7 @@ export default async function DonationRequestsPage() {
         </section>
         <DonationRequestList />
       </main>
+      <SiteFooter user={identity.state === "active" ? identity.user : null} />
     </>
   );
 }
