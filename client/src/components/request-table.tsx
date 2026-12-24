@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { Check, Eye, Pencil, Trash2, XCircle } from "lucide-react";
+import { Check, Circle, Eye, Pencil, Trash2, XCircle } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { RequestStatusBadge } from "@/components/request-status-badge";
 import type { DonationRequest } from "@/lib/donation-requests";
 import { requestLocationLabel } from "@/lib/donation-requests";
 import { formatBangladeshDate, formatBangladeshTime } from "@/lib/bangladesh-time";
 import type { Choices } from "@/lib/master-data";
+import { cn } from "@/lib/utils";
 
 export type RequestTableProps = {
   items: DonationRequest[];
@@ -88,54 +89,105 @@ export function RequestTable({
                 <td className="px-4 py-5"><RequestStatusBadge status={item.status} /></td>
                 <td className="max-w-56 px-4 py-5">
                   {item.status === "inprogress" ? (
-                    <div className="space-y-1.5 break-words text-xs leading-5">
-                      {item.assignedDonorName && <span className="block">{item.assignedDonorName}</span>}
-                      {item.assignedDonorEmail && <a className="block text-primary underline" href={`mailto:${item.assignedDonorEmail}`}>{item.assignedDonorEmail}</a>}
+                    <div className="min-w-36 rounded-xl border border-border/70 bg-muted/35 px-3 py-2.5 break-words">
+                      {item.assignedDonorName && (
+                        <span className="block text-xs font-bold text-foreground">{item.assignedDonorName}</span>
+                      )}
                       {item.assignedDonorPhoneNumber ? (
-                        <a className="block text-primary underline" href={`tel:${item.assignedDonorPhoneNumber}`}>{item.assignedDonorPhoneNumber}</a>
-                      ) : item.assignedDonorName || item.assignedDonorEmail ? <span className="block text-muted-foreground">Not provided</span> : <span className="text-muted-foreground">Unavailable</span>}
+                        <a className="mt-1 block text-xs font-semibold text-primary underline decoration-primary/30 underline-offset-2" href={`tel:${item.assignedDonorPhoneNumber}`}>
+                          {item.assignedDonorPhoneNumber}
+                        </a>
+                      ) : (
+                        <span className="mt-1 block text-xs text-muted-foreground">Not provided</span>
+                      )}
                     </div>
                   ) : (
-                    <span className="text-muted-foreground">Not assigned</span>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
+                      <Circle aria-hidden="true" className="size-2 fill-current" />
+                      Not assigned
+                    </span>
                   )}
                 </td>
                 <td className="px-5 py-5">
-                  <div className="flex min-w-max flex-wrap justify-end gap-2">
+                  <div className="flex min-w-max flex-nowrap justify-end gap-1.5">
                     <Link
-                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "size-9 min-h-9 min-w-9 rounded-full p-0")}
                       href={`/donation-requests/${item.id}`}
                       aria-label={`View ${item.recipientName}'s request`}
+                      title="View request"
                     >
-                      <Eye aria-hidden="true" /> View
+                      <Eye aria-hidden="true" />
                     </Link>
                     {role === "admin" && item.status === "pending" && (
-                      <Link className={buttonVariants({ variant: "secondary", size: "sm" })} href={`/dashboard/requests/${item.id}/edit`}>
-                        <Pencil aria-hidden="true" /> Edit
+                      <Link
+                        className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "size-9 min-h-9 min-w-9 rounded-full p-0")}
+                        href={`/dashboard/requests/${item.id}/edit`}
+                        aria-label={`Edit ${item.recipientName}'s request`}
+                        title="Edit request"
+                      >
+                        <Pencil aria-hidden="true" />
                       </Link>
                     )}
                     {!assignedScope && role === "donor" && item.status === "pending" && (
-                      <Link className={buttonVariants({ variant: "secondary", size: "sm" })} href={`/dashboard/requests/${item.id}/edit`}>
-                        <Pencil aria-hidden="true" /> Edit
+                      <Link
+                        className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "size-9 min-h-9 min-w-9 rounded-full p-0")}
+                        href={`/dashboard/requests/${item.id}/edit`}
+                        aria-label={`Edit ${item.recipientName}'s request`}
+                        title="Edit request"
+                      >
+                        <Pencil aria-hidden="true" />
                       </Link>
                     )}
                     {item.status === "inprogress" && onResolve && (
                       <>
-                        <Button size="sm" variant="secondary" disabled={working === item.id} onClick={() => onResolve(item, "done")}>
-                          <Check aria-hidden="true" /> Done
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="size-9 min-h-9 min-w-9 rounded-full p-0"
+                          disabled={working === item.id}
+                          onClick={() => onResolve(item, "done")}
+                          aria-label={`Mark ${item.recipientName}'s request done`}
+                          title="Mark done"
+                        >
+                          <Check aria-hidden="true" />
                         </Button>
-                        <Button size="sm" variant="destructive" disabled={working === item.id} onClick={() => onResolve(item, "canceled")}>
-                          <XCircle aria-hidden="true" /> Cancel
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          className="size-9 min-h-9 min-w-9 rounded-full p-0"
+                          disabled={working === item.id}
+                          onClick={() => onResolve(item, "canceled")}
+                          aria-label={`Cancel ${item.recipientName}'s request`}
+                          title="Cancel request"
+                        >
+                          <XCircle aria-hidden="true" />
                         </Button>
                       </>
                     )}
                     {!assignedScope && item.status === "pending" && onResolve && (
-                      <Button size="sm" variant="destructive" disabled={working === item.id} onClick={() => onResolve(item, "canceled")}>
-                        <XCircle aria-hidden="true" /> Cancel
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        className="size-9 min-h-9 min-w-9 rounded-full p-0"
+                        disabled={working === item.id}
+                        onClick={() => onResolve(item, "canceled")}
+                        aria-label={`Cancel ${item.recipientName}'s request`}
+                        title="Cancel request"
+                      >
+                        <XCircle aria-hidden="true" />
                       </Button>
                     )}
                     {(role === "admin" || (!assignedScope && role === "donor")) && onDelete && (
-                      <Button size="sm" variant="destructive" disabled={working === item.id} onClick={() => onDelete(item)}>
-                        <Trash2 aria-hidden="true" /> Delete
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        className="size-9 min-h-9 min-w-9 rounded-full p-0"
+                        disabled={working === item.id}
+                        onClick={() => onDelete(item)}
+                        aria-label={`Delete ${item.recipientName}'s request`}
+                        title="Delete request"
+                      >
+                        <Trash2 aria-hidden="true" />
                       </Button>
                     )}
                   </div>

@@ -228,9 +228,7 @@ function createFixture() {
 }
 
 function row(page, recipientName) {
-  return page.locator('[data-slot="card"]').filter({
-    has: page.getByRole("heading", { name: recipientName, exact: true }),
-  });
+  return page.locator("tbody tr").filter({ hasText: recipientName }).first();
 }
 
 test("isolated admin and volunteer request queue browser regressions", {
@@ -355,14 +353,18 @@ test("isolated admin and volunteer request queue browser regressions", {
   await page.getByText("12 matching requests", { exact: true }).waitFor();
 
   const pendingRow = row(page, "Pending recipient");
+  const iconActions = pendingRow.locator('[aria-label$="request"], [aria-label$="request"]');
+  for (const action of await iconActions.all()) {
+    assert.equal((await action.textContent())?.trim(), "");
+  }
   fixture.failNextMutation();
   page.once("dialog", (dialog) => dialog.accept());
-  await pendingRow.getByRole("button", { name: "Cancel request" }).click();
+  await pendingRow.getByRole("button", { name: "Cancel Pending recipient's request" }).click();
   await page.locator('[data-toast-kind="error"]')
     .getByText("Couldn’t update the request.").waitFor();
   assert.equal(fixture.requests[0].status, "pending");
   page.once("dialog", (dialog) => dialog.accept());
-  await pendingRow.getByRole("button", { name: "Cancel request" }).click();
+  await pendingRow.getByRole("button", { name: "Cancel Pending recipient's request" }).click();
   await page.locator('[data-toast-kind="success"]')
     .getByText("Request canceled.").waitFor();
   await page.getByRole("button", { name: "Canceled", exact: true }).waitFor();
@@ -379,10 +381,10 @@ test("isolated admin and volunteer request queue browser regressions", {
         globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth),
       `Admin queue overflows at ${width}px`,
     );
-    const queueCard = row(page, "In-progress recipient");
-    const bounds = await queueCard.boundingBox();
+    const tableContainer = page.locator("table").locator("xpath=..");
+    const bounds = await tableContainer.boundingBox();
     assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1,
-      `Admin request card exceeds ${width}px`);
+      `Admin request table exceeds ${width}px`);
   }
 
   fixture.setRole("volunteer");
@@ -399,12 +401,16 @@ test("isolated admin and volunteer request queue browser regressions", {
   await volunteerPending.getByRole("link", {
     name: "View Pending recipient's request",
   }).waitFor();
-  assert.equal(await volunteerPending.getByRole("button", { name: "Cancel request" }).count(), 0);
-  assert.equal(await volunteerPending.getByRole("link", { name: "Edit", exact: true }).count(), 0);
+  assert.equal(await volunteerPending.getByRole("button", { name: "Cancel Pending recipient's request" }).count(), 0);
+  assert.equal(await volunteerPending.getByRole("link", { name: "Edit Pending recipient's request" }).count(), 0);
   const volunteerInProgress = row(page, "In-progress recipient");
-  await volunteerInProgress.getByRole("button", { name: "Mark done" }).waitFor();
+  await volunteerInProgress.getByRole("button", {
+    name: "Mark In-progress recipient's request done",
+  }).waitFor();
   page.once("dialog", (dialog) => dialog.accept());
-  await volunteerInProgress.getByRole("button", { name: "Mark done" }).click();
+  await volunteerInProgress.getByRole("button", {
+    name: "Mark In-progress recipient's request done",
+  }).click();
   await page.locator('[data-toast-kind="success"]')
     .getByText("Request marked done.").waitFor();
   assert.equal(fixture.requests[1].status, "done");

@@ -917,6 +917,13 @@ P00 introduced the names below. P01–P06 added none. P04 activates the authenti
 - **Search footer** Added a flex column/min-height page shell to `/search` and made the main search section flex-grow, pinning the footer to the viewport bottom when search results are empty or short.
 - **Contact** Replaced the visible phone value with the supplied Gmail `mehedi19999@gmail.com` in the Contact Us section and footer, using `mailto:` links.
 
+#### Status, donor-info and icon-only action follow-up
+
+- **Status** Updated shared request status badges with a matching icon and a compact readable pill. Pending uses Clock, In progress uses a dot, Done uses Check and Canceled uses X.
+- **Donor info** The table's in-progress donor card now shows only the assigned donor name and phone. The assigned-donor email is intentionally excluded from table columns while it remains available in authorized contact/detail surfaces.
+- **Actions** View, Edit, Done, Cancel and Delete are now compact 36px icon buttons with visible `title` tooltips and preserved accessible names. No action text is rendered inside the table buttons.
+- **Browser coverage** Updated the isolated Staff request queue test for real table rows and table-container mobile bounds. It confirms icon-only action text is empty and validates View/Edit/Done/Cancel controls through accessible names.
+
 ### Final production-readiness audit (repository verified; external actions required)
 
 - **Audit scope and findings** Re-read this guide, README, roadmap, requirements, architecture, database, API, security, environment and production-deployment documentation. Inspected the complete source tree, root/client/server manifests, lockfile, Vercel Services configuration, deployment workflow, backend runtime and error paths, authentication/session guards, request and funding permissions, rate-limit store, MongoDB connection reuse, environment names and frontend API forwarding. No new reproducible source-code defect was confirmed, so application code and dependencies were left unchanged. The existing Express Vercel handler returns 404 only for non-API paths; `/api/*` uses the shared lazy runtime and database initialization. Local `server.ts` startup and graceful close remain separate and covered by existing tests.
