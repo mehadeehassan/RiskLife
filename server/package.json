@@ -22,7 +22,8 @@
     "express-rate-limit": "^8.7.6",
     "jose": "^6.3.1",
     "mongodb": "^7.10.1",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@types/cors": "^2.8.0",
