@@ -36,7 +36,7 @@ test("UTC instants return BDT input values and 12-hour display text", () => {
   );
   assert.equal(
     formatBangladeshDateTime("2026-12-25T16:00:00.000Z"),
-    "25 Dec 2026, 10:00 PM Bangladesh time",
+    "25 Dec 2026, 10:00 PM BD time",
   );
   assert.equal(formatBangladeshDateLabel("2030-01-01"), "1 Jan");
   assert.equal(formatBangladeshDateLabel("2030-02-30"), null);

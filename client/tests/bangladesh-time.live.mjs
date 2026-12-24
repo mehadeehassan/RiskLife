@@ -15,10 +15,10 @@ test(
     const email = `timezone-${suffix}@example.invalid`;
     const password = randomUUID();
     const fixtures = [
-      { zone: "Asia/Dhaka", time: "22:00", utc: "2030-01-01T16:00:00.000Z", label: "1 Jan 2030, 10:00 PM Bangladesh time" },
-      { zone: "Asia/Dhaka", time: "00:00", utc: "2029-12-31T18:00:00.000Z", label: "1 Jan 2030, 12:00 AM Bangladesh time" },
-      { zone: "UTC", time: "12:00", utc: "2030-01-01T06:00:00.000Z", label: "1 Jan 2030, 12:00 PM Bangladesh time" },
-      { zone: "America/New_York", time: "09:30", utc: "2030-01-01T03:30:00.000Z", label: "1 Jan 2030, 9:30 AM Bangladesh time" },
+      { zone: "Asia/Dhaka", time: "22:00", utc: "2030-01-01T16:00:00.000Z", label: "1 Jan 2030, 10:00 PM BD time" },
+      { zone: "Asia/Dhaka", time: "00:00", utc: "2029-12-31T18:00:00.000Z", label: "1 Jan 2030, 12:00 AM BD time" },
+      { zone: "UTC", time: "12:00", utc: "2030-01-01T06:00:00.000Z", label: "1 Jan 2030, 12:00 PM BD time" },
+      { zone: "America/New_York", time: "09:30", utc: "2030-01-01T03:30:00.000Z", label: "1 Jan 2030, 9:30 AM BD time" },
     ];
     const pool = createDatabase(readEnv());
     let db;
@@ -197,7 +197,7 @@ test(
           await page.getByRole("button", { name: "Create request" }).click();
           await page
             .getByRole("alert")
-            .filter({ hasText: "Choose a future donation time in Bangladesh time." })
+            .filter({ hasText: "Choose a future donation time in BD time." })
             .waitFor();
           assert.equal(createRequests.length, 0);
           assert.equal(

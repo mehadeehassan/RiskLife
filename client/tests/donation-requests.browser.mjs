@@ -94,7 +94,7 @@ test("public request list, filters, detail conflict and responsive layout", asyn
   );
   await page.goto("http://localhost:3000/donation-requests");
   await page.getByText("Test Hospital").waitFor();
-  await page.getByText("1 Jan 2030, 10:00 PM Bangladesh time").first().waitFor();
+  await page.getByText("1 Jan 2030, 10:00 PM BD time").first().waitFor();
   const listGlow = page.locator("[data-request-ambient-glow]").first();
   assert.notEqual(
     await listGlow.evaluate((element) => getComputedStyle(element).animationName),
@@ -154,7 +154,7 @@ test("public request list, filters, detail conflict and responsive layout", asyn
   await page.locator('a[href="/donation-requests/507f1f77bcf86cd799439011"]').click();
   await page.waitForURL((url) => url.pathname === "/donation-requests/507f1f77bcf86cd799439011");
   await page.getByRole("heading", { name: "Test Recipient", level: 1 }).waitFor();
-  await page.getByText("1 Jan 2030, 10:00 PM Bangladesh time").first().waitFor();
+  await page.getByText("1 Jan 2030, 10:00 PM BD time").first().waitFor();
   assert.equal(await page.getByRole("link", { name: "Back to Home" }).getAttribute("href"), "/");
   assert.equal(await page.locator("[data-back-to-home-container]").count(), 1);
   assert.equal(

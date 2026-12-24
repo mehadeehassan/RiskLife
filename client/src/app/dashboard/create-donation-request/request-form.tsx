@@ -57,7 +57,7 @@ export function CreateDonationRequest() {
     if (!neededAt)
       return setError("Choose a donation date and time.");
     if (Date.parse(neededAt) <= Date.now())
-      return setError("Choose a future donation time in Bangladesh time.");
+      return setError("Choose a future donation time in BD time.");
     setWorking(true);
     setError("");
     try {
@@ -111,7 +111,7 @@ export function CreateDonationRequest() {
               <Clock3 size={19} aria-hidden="true" />
             </span>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              <strong className="block text-foreground">Schedule in Bangladesh time</strong>
+              <strong className="block text-foreground">Schedule in BD time</strong>
               Donation date and time use Asia/Dhaka, regardless of your device time zone.
             </p>
           </div>
@@ -162,7 +162,6 @@ export function CreateDonationRequest() {
               <label className="grid gap-1.5 text-sm font-semibold">
                 Donation time
                 <Input name="donationTime" type="time" required />
-                {/* <span className="text-xs font-normal text-muted-foreground">Bangladesh time (Asia/Dhaka)</span> */}
               </label>
             </div>
             <label className="grid gap-1.5 text-sm font-semibold">

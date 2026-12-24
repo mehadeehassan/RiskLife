@@ -62,6 +62,11 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
   );
   await page.goto("http://localhost:3000/");
   const primaryLinks = page.locator('header [data-testid="primary-navigation"]').getByRole("link");
+  const footer = page.getByRole("contentinfo");
+  await footer.getByRole("link", { name: "01643896271" }).waitFor();
+  for (const name of ["X", "Facebook", "LinkedIn", "Instagram"]) {
+    assert.equal(await footer.getByRole("link", { name: `RiskLife on ${name}` }).count(), 1);
+  }
   assert.deepEqual(
     await primaryLinks.evaluateAll((links) =>
       links.map((link) => ({
@@ -154,7 +159,7 @@ test("guest home, responsive navigation, public feed and retry", async (t) => {
   await page.getByRole("button", { name: "Try again" }).click();
   await page.getByText("Test hospital").waitFor();
   assert.match(await page.locator("#requests").innerText(), /Debidwar, Cumilla/);
-  assert.match(await page.locator("time").innerText(), /15 May 2030, 12:00 PM Bangladesh time/);
+  assert.match(await page.locator("time").innerText(), /15 May 2030, 12:00 PM BD time/);
   const featuredLink = page.getByRole("link", {
     name: "View details for Featured Recipient's B+ request",
   });

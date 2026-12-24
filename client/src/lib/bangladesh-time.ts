@@ -117,7 +117,17 @@ export function formatBangladeshDateTime(value: string) {
   const instant = new Date(value);
   return Number.isNaN(instant.getTime())
     ? null
-    : `${dateFormatter.format(instant)}, ${timeFormatter.format(instant)} Bangladesh time`;
+    : `${dateFormatter.format(instant)}, ${timeFormatter.format(instant)} BD time`;
+}
+
+export function formatBangladeshDate(value: string) {
+  const instant = new Date(value);
+  return Number.isNaN(instant.getTime()) ? null : dateFormatter.format(instant);
+}
+
+export function formatBangladeshTime(value: string) {
+  const instant = new Date(value);
+  return Number.isNaN(instant.getTime()) ? null : timeFormatter.format(instant);
 }
 
 export function formatBangladeshDateLabel(value: string) {

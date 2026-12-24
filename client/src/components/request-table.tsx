@@ -5,7 +5,8 @@ import { Check, Eye, Pencil, Trash2, XCircle } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { RequestStatusBadge } from "@/components/request-status-badge";
 import type { DonationRequest } from "@/lib/donation-requests";
-import { formatDonationSchedule, requestLocationLabel } from "@/lib/donation-requests";
+import { requestLocationLabel } from "@/lib/donation-requests";
+import { formatBangladeshDate, formatBangladeshTime } from "@/lib/bangladesh-time";
 import type { Choices } from "@/lib/master-data";
 
 export type RequestTableProps = {
@@ -28,44 +29,51 @@ export function RequestTable({
   onDelete,
 }: RequestTableProps) {
   return (
-    <div className="overflow-x-auto rounded-2xl border border-border/70 bg-card">
-      <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+    <div className="max-w-full overflow-x-auto rounded-2xl border border-border/70 bg-card shadow-[0_8px_24px_rgba(64,20,38,.04)]">
+      <table className="w-full min-w-[1040px] border-collapse text-left text-sm">
         <caption className="sr-only">Blood donation requests</caption>
-        <thead className="bg-muted/60 text-xs uppercase tracking-wide text-muted-foreground">
+        <thead className="border-b border-border/80 bg-muted/70 text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">
           <tr>
-            <th scope="col" className="px-4 py-3">Recipient</th>
-            <th scope="col" className="px-4 py-3">Location</th>
-            <th scope="col" className="px-4 py-3">Date</th>
-            <th scope="col" className="px-4 py-3">Time</th>
-            <th scope="col" className="px-4 py-3">Blood</th>
-            <th scope="col" className="px-4 py-3">Status</th>
-            <th scope="col" className="px-4 py-3">Donor info</th>
-            <th scope="col" className="px-4 py-3">Actions</th>
+            <th scope="col" className="px-5 py-4">Recipient</th>
+            <th scope="col" className="px-4 py-4">Location</th>
+            <th scope="col" className="px-4 py-4">Date</th>
+            <th scope="col" className="px-4 py-4">Time</th>
+            <th scope="col" className="px-4 py-4 text-center">Blood</th>
+            <th scope="col" className="px-4 py-4">Status</th>
+            <th scope="col" className="px-4 py-4">Donor info</th>
+            <th scope="col" className="px-5 py-4 text-right">Actions</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-border/70">
+        <tbody className="divide-y divide-border/70 bg-card">
           {items.map((item) => {
-            const schedule = item.neededAt
-              ? formatDonationSchedule(item.neededAt).replace(" · Bangladesh time", "")
-              : "Unavailable";
-            const match = schedule.match(/^(.+),\s*(.+)$/);
-            const date = match?.[1] ?? schedule;
-            const time = match?.[2] ?? "";
+            const date = item.neededAt ? formatBangladeshDate(item.neededAt) : null;
+            const time = item.neededAt ? formatBangladeshTime(item.neededAt) : null;
             const location = choices ? requestLocationLabel(item, choices) : "Loading location";
             return (
-              <tr key={item.id} className="align-top">
-                <th scope="row" className="max-w-40 px-4 py-4 font-semibold">
-                  <span className="block break-words">{item.recipientName}</span>
-                  {item.hospital && <span className="mt-1 block text-xs font-normal text-muted-foreground">{item.hospital}</span>}
+              <tr key={item.id} className="align-top transition-colors hover:bg-blush/20">
+                <th scope="row" className="max-w-44 px-5 py-5 font-semibold">
+                  <span className="block break-words text-[0.95rem] text-foreground">{item.recipientName}</span>
+                  {item.hospital && <span className="mt-1.5 block max-w-44 text-xs font-normal leading-5 text-muted-foreground">{item.hospital}</span>}
                 </th>
-                <td className="max-w-48 px-4 py-4 break-words">{location}</td>
-                <td className="whitespace-nowrap px-4 py-4">{date}</td>
-                <td className="whitespace-nowrap px-4 py-4">{time || "Unavailable"}</td>
-                <td className="px-4 py-4"><span className="rounded-full bg-blush px-2.5 py-1 font-bold text-primary">{item.bloodGroup}</span></td>
-                <td className="px-4 py-4"><RequestStatusBadge status={item.status} /></td>
-                <td className="max-w-52 px-4 py-4">
+                <td className="max-w-52 px-4 py-5 leading-5 text-foreground/85">
+                  <span className="block break-words">{location}</span>
+                </td>
+                <td className="whitespace-nowrap px-4 py-5 font-medium">{date ?? "Unavailable"}</td>
+                <td className="px-4 py-5">
+                  {time ? (
+                    <div>
+                      <span className="block whitespace-nowrap font-medium">{time}</span>
+                      <span className="mt-1 block text-[11px] font-semibold text-muted-foreground">BD time</span>
+                    </div>
+                  ) : <span className="text-muted-foreground">Unavailable</span>}
+                </td>
+                <td className="px-4 py-5 text-center">
+                  <span className="inline-flex min-w-10 justify-center rounded-full border border-primary/10 bg-blush/70 px-2.5 py-1.5 font-bold text-primary">{item.bloodGroup}</span>
+                </td>
+                <td className="px-4 py-5"><RequestStatusBadge status={item.status} /></td>
+                <td className="max-w-56 px-4 py-5">
                   {item.status === "inprogress" ? (
-                    <div className="space-y-1 break-words">
+                    <div className="space-y-1.5 break-words text-xs leading-5">
                       {item.assignedDonorName && <span className="block">{item.assignedDonorName}</span>}
                       {item.assignedDonorEmail && <a className="block text-primary underline" href={`mailto:${item.assignedDonorEmail}`}>{item.assignedDonorEmail}</a>}
                       {item.assignedDonorPhoneNumber ? (
@@ -76,8 +84,8 @@ export function RequestTable({
                     <span className="text-muted-foreground">Not assigned</span>
                   )}
                 </td>
-                <td className="px-4 py-4">
-                  <div className="flex min-w-max flex-wrap gap-2">
+                <td className="px-5 py-5">
+                  <div className="flex min-w-max flex-wrap justify-end gap-2">
                     <Link
                       className={buttonVariants({ variant: "outline", size: "sm" })}
                       href={`/donation-requests/${item.id}`}

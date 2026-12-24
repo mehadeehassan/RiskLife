@@ -176,7 +176,7 @@ export function DonationRequestDetail({ id }: { id: string }) {
                 </span>
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Donation schedule · Bangladesh time
+                    Donation schedule · BD time
                   </span>
                   <time dateTime={item.neededAt} className="mt-1 block font-semibold text-foreground">
                     {formatDonationSchedule(item.neededAt)}

@@ -168,7 +168,7 @@ export function EditDonationRequest({ id, backHref }: { id: string; backHref: st
           <p className="eyebrow">Current donation schedule</p>
           <p className="mt-2 font-semibold">{formatDonationSchedule(item.neededAt)}</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Schedule is shown in Bangladesh time (Asia/Dhaka).
+            Schedule is shown in BD time (Asia/Dhaka).
           </p>
         </div>
         <fieldset disabled={working} className="grid gap-5">
