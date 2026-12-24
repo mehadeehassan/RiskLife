@@ -25,7 +25,7 @@ test("Vercel liveness stays available without initializing MongoDB or auth", asy
   t.after(() => new Promise((resolve, reject) =>
     server.close((error) => error ? reject(error) : resolve()),
   ));
-  const health = await fetch(base + "/api/ready");
+  const health = await fetch(base + "/api/health");
   assert.equal(health.status, 200);
   assert.equal(health.headers.get("cache-control"), "no-store");
   assert.deepEqual(await health.json(), { status: "ok" });
@@ -110,7 +110,7 @@ test("Vercel handler retries after a failed initialization for API routes", asyn
   assert.deepEqual(await failed.json(), { error: "Internal Server Error" });
   const recovered = await fetch(base + "/api/ready");
   assert.equal(recovered.status, 200);
-  assert.deepEqual(await recovered.json(), { status: "ok" });
+  assert.deepEqual(await recovered.json(), { status: "ready" });
   assert.equal(calls, 2);
 });
 
