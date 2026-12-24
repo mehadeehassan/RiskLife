@@ -1,7 +1,7 @@
 export class ConfigurationError extends Error {}
 import dotenv from "dotenv";
 import path from "path";
-dotenv.config({ path: path.join(process.cwd(), ".env") });
+dotenv.config({ path: path.join(process.cwd(), ".env"), quiet: true });
 function previewOrigin(source: NodeJS.ProcessEnv) {
   if (source.VERCEL_ENV !== "preview" || !source.VERCEL_URL) return;
   const origin = URL.parse(`https://${source.VERCEL_URL}`);

@@ -1,6 +1,30 @@
 # RiskLife
 
-RiskLife is a blood donation management platform. The homepage reads public requests from Express. The Express API requires a named MongoDB database and checks connectivity before listening.
+RiskLife is a blood-donation coordination platform for Bangladesh. It connects donors and people who need blood while keeping private request and account information server-controlled.
+
+- **Live application:** https://risk-life.vercel.app
+- **Repository:** https://github.com/mehadeehassan/RiskLife
+- **Purpose:** public donor discovery, donation request coordination, role-based dashboards, verified funding and donation-education guidance.
+
+## Working features
+
+- Public and member routes with responsive Next.js App Router UI
+- Active-donor signup, login, sessions and profile management
+- Public donor search by blood group, district and upazila
+- Donor, admin and volunteer donation-request workflows
+- Soft cancellation, soft deletion and versioned request updates
+- Admin account role/status management and first-admin bootstrap
+- Verified member funding history and SSLCommerz reconciliation
+- Server-proxy Gemini donation education chat
+- MongoDB-backed rate limiting and accessible toast notifications
+
+## Installed npm packages
+
+**Root:** TypeScript, ESLint, concurrent process runner and workspace tooling.
+
+**Client:** Next.js, React, React DOM, Tailwind CSS, PostCSS, shadcn-style CVA/Radix-compatible UI primitives, Lucide React and Recharts.
+
+**Server:** Express, CORS, MongoDB native driver, Better Auth, jose, sharp, `express-rate-limit`, `@google/genai`, bcrypt-compatible auth dependencies and TypeScript.
 
 ## Public homepage
 
@@ -173,7 +197,7 @@ Run `node --test server/tests/dashboard.test.mjs` for offline scope and authoriz
 
 Public visitors can search active donors at `/search` by blood group, district and dependent upazila. Results are fetched only after explicit submission and expose display name, avatar, group and area; contact and account details remain private.
 
-Active donors can create and manage requests at `/dashboard/create-donation-request` and `/dashboard/my-donation-requests`. Creation requires a valid Bangladesh contact number, normalized on the server; it is private and omitted from public list/featured results and public detail for unrelated viewers. Request location supports an upazila or a city corporation as distinct data. Public pending records are listed at `/donation-requests`, with details at `/donation-requests/:id`; shared public navigation and visible Back to Home controls appear across these routes. Featured cards link to the matching detail page using its public request ID. Request history and staff queues provide status filters, responsive request summaries and pagination. Schedule inputs are interpreted in `Asia/Dhaka`, converted to UTC before submission, verified by the server, and stored as UTC BSON dates. Displays use Bangladesh-local 12-hour time regardless of the viewer's time zone. Existing stored instants are not migrated or shifted. Details pages show a directions link built from the saved hospital and location fields. Owners, assigned donors, requesters and admins may access request contact numbers as authorized; volunteer management responses omit them. Owners and admins can edit pending requests. Owners or admins can cancel pending requests; admins can also cancel in-progress requests. Assigned donors, requesters, admins and volunteers retain the existing in-progress resolution permissions. Cancellation preserves the request and its status history; the application API does not permanently delete requests. Canceled requests remain in the owner's history but are excluded from public listings. Admins and volunteers cannot create requests; volunteers can view/filter and resolve in-progress requests but cannot cancel pending requests, edit, claim or delete requests.
+Active donors and admins can create and manage requests at `/dashboard/create-donation-request` and `/dashboard/my-donation-requests`. Admin-created requester identity is always derived from the active admin session. Creation requires a valid Bangladesh contact number for the recipient, normalized on the server; it is private and omitted from public list/featured results and public detail for unrelated viewers. Request location supports an upazila or a city corporation as distinct data. Public pending records are listed at `/donation-requests`, with details at `/donation-requests/:id`; shared public navigation and visible Back to Home controls appear across these routes. Featured cards link to the matching detail page using its public request ID. Request history and staff queues provide status filters, responsive tables and pagination. Schedule inputs are interpreted in `Asia/Dhaka`, converted to UTC before submission, verified by the server, and stored as UTC BSON dates. Displays use Bangladesh-local 12-hour time regardless of the viewer's time zone. Existing stored instants are not migrated or shifted. Details pages show a directions link built from the saved hospital and location fields. Owners, assigned donors, requesters and admins may access request contact numbers as authorized; volunteer management responses omit them. Owners and admins can edit pending requests. Owners or admins can cancel pending requests; admins can also cancel in-progress requests. Assigned donors, requesters, admins and volunteers retain the existing in-progress resolution permissions. Cancellation preserves the request and its status history. Permanent deletion is not used: owners and admins can soft-delete any request, and deleted requests are excluded from all reads and dashboards. Canceled and deleted requests remain auditable in database history where internal records are retained, but deleted requests do not remain in normal request history. Admins can create requests; volunteers can view/filter and resolve in-progress requests but cannot create, edit, cancel pending requests, claim or delete requests.
 
 Run `node --test server/tests/requests.test.mjs` for offline lifecycle checks. In an isolated development environment with both apps and Atlas running, `node --env-file=server/.env --test server/tests/requests.live.mjs` verifies backend transitions and cleanup of its disposable users and requests. `node --env-file=server/.env --test client/tests/p09-authenticated.live.mjs` exercises the authenticated donor, admin and volunteer browser flows and removes its unique test records. Do not run these live tests against production; signup throttling may require waiting for the configured retry window.
 
