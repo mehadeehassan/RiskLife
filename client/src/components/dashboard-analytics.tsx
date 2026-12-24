@@ -24,7 +24,7 @@ import { ArrowUpRight, HeartHandshake, ClipboardList, UsersRound } from "lucide-
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { authClient } from "@/lib/auth-client";
+import { getAuthToken } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import type { DonationRequest } from "@/lib/donation-requests";
 import type { Actor } from "@/lib/identity";
@@ -359,7 +359,7 @@ export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
     async function load() {
       setMetrics(undefined);
       try {
-        const session = await authClient.token();
+        const session = await getAuthToken();
         if (!session.data?.token) {
           const message = session.error?.status === 429
             ? "Session verification is temporarily rate-limited. Wait a moment, then retry."
