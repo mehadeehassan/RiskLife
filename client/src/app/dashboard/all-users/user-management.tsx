@@ -24,7 +24,7 @@ import {
   type AccountAction,
   type ManagedUser,
 } from "@/lib/admin-users";
-import { authClient } from "@/lib/auth-client";
+import { getAuthToken } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import { toast } from "@/lib/toast-store";
 
@@ -53,7 +53,7 @@ const rowActionIcons = {
 } as const;
 
 async function request(path: string, init?: RequestInit) {
-  const session = await authClient.token();
+  const session = await getAuthToken();
   if (!session.data?.token) throw new Error("Your session has expired. Sign in again.");
   const response = await fetch(apiBase + path, {
     ...init,
