@@ -17,7 +17,7 @@ import { validAmount, validPayerEmail, validPayerName } from "./checkout-validat
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/fields";
-import { authClient } from "@/lib/auth-client";
+import { getAuthToken } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import { formatBangladeshDateTime } from "@/lib/bangladesh-time";
 import { normalizeBangladeshPhone } from "@/lib/bangladesh-phone";
@@ -36,18 +36,10 @@ type History = {
   possibleDoublePayments?: { tranIds: string[] }[];
 };
 
-let fundingTokenRequest: Promise<string> | undefined;
-
 async function fundingToken() {
-  const request = fundingTokenRequest ??= authClient.token().then(({ data }) => {
-    if (!data?.token) throw new Error("Session unavailable");
-    return data.token;
-  });
-  try {
-    return await request;
-  } finally {
-    if (fundingTokenRequest === request) fundingTokenRequest = undefined;
-  }
+  const { data } = await getAuthToken();
+  if (!data?.token) throw new Error("Session unavailable");
+  return data.token;
 }
 
 async function fundingRequest(path: string, options: RequestInit = {}) {
