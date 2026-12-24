@@ -36,7 +36,7 @@ const harmPattern =
 const emergencyPattern =
   /\b(?:medical emergency|emergency room|can't breathe|cannot breathe|unconscious|severe bleeding|life[- ]threatening)\b|(?:শ্বাস নিতে পারছি না|অজ্ঞান|প্রচুর রক্তপাত|জরুরি চিকিৎসা|জীবনঝুঁকি|শ্বাসকষ্ট)/i;
 const personalDecisionPattern =
-  /\b(?:can|could|may)\s+i\s+(?:safely\s+)?(?:donate|give blood)\b|\bshould i\s+(?:donate|give blood)\b|\b(?:am i|do i)\s+(?:eligible|allowed|fit)\b|\b(?:my|i have|i take|i'm taking)\b.{0,80}\b(?:condition|medication|medicine|symptom|diagnos|pregnan|blood pressure|hemoglobin|insulin|antibiotic)\b|(?:আমি কি (?:এখন )?রক্ত দিতে পারি|আমি কি রক্ত দিতে পারব|আমি রক্ত দিতে পারব কি|আমি কি রক্তদান করতে পারি)|আমার.{0,60}(?:রোগ|ওষুধ|মেডিসিন|উপসর্গ|প্রেশার|হিমোগ্লোবিন|ইনসুলিন|অ্যান্টিবায়োটিক|গর্ভবতী)/i;
+  /\b(?:can|could|may)\s+i\s+(?:safely\s+)?(?:donate|give blood)\b|\bshould i\s+(?:donate|give blood)\b|\b(?:am i|do i)\s+(?:eligible|allowed|fit)\b|\b(?:my|i have|i take|i'm taking)\b.{0,80}\b(?:condition|medication|medicine|symptom|diagnos|pregnan|blood pressure|hemoglobin|insulin|antibiotic)\b|(?:আমি কি (?:এখন )?রক্ত দিতে পারি|আমি কি রক্ত দিতে পারব|আমি রক্ত দিতে পারব কি|আমি কি রক্তদান করতে পারি)|আমি কি.{0,60}(?:রোগ|ওষুধ|মেডিসিন|উপসর্গ|প্রেশার|হিমোগ্লোবিন|ইনসুলিন|অ্যান্টিবায়োটিক|ডায়াবেটিস|গর্ভবতী)|আমার.{0,60}(?:রোগ|ওষুধ|মেডিসিন|উপসর্গ|প্রেশার|হিমোগ্লোবিন|ইনসুলিন|অ্যান্টিবায়োটিক|গর্ভবতী)/i;
 const privateDataPatterns = [
   /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,
   /(?:\+?88)?01[3-9]\d(?:[\s().-]?\d){7}\b/g,
