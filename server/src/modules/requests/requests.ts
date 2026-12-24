@@ -463,7 +463,7 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
     }
   });
 
-  router.post("/", guard, authorize("donor"), parse, async (req, res) => {
+  router.post("/", guard, authorize("donor", "admin"), parse, async (req, res) => {
     try {
       if (!req.actor) return res.sendStatus(401);
       if (!req.body || Array.isArray(req.body)) throw { status: 400 };
@@ -537,18 +537,61 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
           projection: {
             recipientName: 1, bloodGroup: 1, districtId: 1, locationType: 1, upazilaId: 1,
             cityCorporationId: 1, hospital: 1, neededAt: 1, createdAt: 1, status: 1, version: 1,
-            ...(assigned ? { requesterName: 1, assignedAt: 1 } : {}),
+            ...(assigned
+              ? { requesterName: 1, assignedAt: 1 }
+              : {
+                  assignedDonorId: 1,
+                  assignedDonorName: 1,
+                  assignedDonorEmail: 1,
+                  assignedDonorPhoneNumber: 1,
+                  assignedAt: 1,
+                }),
           },
         }).sort({ [assigned ? "assignedAt" : "createdAt"]: -1, _id: -1 })
           .skip((pageNumber - 1) * pageSizeValue).limit(pageSizeValue).toArray(),
         collection.countDocuments(filter),
       ]);
+      const legacyIds = assigned
+        ? []
+        : items
+            .filter((row) => row.status === "inprogress" && row.assignedDonorId instanceof ObjectId)
+            .filter((row) => !row.assignedDonorName || !row.assignedDonorEmail ||
+              !Object.hasOwn(row, "assignedDonorPhoneNumber"))
+            .map((row) => row.assignedDonorId as ObjectId);
+      const legacyUsers = legacyIds.length
+        ? await db.collection("user").find(
+            { _id: { $in: legacyIds } },
+            { projection: { name: 1, email: 1, phoneNumber: 1 } },
+          ).toArray()
+        : [];
+      const legacyById = new Map(
+        legacyUsers
+          .filter((row) => row._id instanceof ObjectId)
+          .map((row) => [row._id.toHexString(), row]),
+      );
       res.set("Cache-Control", "no-store").json({
         items: items.map((row) => ({
           ...publicRow(row),
           ...(assigned && {
             assignedAt: row.assignedAt instanceof Date ? row.assignedAt.toISOString() : null,
             requesterName: row.requesterName,
+          }),
+          ...(!assigned && row.status === "inprogress" && row.assignedDonorId instanceof ObjectId && {
+            assignedDonorName:
+              row.assignedDonorName ??
+              legacyById.get(row.assignedDonorId.toHexString())?.name ??
+              null,
+            assignedDonorEmail:
+              row.assignedDonorEmail ??
+              legacyById.get(row.assignedDonorId.toHexString())?.email ??
+              null,
+            assignedDonorPhoneNumber: Object.hasOwn(row, "assignedDonorPhoneNumber")
+              ? typeof row.assignedDonorPhoneNumber === "string"
+                ? row.assignedDonorPhoneNumber
+                : null
+              : typeof legacyById.get(row.assignedDonorId.toHexString())?.phoneNumber === "string"
+                ? legacyById.get(row.assignedDonorId.toHexString())?.phoneNumber
+                : null,
           }),
         })),
         page: pageNumber,
@@ -601,7 +644,15 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
         recipientName: 1, bloodGroup: 1, districtId: 1, locationType: 1,
         upazilaId: 1, cityCorporationId: 1, neededAt: 1, hospital: 1,
         status: 1, version: 1, createdAt: 1,
-        ...(admin && { requesterName: 1, contactNumber: 1 }),
+        ...(admin && {
+          requesterName: 1,
+          contactNumber: 1,
+          assignedDonorId: 1,
+          assignedDonorName: 1,
+          assignedDonorEmail: 1,
+          assignedDonorPhoneNumber: 1,
+          assignedAt: 1,
+        }),
       };
       const collection = db.collection("donationRequests");
       const [items, total] = await Promise.all([
@@ -609,11 +660,46 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
           .skip((pageNumber - 1) * pageSizeValue).limit(pageSizeValue).toArray(),
         collection.countDocuments(filter),
       ]);
+      const legacyIds = admin
+        ? items
+            .filter((row) => row.status === "inprogress" && row.assignedDonorId instanceof ObjectId)
+            .filter((row) => !row.assignedDonorName || !row.assignedDonorEmail ||
+              !Object.hasOwn(row, "assignedDonorPhoneNumber"))
+            .map((row) => row.assignedDonorId as ObjectId)
+        : [];
+      const legacyUsers = legacyIds.length
+        ? await db.collection("user").find(
+            { _id: { $in: legacyIds } },
+            { projection: { name: 1, email: 1, phoneNumber: 1 } },
+          ).toArray()
+        : [];
+      const legacyById = new Map(
+        legacyUsers
+          .filter((row) => row._id instanceof ObjectId)
+          .map((row) => [row._id.toHexString(), row]),
+      );
       res.set("Cache-Control", "no-store").json({
         items: items.map((row) => ({
           ...publicRow(row),
           ...(admin && { requesterName: row.requesterName }),
           ...(admin && typeof row.contactNumber === "string" && { contactNumber: row.contactNumber }),
+          ...(admin && row.status === "inprogress" && row.assignedDonorId instanceof ObjectId && {
+            assignedDonorName:
+              row.assignedDonorName ??
+              legacyById.get(row.assignedDonorId.toHexString())?.name ??
+              null,
+            assignedDonorEmail:
+              row.assignedDonorEmail ??
+              legacyById.get(row.assignedDonorId.toHexString())?.email ??
+              null,
+            assignedDonorPhoneNumber: Object.hasOwn(row, "assignedDonorPhoneNumber")
+              ? typeof row.assignedDonorPhoneNumber === "string"
+                ? row.assignedDonorPhoneNumber
+                : null
+              : typeof legacyById.get(row.assignedDonorId.toHexString())?.phoneNumber === "string"
+                ? legacyById.get(row.assignedDonorId.toHexString())?.phoneNumber
+                : null,
+          }),
         })),
         page: pageNumber,
         pageSize: pageSizeValue,
@@ -705,6 +791,47 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
     }
   });
 
+  router.delete("/:id", guard, authorize("donor", "admin"), async (req, res) => {
+    try {
+      if (!req.actor) return res.sendStatus(401);
+      const _id = id(param(req.params.id));
+      const expected = version(req);
+      const row = await db.collection("donationRequests").findOne({ _id, deletedAt: null });
+      if (!row) return res.status(404).json({ error: "Donation request not found." });
+      if (row.version !== expected)
+        return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
+      const actorId = new ObjectId(req.actor.id);
+      const owner = row.requesterId instanceof ObjectId && row.requesterId.equals(actorId);
+      if (req.actor.role !== "admin" && !owner)
+        return res.status(403).json({ error: "Forbidden" });
+      const filter: Document = { _id, version: expected, deletedAt: null };
+      if (req.actor.role !== "admin") filter.requesterId = actorId;
+      const now = new Date();
+      const deleted = await db.collection("donationRequests").findOneAndUpdate(
+        filter,
+        {
+          $set: {
+            deletedAt: now,
+            deletedBy: actorId,
+            updatedAt: now,
+          },
+          $inc: { version: 1 },
+        },
+        { returnDocument: "after" },
+      );
+      if (!deleted)
+        return res.status(409).json({ error: "The request changed.", code: "STALE_REQUEST" });
+      res.status(200).json({
+        id: deleted._id.toHexString(),
+        deleted: true,
+        version: deleted.version,
+      });
+    } catch (error) {
+      if (typeof error === "object" && error) safeError(res, error);
+      else throw error;
+    }
+  });
+
   router.patch("/:id", guard, authorize("donor", "admin"), parse, async (req, res) => {
     try {
       if (!req.actor) return res.sendStatus(401);
@@ -745,18 +872,6 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
       const expected = version(req);
       const actorId = new ObjectId(req.actor.id);
       const assignedDonorPhoneNumber = normalizeBangladeshPhone(req.actor.phoneNumber);
-      if (req.actor.role === "donor" && !assignedDonorPhoneNumber) {
-        const request = await db.collection("donationRequests").findOne(
-          { _id, deletedAt: null },
-          { projection: { requesterId: 1 } },
-        );
-        if (!request) return res.status(404).json({ error: "Donation request not found." });
-        if (request.requesterId instanceof ObjectId && request.requesterId.equals(actorId))
-          return res.status(403).json({ error: "You cannot claim your own request." });
-        return res.status(422).json({
-          error: "Add a valid mobile number to your profile before confirming.",
-        });
-      }
       const now = new Date();
       const claimed = await db.collection("donationRequests").findOneAndUpdate(
         {
@@ -776,7 +891,7 @@ export function requestsRouter(db: Db, guard: RequestHandler) {
             // Pipeline updates interpret strings starting with $ as field paths.
             assignedDonorName: { $literal: req.actor.name },
             assignedDonorEmail: { $literal: req.actor.email },
-            assignedDonorPhoneNumber: { $literal: assignedDonorPhoneNumber },
+            assignedDonorPhoneNumber: { $literal: assignedDonorPhoneNumber ?? null },
             assignedAt: now,
             updatedAt: now,
           },

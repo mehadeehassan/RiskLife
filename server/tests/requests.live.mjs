@@ -272,12 +272,10 @@ test("P09 to P11 live Atlas request lifecycle, soft cancellation and exact clean
     },
     body: "{}",
   });
-  assert.equal(missingPhoneClaim.status, 422);
-  assert.match((await missingPhoneClaim.json()).error, /mobile number/i);
-  assert.equal(
-    (await db.collection("donationRequests").findOne({ _id: requestId })).status,
-    "pending",
-  );
+  assert.equal(missingPhoneClaim.status, 200);
+  const missingPhoneRow = await db.collection("donationRequests").findOne({ _id: requestId });
+  assert.equal(missingPhoneRow.status, "inprogress");
+  assert.equal(missingPhoneRow.assignedDonorPhoneNumber, null);
   const injectedPhoneClaim = await fetch(base + "/" + requestId.toHexString() + "/confirm", {
     method: "POST",
     headers: {
@@ -288,33 +286,25 @@ test("P09 to P11 live Atlas request lifecycle, soft cancellation and exact clean
     body: JSON.stringify({ assignedDonorPhoneNumber: "01912345678" }),
   });
   assert.equal(injectedPhoneClaim.status, 400);
-  assert.equal((await savePhone(donorToken, "+880 1712345678")).phoneNumber, "01712345678");
-
-  const claimed = await fetch(base + "/" + requestId.toHexString() + "/confirm", {
-    method: "POST",
-    headers: { authorization: "Bearer " + donorToken, "content-type": "application/json", "if-match": "2" },
-    body: "{}",
-  });
-  assert.equal(claimed.status, 200);
   const assignedDetail = await fetch(base + "/" + requestId.toHexString(), {
     headers: { authorization: "Bearer " + donorToken },
   });
   const assignedDetailBody = await assignedDetail.json();
   assert.equal(assignedDetailBody.contactNumber, "01712345678");
-  assert.equal(assignedDetailBody.assignedDonorPhoneNumber, undefined);
+  assert.equal(assignedDetailBody.assignedDonorPhoneNumber, null);
   const requesterDetail = await fetch(base + "/" + requestId.toHexString(), {
     headers: { authorization: "Bearer " + ownerToken },
   });
-  assert.equal((await requesterDetail.json()).assignedDonorPhoneNumber, "01712345678");
+  assert.equal((await requesterDetail.json()).assignedDonorPhoneNumber, null);
   const adminDonorDetail = await fetch(base + "/" + requestId.toHexString(), {
     headers: { authorization: "Bearer " + adminToken },
   });
-  assert.equal((await adminDonorDetail.json()).assignedDonorPhoneNumber, "01712345678");
+  assert.equal((await adminDonorDetail.json()).assignedDonorPhoneNumber, null);
   await savePhone(donorToken, "01812345678");
   const snapshotDetail = await fetch(base + "/" + requestId.toHexString(), {
     headers: { authorization: "Bearer " + ownerToken },
   });
-  assert.equal((await snapshotDetail.json()).assignedDonorPhoneNumber, "01712345678");
+  assert.equal((await snapshotDetail.json()).assignedDonorPhoneNumber, null);
 
   const replay = await fetch(base + "/" + requestId.toHexString() + "/confirm", {
     method: "POST",

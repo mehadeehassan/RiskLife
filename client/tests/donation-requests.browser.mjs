@@ -296,7 +296,7 @@ test("a competing claim closes the dialog and refreshes stale access", async (t)
   assert.equal(await page.getByRole("button", { name: "I can donate" }).count(), 0);
 });
 
-test("donor without a saved phone is directed to their profile before confirmation", async (t) => {
+test("donor without a saved phone may confirm and is offered optional profile access", async (t) => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -339,10 +339,11 @@ test("donor without a saved phone is directed to their profile before confirmati
     waitUntil: "domcontentloaded",
   });
   await page.getByRole("button", { name: "I can donate" }).click();
-  await page.getByRole("alert").filter({ hasText: "mobile number" }).waitFor();
-  assert.equal(await page.getByRole("dialog").count(), 0);
+  const dialog = page.getByRole("dialog", { name: "Confirm your donation" });
+  await dialog.waitFor();
+  assert.equal(await dialog.getByLabel("Donor mobile number").inputValue(), "Not provided");
   assert.equal(
-    await page.getByRole("link", { name: "Update your profile" }).getAttribute("href"),
+    await dialog.getByRole("link", { name: "Add a mobile number in Profile (optional)" }).getAttribute("href"),
     "/dashboard/profile",
   );
   assert.equal(claims, 0);

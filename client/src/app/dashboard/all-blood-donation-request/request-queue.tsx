@@ -1,12 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, ArrowRight, Check, Eye, Pencil, Search, XCircle } from "lucide-react";
-import { DonationRequestSummary } from "@/components/donation-request-summary";
+import { ArrowLeft, ArrowRight, Search } from "lucide-react";
 import { RequestRowsSkeleton } from "@/components/loading-skeletons";
 import { RequestAmbientGlow } from "@/components/request-ambient-glow";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/fields";
 import { Card } from "@/components/ui/card";
 import { useMasterData } from "@/lib/master-data";
@@ -14,6 +12,8 @@ import { getAuthToken } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import type { DonationRequest } from "@/lib/donation-requests";
 import { toast } from "@/lib/toast-store";
+import { RequestTable } from "@/components/request-table";
+import { DeleteRequestDialog } from "@/components/delete-request-dialog";
 
 const pageSize = 10;
 const filters = [
@@ -35,6 +35,37 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [working, setWorking] = useState("");
+  const [deleting, setDeleting] = useState<DonationRequest | null>(null);
+
+  async function deleteRequest() {
+    if (!deleting || working) return;
+    setWorking(deleting.id);
+    try {
+      const session = await getAuthToken();
+      if (!session.data?.token) throw new Error("Please log in again.");
+      const response = await fetch(apiBase + "/donation-requests/" + deleting.id, {
+        method: "DELETE",
+        headers: {
+          Authorization: "Bearer " + session.data.token,
+          "If-Match": String(deleting.version),
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok)
+        throw new Error(response.status === 409 ? "The request changed. Reloading the queue…" : "Couldn’t delete the request.");
+      setDeleting(null);
+      if (items?.length === 1 && page > 1) setPage((current) => current - 1);
+      else setAttempt((current) => current + 1);
+      toast.success("Request deleted.", { id: `staff-request-${deleting.id}-delete` });
+    } catch (failure) {
+      toast.error(failure instanceof Error ? failure.message : "Couldn’t delete the request.", {
+        id: `staff-request-${deleting.id}-delete`,
+      });
+    } finally {
+      setWorking("");
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -216,69 +247,16 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
           </Card>
         )}
         {items?.length === 0 && <Card role="status">No requests match this filter.</Card>}
-        {items?.map((item) => (
-          <DonationRequestSummary
-            key={item.id}
-            item={item}
-            choices={choices}
-            actions={
-              <>
-                {role === "admin" && item.status === "pending" && (
-                  <Link
-                    href={`/dashboard/requests/${item.id}/edit`}
-                    className={buttonVariants({ variant: "outline", size: "sm" })}
-                  >
-                    <Pencil aria-hidden="true" />
-                    Edit
-                  </Link>
-                )}
-                {role === "admin" && item.status === "pending" && (
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    disabled={Boolean(working)}
-                    aria-label="Cancel request"
-                    onClick={() => void resolve(item, "canceled")}
-                  >
-                    <XCircle aria-hidden="true" />
-                    {working === item.id ? "Processing…" : "Cancel"}
-                  </Button>
-                )}
-                {item.status === "inprogress" && (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={Boolean(working)}
-                      onClick={() => void resolve(item, "done")}
-                    >
-                      <Check aria-hidden="true" />
-                      Mark done
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={Boolean(working)}
-                      aria-label="Cancel request"
-                      onClick={() => void resolve(item, "canceled")}
-                    >
-                      <XCircle aria-hidden="true" />
-                      {working === item.id ? "Processing…" : "Cancel"}
-                    </Button>
-                  </>
-                )}
-                <Link
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                  href={`/donation-requests/${item.id}`}
-                  aria-label={`View ${item.recipientName}'s request`}
-                >
-                  <Eye aria-hidden="true" />
-                  View
-                </Link>
-              </>
-            }
+        {items && items.length > 0 && (
+          <RequestTable
+            items={items}
+            choices={choices ?? null}
+            role={role}
+            working={working}
+            onResolve={(item, next) => void resolve(item, next)}
+            onDelete={role === "admin" ? (item) => setDeleting(item) : undefined}
           />
-        ))}
+        )}
       </div>
       {items && pageCount > 1 && (
         <nav
@@ -310,6 +288,13 @@ export function StaffRequestQueue({ role }: { role: "admin" | "volunteer" }) {
           </div>
         </nav>
       )}
+      <DeleteRequestDialog
+        open={!!deleting}
+        recipientName={deleting?.recipientName ?? ""}
+        busy={!!working}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => void deleteRequest()}
+      />
     </div>
   );
 }

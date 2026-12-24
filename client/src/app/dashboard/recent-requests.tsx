@@ -4,17 +4,43 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { DonationRequestSummary } from "@/components/donation-request-summary";
 import { RequestRowsSkeleton } from "@/components/loading-skeletons";
-import { getAuthToken } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
 import type { DonationRequest } from "@/lib/donation-requests";
 import { useMasterData } from "@/lib/master-data";
+import { RequestTable } from "@/components/request-table";
+import { DeleteRequestDialog } from "@/components/delete-request-dialog";
+import { getAuthToken } from "@/lib/auth-client";
+import { toast } from "@/lib/toast-store";
 
-export function RecentDonationRequests() {
+export function RecentDonationRequests({ role }: { role: "admin" | "volunteer" }) {
   const { data: choices, notice } = useMasterData();
   const [items, setItems] = useState<DonationRequest[] | null>();
   const [attempt, setAttempt] = useState(0);
+  const [deleting, setDeleting] = useState<DonationRequest | null>(null);
+  const [working, setWorking] = useState("");
+  async function deleteRequest() {
+    if (!deleting || working) return;
+    setWorking(deleting.id);
+    try {
+      const session = await getAuthToken();
+      if (!session.data?.token) throw new Error("Please log in again.");
+      const response = await fetch(apiBase + "/donation-requests/" + deleting.id, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + session.data.token, "If-Match": String(deleting.version) },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw new Error(response.status === 409 ? "The request changed." : "Couldn’t delete the request.");
+      setDeleting(null);
+      setAttempt((current) => current + 1);
+      toast.success("Request deleted.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Couldn’t delete the request.");
+    } finally {
+      setWorking("");
+    }
+  }
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -72,25 +98,21 @@ export function RecentDonationRequests() {
         </Card>
       )}
       {items && items.length > 0 && (
-        <div className="grid gap-4">
-          {items.slice(0, 3).map((item) => (
-            <DonationRequestSummary
-              key={item.id}
-              item={item}
-              choices={choices}
-              actions={
-                <Link
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                  href={`/donation-requests/${item.id}`}
-                  aria-label={`View ${item.recipientName}'s request`}
-                >
-                  View details
-                </Link>
-              }
-            />
-          ))}
-        </div>
+        <RequestTable
+          items={items.slice(0, 3)}
+          choices={choices ?? null}
+          role={role}
+          working={working}
+          onDelete={role === "admin" ? (item) => setDeleting(item) : undefined}
+        />
       )}
+      <DeleteRequestDialog
+        open={!!deleting}
+        recipientName={deleting?.recipientName ?? ""}
+        busy={!!working}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => void deleteRequest()}
+      />
     </section>
   );
 }

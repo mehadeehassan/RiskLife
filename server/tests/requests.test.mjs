@@ -37,6 +37,19 @@ const db = {
         findOne(query) {
           return actorUsers.get(query._id.toHexString()) ?? null;
         },
+        find(query) {
+          const ids = query._id?.$in;
+          const list = ids
+            ? ids.map((id) => actorUsers.get(id.toHexString())).filter(Boolean)
+            : [];
+          const cursor = {
+            sort() { return cursor; },
+            skip(n) { list.splice(0, n); return cursor; },
+            limit(n) { list.splice(n); return cursor; },
+            toArray: async () => list,
+          };
+          return cursor;
+        },
       };
     }
     if (name === "donationRequests") {
@@ -80,7 +93,10 @@ const db = {
               Object.entries(fields).filter(([key]) => key !== "version" && key !== "statusHistory"),
             );
             for (const [key, value] of Object.entries(values)) {
-              row[key] = value?.$literal ?? value;
+              row[key] =
+                value && typeof value === "object" && Object.hasOwn(value, "$literal")
+                  ? value.$literal
+                  : value;
             }
             row.version += 1;
             row.statusHistory = [...(Array.isArray(row.statusHistory) ? row.statusHistory : []), historyEvent];
@@ -215,12 +231,13 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
     body: JSON.stringify({ ...body, contactNumber: "017123\n45678" }),
   });
   assert.equal(malformedContact.status, 422);
-  const adminDenied = await fetch(base, {
+  const adminCreated = await fetch(base, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + actors.admin.id },
     body: JSON.stringify(body),
   });
-  assert.equal(adminDenied.status, 403);
+  assert.equal(adminCreated.status, 201);
+  assert.equal((await adminCreated.json()).requesterName, actors.admin.name);
   const mismatchedSchedule = await fetch(base, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + actors.donor.id },
@@ -265,15 +282,17 @@ test("donor create, public privacy, ownership and invalid fields", async (t) => 
   assert.equal(rows.at(-1).statusHistory[0].toStatus, "pending");
   rows.at(-1).assignedDonorPhoneNumber = "01812345678";
   const listing = await (await fetch(base)).json();
-  assert.equal(listing.items.length, 1);
-  assert.equal(listing.items[0].address, undefined);
-  assert.equal(listing.items[0].message, undefined);
-  assert.equal(listing.items[0].requesterEmail, undefined);
-  assert.equal(listing.items[0].contactNumber, undefined);
+  assert(listing.items.length >= 1);
+  for (const item of listing.items) {
+    assert.equal(item.address, undefined);
+    assert.equal(item.message, undefined);
+    assert.equal(item.requesterEmail, undefined);
+    assert.equal(item.contactNumber, undefined);
+  }
   assert.equal(listing.items[0].assignedDonorPhoneNumber, undefined);
   const districtOnly = await fetch(base + "?districtId=1");
   assert.equal(districtOnly.status, 200);
-  assert.equal((await districtOnly.json()).items.length, 1);
+  assert((await districtOnly.json()).items.length >= 1);
   const publicDetail = await fetch(base + "/" + detail.id);
   assert.equal(publicDetail.status, 200);
   const publicDetailBody = await publicDetail.json();
@@ -499,8 +518,16 @@ test("one claim wins, snapshots the actor and limits contact access to participa
   );
   const otherDonorPhone = actors.otherDonor.phoneNumber;
   actors.otherDonor.phoneNumber = null;
-  assert.equal((await claim(actors.otherDonor)).status, 422);
-  assert.equal(row.status, "pending");
+  assert.equal((await claim(actors.otherDonor)).status, 200);
+  assert.equal(row.status, "inprogress");
+  assert.equal(row.assignedDonorPhoneNumber, null);
+  row.status = "pending";
+  row.assignedDonorId = null;
+  row.assignedDonorName = undefined;
+  row.assignedDonorEmail = undefined;
+  row.assignedDonorPhoneNumber = undefined;
+  row.statusHistory = [];
+  row.version = 1;
   assert.equal(row.version, 1);
   actors.otherDonor.phoneNumber = otherDonorPhone;
   assert.equal(row.version, 1);
@@ -558,6 +585,64 @@ test("one claim wins, snapshots the actor and limits contact access to participa
   assert.equal((await (await history(winner)).json()).total, 1);
   assert.equal((await (await history(donors[1-index])).json()).total, 0);
   assert.equal((await fetch(base + "/my?scope=other", { headers: headers(owner) })).status, 400);
+});
+
+test("soft delete authorizes owner/admin, rejects stale and volunteer, and hides deleted rows", async (t) => {
+  rows.length = 0;
+  const { base, actors } = await setup(t);
+  const row = {
+    _id: new ObjectId(),
+    requesterId: new ObjectId(actors.donor.id),
+    requesterName: actors.donor.name,
+    requesterEmail: actors.donor.email,
+    recipientName: "Delete Test",
+    bloodGroup: "A+",
+    districtId: "1",
+    locationType: "upazila",
+    upazilaId: "1",
+    hospital: "Test",
+    address: "Address",
+    neededAt: new Date(Date.now() + 86400000),
+    status: "done",
+    deletedAt: null,
+    version: 3,
+  };
+  rows.push(row);
+  const url = `${base}/${row._id.toHexString()}`;
+  const headers = (actor, version = row.version) => ({
+    authorization: `Bearer ${actor.id}`,
+    "if-match": String(version),
+  });
+  assert.equal((await fetch(url, { method: "DELETE", headers: headers(actors.volunteer) })).status, 403);
+  assert.equal((await fetch(url, { method: "DELETE", headers: headers(actors.stranger) })).status, 403);
+  assert.equal((await fetch(url, { method: "DELETE", headers: headers(actors.donor, 2) })).status, 409);
+  assert.equal((await fetch(url, { method: "DELETE", headers: headers(actors.donor) })).status, 200);
+  assert(row.deletedAt instanceof Date);
+  assert(row.deletedBy.equals(actors.donor.id));
+  assert.equal(row.version, 4);
+  assert.equal((await fetch(base + "/management", { headers: { authorization: "Bearer " + actors.admin.id } })).status, 200);
+  const management = await (await fetch(base + "/management", {
+    headers: { authorization: "Bearer " + actors.admin.id },
+  })).json();
+  assert.equal(management.items.some((item) => item.id === row._id.toHexString()), false);
+  assert.equal((await fetch(base + "/" + row._id.toHexString(), {
+    headers: { authorization: "Bearer " + actors.admin.id },
+  })).status, 404);
+
+  const adminRow = {
+    ...row,
+    _id: new ObjectId(),
+    status: "pending",
+    deletedAt: null,
+    version: 1,
+  };
+  delete adminRow.deletedBy;
+  rows.push(adminRow);
+  const deleted = await fetch(`${base}/${adminRow._id.toHexString()}`, {
+    method: "DELETE",
+    headers: headers(actors.admin, 1),
+  });
+  assert.equal(deleted.status, 200);
 });
 
 test("status lifecycle rejects pending transitions and permits only inprogress resolution", async (t) => {
@@ -748,7 +833,8 @@ test("soft cancellation is authorized, versioned, retained and terminal", async 
     method: "DELETE",
     headers: { authorization: "Bearer " + actors.donor.id, "if-match": "2" },
   });
-  assert.equal(hardDelete.status, 404);
+  assert.equal(hardDelete.status, 200);
+  assert(pending.deletedAt instanceof Date);
   assert(rows.some((row) => row._id.equals(pending._id)));
 });
 
@@ -832,6 +918,65 @@ test("staff queue combines literal search, active choices, status and pagination
   }
 });
 
+test("donor info is role-scoped in my and management, with batched legacy fallback", async (t) => {
+  rows.length = 0;
+  const { base, actors } = await setup(t);
+  const ownerId = new ObjectId(actors.donor.id);
+  const donorId = new ObjectId(actors.otherDonor.id);
+  const snapshot = {
+    _id: new ObjectId(),
+    requesterId: ownerId,
+    requesterName: actors.donor.name,
+    requesterEmail: actors.donor.email,
+    recipientName: "Snapshot",
+    bloodGroup: "A+",
+    districtId: "1",
+    locationType: "upazila",
+    upazilaId: "1",
+    hospital: "Test",
+    address: "Address",
+    neededAt: new Date(Date.now() + 86400000),
+    status: "inprogress",
+    deletedAt: null,
+    assignedDonorId: donorId,
+    assignedDonorName: "Snapshot Donor",
+    assignedDonorEmail: "snapshot@example.invalid",
+    assignedDonorPhoneNumber: null,
+    version: 1,
+    createdAt: new Date(),
+  };
+  const legacy = {
+    ...snapshot,
+    _id: new ObjectId(),
+    recipientName: "Legacy",
+  };
+  delete legacy.assignedDonorName;
+  delete legacy.assignedDonorEmail;
+  delete legacy.assignedDonorPhoneNumber;
+  rows.push(snapshot, legacy);
+  const own = await (await fetch(base + "/my?page=1&pageSize=50", {
+    headers: { authorization: "Bearer " + actors.donor.id },
+  })).json();
+  const snapshotItem = own.items.find((item) => item.id === snapshot._id.toHexString());
+  const legacyItem = own.items.find((item) => item.id === legacy._id.toHexString());
+  assert.equal(snapshotItem.assignedDonorName, "Snapshot Donor");
+  assert.equal(snapshotItem.assignedDonorEmail, "snapshot@example.invalid");
+  assert.equal(snapshotItem.assignedDonorPhoneNumber, null);
+  assert.equal(legacyItem.assignedDonorName, actors.otherDonor.name);
+  assert.equal(legacyItem.assignedDonorEmail, actors.otherDonor.email);
+  assert.equal(legacyItem.assignedDonorPhoneNumber, actors.otherDonor.phoneNumber);
+
+  const adminQueue = await (await fetch(base + "/management?page=1&pageSize=50", {
+    headers: { authorization: "Bearer " + actors.admin.id },
+  })).json();
+  assert(adminQueue.items.find((item) => item.id === snapshot._id.toHexString())?.assignedDonorEmail);
+  const volunteerQueue = await (await fetch(base + "/management?page=1&pageSize=50", {
+    headers: { authorization: "Bearer " + actors.volunteer.id },
+  })).json();
+  for (const field of ["assignedDonorName", "assignedDonorEmail", "assignedDonorPhoneNumber", "assignedDonorId"])
+    assert(!Object.hasOwn(volunteerQueue.items.find((item) => item.id === snapshot._id.toHexString()) ?? {}, field));
+});
+
 test("staff writes enforce ownership boundaries, strict payloads and stale versions", async (t) => {
   rows.length = 0;
   const { base, actors } = await setup(t);
@@ -854,7 +999,7 @@ test("staff writes enforce ownership boundaries, strict payloads and stale versi
   assert.equal((await write(stranger, { hospital: "Other" })).status, 403);
   assert.equal((await fetch(base + "/" + row._id, {
     method: "DELETE", headers: { authorization: "Bearer " + volunteer.id },
-  })).status, 404);
+  })).status, 403);
   assert.equal((await write(admin, {}, "", "1", "bad")).status, 400);
   assert.equal((await write(admin, done, "/status", "1", new ObjectId())).status, 404);
   assert.equal((await write(admin, done, "/status", '"1')).status, 400);

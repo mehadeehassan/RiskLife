@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Eye, Pencil, XCircle } from "lucide-react";
-import { DonationRequestSummary } from "@/components/donation-request-summary";
+import { ArrowLeft, ArrowRight } from "lucide-react";
+import { RequestTable } from "@/components/request-table";
+import { DeleteRequestDialog } from "@/components/delete-request-dialog";
 import { RequestRowsSkeleton } from "@/components/loading-skeletons";
 import { RequestAmbientGlow } from "@/components/request-ambient-glow";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -41,6 +42,38 @@ export function MyDonationRequests({ recent = false, onChange }: {
   const [total, setTotal] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [working, setWorking] = useState("");
+  const [deleting, setDeleting] = useState<DonationRequest | null>(null);
+
+  async function deleteRequest() {
+    if (!deleting || working) return;
+    setWorking(deleting.id);
+    try {
+      const session = await getAuthToken();
+      if (!session.data?.token) throw new Error("Please log in again.");
+      const response = await fetch(apiBase + "/donation-requests/" + deleting.id, {
+        method: "DELETE",
+        headers: {
+          Authorization: "Bearer " + session.data.token,
+          "If-Match": String(deleting.version),
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok)
+        throw new Error(response.status === 409 ? "The request changed. Refresh and try again." : "Couldn’t delete the request.");
+      setDeleting(null);
+      if (items?.length === 1 && page > 1) select(assigned, status, page - 1);
+      else setAttempt((current) => current + 1);
+      toast.success("Request deleted.", { id: `donation-request-${deleting.id}-delete` });
+      onChange?.();
+    } catch (failure) {
+      toast.error(failure instanceof Error ? failure.message : "Couldn’t delete the request.", {
+        id: `donation-request-${deleting.id}-delete`,
+      });
+    } finally {
+      setWorking("");
+    }
+  }
 
   function select(scope: boolean, filter: string, number = 1) {
     const params = new URLSearchParams();
@@ -208,56 +241,17 @@ export function MyDonationRequests({ recent = false, onChange }: {
             )}
           </Card>
         )}
-        {items?.map((item) => (
-          <DonationRequestSummary
-            key={item.id}
-            item={item}
-            choices={choices}
-            history={assigned ? "Assigned" : "Created"}
-            actions={!assigned && item.status === "canceled" ? undefined : (
-              <>
-                <Link
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                  href={`/donation-requests/${item.id}`}
-                  aria-label={`View ${item.recipientName}'s request`}
-                >
-                  <Eye aria-hidden="true" />
-                  {item.status === "inprogress" ? (assigned ? "Requester contact" : "Donor contact") : "View"}
-                </Link>
-                {item.status === "inprogress" && (
-                  <>
-                    <Button size="sm" disabled={!!working} onClick={() => resolve(item, "done")}>
-                      Mark completed
-                    </Button>
-                    <Button size="sm" variant="destructive" disabled={!!working}
-                      onClick={() => resolve(item, "canceled")}>Cancel</Button>
-                  </>
-                )}
-                {!assigned && item.status === "pending" && (
-                  <>
-                    <Link
-                      className={buttonVariants({ variant: "secondary", size: "sm" })}
-                      href={`/dashboard/requests/${item.id}/edit`}
-                    >
-                      <Pencil aria-hidden="true" />
-                      Edit
-                    </Link>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={!!working}
-                      aria-label={`Cancel ${item.recipientName}'s request`}
-                      onClick={() => void resolve(item, "canceled")}
-                    >
-                      <XCircle aria-hidden="true" />
-                      {working === item.id ? "Canceling…" : "Cancel"}
-                    </Button>
-                  </>
-                )}
-              </>
-            )}
+        {items && items.length > 0 && (
+          <RequestTable
+            items={items}
+            choices={choices ?? null}
+            role="donor"
+            assignedScope={assigned}
+            working={working}
+            onResolve={(item, next) => void resolve(item, next)}
+            onDelete={!assigned ? (item) => setDeleting(item) : undefined}
           />
-        ))}
+        )}
       </div>
       {!recent && items && total > 0 && (
         <nav
@@ -289,6 +283,13 @@ export function MyDonationRequests({ recent = false, onChange }: {
           </div>
         </nav>
       )}
+      <DeleteRequestDialog
+        open={!!deleting}
+        recipientName={deleting?.recipientName ?? ""}
+        busy={!!working}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => void deleteRequest()}
+      />
     </div>
   );
 }
