@@ -1,13 +1,13 @@
 "use client";
 
-import { authClient } from "./auth-client";
+import { getAuthToken } from "./auth-client";
 import { authFailure, verifyBearer, type Identity } from "./identity";
 
 let pending: Promise<Identity> | undefined;
 
 async function readIdentity(): Promise<Identity> {
   try {
-    const { data, error } = await authClient.token();
+    const { data, error } = await getAuthToken();
     if (!data?.token) return authFailure(error?.status ?? 503);
     return await verifyBearer(data.token);
   } catch {
