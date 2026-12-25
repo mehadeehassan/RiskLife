@@ -2,11 +2,19 @@
 
 RiskLife is a blood-donation coordination platform for Bangladesh. It connects donors and people who need blood while keeping private request and account information server-controlled.
 
-- **Live application:** https://risk-life.vercel.app
+## Live Demo
+
+- **Live Website:** https://risk-life.vercel.app
+- **Live Server:** https://risk-life-server.vercel.app
+- **GitHub Repository:** https://github.com/mehadeehassan/RiskLife
+
+RiskLife is a blood-donation coordination platform built to help people discover donors and coordinate donation requests across Bangladesh. The application includes public donor search, role-based dashboards, donation request management, funding workflows and blood-donation education guidance.
+
+## Key Features
 - **Repository:** https://github.com/mehadeehassan/RiskLife
 - **Purpose:** public donor discovery, donation request coordination, role-based dashboards, verified funding and donation-education guidance.
 
-## Working features
+## Key Features
 
 - Public and member routes with responsive Next.js App Router UI
 - Admin-managed homepage feature content
