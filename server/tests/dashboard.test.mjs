@@ -54,6 +54,8 @@ async function setup(t, {
       if (name === "user")
         return {
           countDocuments: async (filter) => {
+            if (Object.keys(filter).length === 1 && filter.role === "donor")
+              return activeDonorCount + 3;
             assert.deepEqual(filter, { role: "donor", status: "active" });
             return activeDonorCount;
           },
@@ -62,6 +64,13 @@ async function setup(t, {
         aggregate(pipeline) {
           calls.push(pipeline);
           const match = pipeline[0].$match;
+          if (match.createdAt)
+            return {
+              toArray: async () => [
+                { _id: dayInDhaka(), count: 2 },
+                { _id: dayInDhaka(new Date(Date.now() - 86400000)), count: 1 },
+              ],
+            };
           if (empty || match.$or) return { toArray: async () => [] };
           if (match.assignedDonorId)
             return { toArray: async () => [{ _id: "done", count: 2 }, { _id: "inprogress", count: 1 }, { _id: "canceled", count: 3 }] };
@@ -113,6 +122,11 @@ async function setup(t, {
         `http://127.0.0.1:${server.address().port}/api/dashboard/metrics${query}`,
         { headers: role ? { authorization: ids[role].toHexString() } : {} },
       ),
+    getTrends: (role, query = "") =>
+      fetch(
+        `http://127.0.0.1:${server.address().port}/api/dashboard/request-trends${query}`,
+        { headers: role ? { authorization: ids[role].toHexString() } : {} },
+      ),
   };
 }
 
@@ -121,6 +135,32 @@ test("dashboard metrics require active role authorization", async (t) => {
   assert.equal((await get(null)).status, 401);
   assert.equal((await get("outsider")).status, 403);
   assert.equal((await get("donor", "?unknown=1")).status, 400);
+});
+
+test("admin request trends validate ranges and use Asia/Dhaka buckets", async (t) => {
+  const { getTrends } = await setup(t);
+  assert.equal((await getTrends("admin")).status, 400);
+  assert.equal((await getTrends("volunteer", "?period=day&from=2026-01-01&to=2026-01-31")).status, 403);
+  assert.equal((await getTrends("admin", "?period=year&from=2026-01-01&to=2026-01-31")).status, 400);
+  assert.equal((await getTrends("admin", "?period=day&from=2026-01-31&to=2026-01-01")).status, 422);
+  assert.equal((await getTrends("admin", "?period=day&from=2026-01-01&to=2027-12-31")).status, 422);
+
+  const response = await getTrends(
+    "admin",
+    "?period=day&from=2026-12-20&to=2026-12-25",
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const body = await response.json();
+  assert.equal(body.period, "day");
+  assert.equal(body.from, "2026-12-20");
+  assert.equal(body.to, "2026-12-25");
+  assert.equal(body.items.length, 6);
+  assert(body.items.every((item) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(item.date) &&
+    Number.isSafeInteger(item.count) &&
+    item.count >= 0
+  ));
 });
 
 test("donor metrics are scoped to owned and assigned requests", async (t) => {
@@ -163,6 +203,7 @@ test("staff receive real all-request totals and active donor counts", async (t) 
     const metrics = await response.json();
     assert.equal(metrics.role, role);
     assert.equal(metrics.activeDonors, 7);
+    assert.equal(metrics.totalDonors, 10);
     assert(!("recentActivity" in metrics));
     assert.equal(metrics.totalRequests, 10);
     assert.equal(metrics.totalPaidMinor, 12345);

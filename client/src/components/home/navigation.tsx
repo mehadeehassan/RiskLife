@@ -30,13 +30,21 @@ export function Navigation({ user }: { user: Actor | null }) {
       label: 'Funding',
       href: '/funding',
       active: pathname === '/funding',
+      membersOnly: true,
     },
     {
       label: 'Create Request',
       href: '/dashboard/create-donation-request',
       active: pathname === '/dashboard/create-donation-request',
+      allowedRoles: ['donor', 'admin'],
     },
-  ];
+  ].filter((link) =>
+    ('membersOnly' in link ? !!user : true) &&
+    ('allowedRoles' in link
+      ? !!user &&
+        (link.allowedRoles as readonly string[] | undefined)?.includes(user.role)
+      : true)
+  );
   return (
     <header
       className="border-b bg-background"

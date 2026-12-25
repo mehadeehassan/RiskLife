@@ -14,6 +14,7 @@ import { fundingRouter, ensureFundingIndexes } from "./modules/funding/funding.t
 import { chatRouter } from "./modules/chat/chat.ts";
 import { ensureAdminControl, ensureUserManagementIndexes } from "./modules/uploads/users/management.ts";
 import { contactRouter, ensureContactIndexes } from "./modules/contact/contact.ts";
+import { contentRouter } from "./modules/content/content.ts";
 
 export async function createRuntimeApp(
   runtime = createServerRuntime(),
@@ -56,6 +57,7 @@ export async function createRuntimeApp(
       }),
       runtime.env.trustedProxyHops,
       contactRouter(db),
+      contentRouter(db, guard),
     );
     return {
       app,

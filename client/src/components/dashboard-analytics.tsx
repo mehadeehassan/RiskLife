@@ -23,6 +23,7 @@ import { formatBangladeshDateLabel } from "@/lib/bangladesh-time";
 import { ArrowUpRight, HeartHandshake, ClipboardList, UsersRound } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input, NativeSelect } from "@/components/ui/fields";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getAuthToken } from "@/lib/auth-client";
 import { apiBase } from "@/lib/identity";
@@ -49,6 +50,7 @@ type Metrics = CommonMetrics &
     | ({
         role: "admin" | "volunteer";
         activeDonors: number;
+        totalDonors: number;
       } & (
         | {
             fundingAvailable: true;
@@ -116,6 +118,9 @@ function isMetrics(value: unknown): value is Metrics {
         typeof metrics.activeDonors === "number" &&
         Number.isSafeInteger(metrics.activeDonors) &&
         metrics.activeDonors >= 0 &&
+        typeof metrics.totalDonors === "number" &&
+        Number.isSafeInteger(metrics.totalDonors) &&
+        metrics.totalDonors >= metrics.activeDonors &&
         metrics.assignedDonationCounts === undefined &&
         (metrics.fundingAvailable === true
           ? Number.isSafeInteger(metrics.totalPaidMinor) &&
@@ -350,6 +355,173 @@ function StatusCharts({ metrics }: { metrics: Metrics }) {
   );
 }
 
+type TrendItem = { date: string; count: number };
+
+function dhakaDateKey(date: Date) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Dhaka",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+  return year && month && day ? `${year}-${month}-${day}` : "";
+}
+
+function RequestTrends() {
+  const today = dhakaDateKey(new Date());
+  const first = today ? today.slice(0, 8) + "01" : "";
+  const [period, setPeriod] = useState<"day" | "week" | "month">("month");
+  const [from, setFrom] = useState(first);
+  const [to, setTo] = useState(today);
+  const [items, setItems] = useState<TrendItem[]>();
+  const [error, setError] = useState("");
+
+  async function load(nextPeriod = period) {
+    setError("");
+    setItems(undefined);
+    try {
+      const session = await getAuthToken();
+      if (!session.data?.token) throw new Error("Please sign in again.");
+      const params = new URLSearchParams({
+        period: nextPeriod,
+        from,
+        to,
+      });
+      const response = await fetch(apiBase + "/dashboard/request-trends?" + params, {
+        headers: { Authorization: "Bearer " + session.data.token },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      });
+      const body: unknown = await response.json();
+      const record =
+        typeof body === "object" && body !== null
+          ? (body as Record<string, unknown>)
+          : null;
+      if (!response.ok)
+        throw new Error(
+          record && typeof record.error === "string"
+            ? record.error
+            : "Could not load request trends.",
+        );
+      if (
+        !record ||
+        !Array.isArray(record.items) ||
+        record.items.some(
+          (item) =>
+            typeof item !== "object" ||
+            item === null ||
+            typeof item.date !== "string" ||
+            typeof item.count !== "number",
+        )
+      )
+        throw new Error("Request trends returned an invalid response.");
+      setItems(record.items as TrendItem[]);
+    } catch (failure) {
+      setItems([]);
+      setError(failure instanceof Error ? failure.message : "Could not load request trends.");
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function initialLoad() {
+      try {
+        const session = await getAuthToken();
+        if (!session.data?.token) throw new Error("Please sign in again.");
+        const params = new URLSearchParams({ period: "month", from: first, to: today });
+        const response = await fetch(apiBase + "/dashboard/request-trends?" + params, {
+          headers: { Authorization: "Bearer " + session.data.token },
+          cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+        });
+        const body: unknown = await response.json();
+        const record =
+          typeof body === "object" && body !== null
+            ? (body as Record<string, unknown>)
+            : null;
+        if (!response.ok || !record || !Array.isArray(record.items))
+          throw new Error(
+            record && typeof record.error === "string"
+              ? record.error
+              : "Could not load request trends.",
+          );
+        if (!controller.signal.aborted) setItems(record.items as TrendItem[]);
+      } catch (failure) {
+        if (!controller.signal.aborted) {
+          setItems([]);
+          setError(failure instanceof Error ? failure.message : "Could not load request trends.");
+        }
+      }
+    }
+    void initialLoad();
+    return () => controller.abort();
+  }, [first, today]);
+
+  return (
+    <Card className="min-w-0 xl:col-span-2">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h3 className="font-semibold">Request trends</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Admin analytics by Bangladesh calendar date.
+          </p>
+        </div>
+        <form
+          className="grid w-full gap-3 sm:w-auto sm:grid-cols-[10rem_9rem_9rem_auto] sm:items-end"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void load(period);
+          }}
+        >
+          <label className="grid gap-1 text-xs font-semibold">
+            Period
+            <NativeSelect value={period} onChange={(event) => setPeriod(event.target.value as "day" | "week" | "month")}>
+              <option value="day">Daily</option>
+              <option value="week">Weekly</option>
+              <option value="month">Monthly</option>
+            </NativeSelect>
+          </label>
+          <label className="grid gap-1 text-xs font-semibold">
+            From
+            <Input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} />
+          </label>
+          <label className="grid gap-1 text-xs font-semibold">
+            To
+            <Input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} />
+          </label>
+          <Button type="submit" size="sm">Apply</Button>
+        </form>
+      </div>
+      {error ? (
+        <p role="alert" className="mt-5 rounded-2xl bg-destructive/10 p-4 text-sm text-destructive">
+          {error}
+        </p>
+      ) : items === undefined ? (
+        <p role="status" className="mt-5 text-sm text-muted-foreground">Loading trends…</p>
+      ) : items.length === 0 ? (
+        <p role="status" className="mt-5 rounded-2xl bg-muted p-5 text-sm text-muted-foreground">
+          No requests were created in this range.
+        </p>
+      ) : (
+        <div role="group" aria-label="Line chart of request trends" className="mt-5 h-64">
+          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+            <LineChart data={items} accessibilityLayer>
+              <CartesianGrid stroke="#E5DCD7" strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={24} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
+              <Tooltip />
+              <Line type="monotone" dataKey="count" name="Requests" stroke="#B3183E" strokeWidth={3} dot={false} isAnimationActive={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
   const [metrics, setMetrics] = useState<MetricsState>();
   const [attempt, setAttempt] = useState(0);
@@ -458,7 +630,12 @@ export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
   return (
     <section aria-label="Dashboard analytics" className="mt-8 space-y-5">
       <section aria-label="Staff summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <MetricCard icon={UsersRound} label="Active Donors" value={metrics.activeDonors} />
+        <MetricCard
+          icon={UsersRound}
+          label="Active Donors"
+          value={metrics.activeDonors}
+          detail={`${metrics.totalDonors.toLocaleString("en-BD")} total registered donors`}
+        />
         <MetricCard icon={ClipboardList} label="Total Requests" value={metrics.totalRequests} />
         <MetricCard
           icon={HeartHandshake}
@@ -469,6 +646,7 @@ export function DashboardAnalytics({ role }: { role: Actor["role"] }) {
           linkLabel="View directory"
         />
       </section>
+      {metrics.role === "admin" && <RequestTrends />}
       <StatusCharts metrics={metrics} />
     </section>
   );

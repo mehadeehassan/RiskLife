@@ -18,6 +18,7 @@ export function createApp(
   chat?: express.Router,
   trustedProxyHops = 0,
   contact?: express.Router,
+  content?: express.Router,
 ) {
   const app = express();
 
@@ -26,7 +27,7 @@ export function createApp(
   app.use(apiSecurityHeaders);
   app.use(cors({
     origin: [clientOrigin],
-    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "If-Match"],
   }));
   if (auth) app.use("/api/auth", auth);
@@ -39,6 +40,7 @@ export function createApp(
   if (funding) app.use("/api/funding", funding);
   if (chat) app.use("/api/chat", chat);
   if (contact) app.use("/api/contact", contact);
+  if (content) app.use("/api/content", content);
   app.use(express.json());
 
   app.use("/api", healthRouter(ping));

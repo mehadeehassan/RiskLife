@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, RotateCcw, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, Printer, RotateCcw, Search } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,6 +55,8 @@ export function DonorSearch() {
   const [state, setState] = useState<SearchState>("idle");
   const [result, setResult] = useState<DonorSearchResult | null>(null);
   const [requestedPage, setRequestedPage] = useState(1);
+  const [printItems, setPrintItems] = useState<Donor[] | null>(null);
+  const [printing, setPrinting] = useState(false);
   const request = useRef<AbortController | null>(null);
   const upazilas = data?.upazilas.filter((area) => area.districtId === filters.districtId) ?? [];
 
@@ -114,6 +116,47 @@ export function DonorSearch() {
       }
     } finally {
       if (request.current === controller) request.current = null;
+    }
+  }
+
+  async function printResults() {
+    if (!data || !filters.bloodGroup || !filters.districtId || !filters.upazilaId || printing)
+      return;
+    setPrinting(true);
+    try {
+      const all: Donor[] = [];
+      let page = 1;
+      let total = 1;
+      while (all.length < total) {
+        const params = new URLSearchParams({
+          bloodGroup: filters.bloodGroup,
+          districtId: filters.districtId,
+          upazilaId: filters.upazilaId,
+          page: String(page),
+          pageSize: "50",
+        });
+        const response = await fetch(`${apiBase}/donors?${params}`, {
+          credentials: "omit",
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        });
+        const body: unknown = await response.json();
+        if (!response.ok || !isDonorSearchResult(body))
+          throw new Error("Could not prepare all search results.");
+        all.push(...body.items);
+        total = body.total;
+        if (body.items.length === 0) break;
+        page += 1;
+      }
+      setPrintItems(all);
+      window.setTimeout(() => window.print(), 100);
+    } catch (failure) {
+      toast.error(
+        failure instanceof Error ? failure.message : "Could not prepare the PDF.",
+        { id: "donor-directory-print" },
+      );
+    } finally {
+      setPrinting(false);
     }
   }
 
@@ -257,10 +300,22 @@ export function DonorSearch() {
                       {result.total} {result.total === 1 ? "donor" : "donors"} found
                     </h2>
                   </div>
-                  <p className="text-sm text-muted-foreground">
-                    Showing {(result.page - 1) * result.pageSize + 1}–
-                    {Math.min(result.page * result.pageSize, result.total)} of {result.total}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p className="text-sm text-muted-foreground">
+                      Showing {(result.page - 1) * result.pageSize + 1}–
+                      {Math.min(result.page * result.pageSize, result.total)} of {result.total}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={printing}
+                      onClick={() => void printResults()}
+                    >
+                      <Printer aria-hidden="true" />
+                      {printing ? "Preparing PDF…" : "Print / Save PDF"}
+                    </Button>
+                  </div>
                 </div>
                 <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {result.items.map((donor, index) => {
@@ -334,6 +389,45 @@ export function DonorSearch() {
           </div>
         )}
       </div>
+      {printItems && (
+        <section id="donor-print-results" className="hidden print:block">
+          <h1>RiskLife donor search results</h1>
+          <p>
+            Filters: {filters.bloodGroup} ·{" "}
+            {data?.districts.find((place) => place.code === filters.districtId)?.name ?? "District"} ·{" "}
+            {upazilas.find((place) => place.code === filters.upazilaId)?.name ?? "Upazila"}
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Blood group</th>
+                <th>District</th>
+                <th>Upazila</th>
+              </tr>
+            </thead>
+            <tbody>
+              {printItems.map((donor, index) => (
+                <tr key={`${donor.name}-${index}`}>
+                  <td>{donor.name}</td>
+                  <td>{donor.bloodGroup}</td>
+                  <td>
+                    {data?.districts.find((place) => place.code === donor.districtId)?.name ??
+                      donor.districtId}
+                  </td>
+                  <td>
+                    {data?.upazilas.find(
+                      (place) =>
+                        place.districtId === donor.districtId &&
+                        place.code === donor.upazilaId,
+                    )?.name ?? donor.upazilaId}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
     </section>
   );
 }

@@ -1,4 +1,4 @@
-/* global URL, document, getComputedStyle, Node */
+/* global URL, document, getComputedStyle, Node, window */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -311,14 +311,31 @@ test("public donor directory searches explicitly, filters dependent areas, retri
     pageNames[1],
   );
 
+  await page.evaluate(() => {
+    window.__risklifePrintCalled = false;
+    window.print = () => {
+      window.__risklifePrintCalled = true;
+    };
+  });
+  await page.getByRole("button", { name: "Print / Save PDF" }).click();
+  await page.waitForFunction(() => window.__risklifePrintCalled === true);
+  assert.equal(
+    await page.locator("#donor-print-results tbody tr").count(),
+    matchingDonors.length,
+  );
+  assert.equal(searches.at(-1).searchParams.get("pageSize"), "50");
+  assert.equal(searches.at(-1).searchParams.get("bloodGroup"), "A+");
+  assert.equal(searches.at(-1).searchParams.get("districtId"), "1");
+  assert.equal(searches.at(-1).searchParams.get("upazilaId"), "11");
+
   mode = "empty";
   await bloodGroupNative.selectOption("O-");
   assert.equal(await page.getByTestId("donor-card").count(), 0);
   assert.equal(await page.getByRole("navigation", { name: "Donor result pages" }).count(), 0);
-  assert.equal(searches.length, 5);
+  assert.equal(searches.length, 6);
   await searchButton.click();
   await page.getByRole("heading", { name: "No matching donors found" }).waitFor();
-  assert.equal(searches.length, 6);
+  assert.equal(searches.length, 7);
   assert.equal(searches.at(-1).searchParams.get("page"), "1");
   assert.equal(searches.at(-1).searchParams.get("bloodGroup"), "O-");
 
@@ -327,7 +344,7 @@ test("public donor directory searches explicitly, filters dependent areas, retri
   assert.equal(await districtNative.inputValue(), "");
   assert.equal(await upazilaNative.inputValue(), "");
   await page.getByText(/Search has not been submitted yet/).waitFor();
-  assert.equal(searches.length, 6);
+  assert.equal(searches.length, 7);
   await page.setViewportSize({ width: 320, height: 500 });
   await district.evaluate((button) => button.scrollIntoView({ block: "end" }));
   const triggerBounds = await district.boundingBox();

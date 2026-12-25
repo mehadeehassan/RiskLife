@@ -172,4 +172,35 @@
     transition: none !important;
     scroll-behavior: auto !important;
   }
+
+  @media print {
+    body {
+      background: #fff !important;
+    }
+    body > * {
+      visibility: hidden;
+    }
+    #donor-print-results,
+    #donor-print-results * {
+      visibility: visible;
+    }
+    #donor-print-results {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      color: #000;
+      background: #fff;
+    }
+    #donor-print-results table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    #donor-print-results th,
+    #donor-print-results td {
+      border: 1px solid #999;
+      padding: 8px;
+      text-align: left;
+    }
+  }
 }

@@ -32,6 +32,39 @@ type RequestSummary = {
 export function Featured() {
   const { data, notice } = useMasterData();
   const [filter, setFilter] = useState("");
+  const [content, setContent] = useState({
+    title: "Featured donation requests",
+    body: "Find a public request from someone in the community.",
+  });
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(apiBase + "/content/home", {
+          credentials: "omit",
+          cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+        });
+        const value: unknown = await response.json();
+        const record =
+          typeof value === "object" && value !== null
+            ? (value as Record<string, unknown>)
+            : null;
+        if (
+          response.ok &&
+          record &&
+          typeof record.title === "string" &&
+          typeof record.body === "string" &&
+          !controller.signal.aborted
+        )
+          setContent({ title: record.title, body: record.body });
+      } catch {
+        // Keep the safe built-in homepage feature text.
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, []);
   return (
     <>
       <section id="groups" className="bg-wine py-8 text-white">
@@ -66,7 +99,8 @@ export function Featured() {
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="eyebrow">Community board</p>
-              <h2 className="display mt-3 text-4xl sm:text-5xl">Featured donation requests</h2>
+              <h2 className="display mt-3 text-4xl sm:text-5xl">{content.title}</h2>
+              <p className="mt-3 max-w-2xl text-sm text-muted-foreground">{content.body}</p>
             </div>
             {filter && (
               <Button variant="outline" onClick={() => setFilter("")}>

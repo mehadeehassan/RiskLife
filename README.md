@@ -9,6 +9,9 @@ RiskLife is a blood-donation coordination platform for Bangladesh. It connects d
 ## Working features
 
 - Public and member routes with responsive Next.js App Router UI
+- Admin-managed homepage feature content
+- Staff donor totals, active-donor totals and configurable request trends
+- Print/save-PDF donor search results for public filtered matches
 - Active-donor signup, login, sessions and profile management
 - Public donor search by blood group, district and upazila
 - Donor, admin and volunteer donation-request workflows
@@ -22,7 +25,7 @@ RiskLife is a blood-donation coordination platform for Bangladesh. It connects d
 
 **Root:** TypeScript, ESLint, concurrent process runner and workspace tooling.
 
-**Client:** Next.js, React, React DOM, Tailwind CSS, PostCSS, shadcn-style CVA/Radix-compatible UI primitives, Lucide React and Recharts.
+**Client:** Next.js, React, React DOM, Tailwind CSS, PostCSS, shadcn-style CVA/Radix-compatible UI primitives, Lucide React, Recharts and Framer Motion.
 
 **Server:** Express, CORS, MongoDB native driver, Better Auth, jose, sharp, `express-rate-limit`, `@google/genai`, bcrypt-compatible auth dependencies and TypeScript.
 
@@ -189,13 +192,14 @@ Run `node --env-file=server/.env --test client/tests/profile.live.mjs` with the 
 
 ### Dashboard analytics
 
-The dashboard uses `GET /api/dashboard/metrics`, which requires the active JWT and returns `Cache-Control: no-store`. Donor metrics cover only that donor's requests plus requests assigned to them; admin and volunteer metrics share a welcome section and exactly three summary cards: active donors, total requests, and verified BDT funding. Staff also see all four request-status counts in bar/pie charts and an accessible text summary, plus a 30-day activity line chart bucketed in `Asia/Dhaka`. Funding totals use the configured Sandbox or Production ledger; if funding is not configured, the API returns an explicit unavailable state rather than a zero. Dashboard, request list, and request detail loading use reusable responsive skeletons.
+The dashboard uses `GET /api/dashboard/metrics`, which requires the active JWT and returns `Cache-Control: no-store`. Donor metrics cover only that donor's requests plus requests assigned to them; admin and volunteer metrics share a welcome section and exactly three summary cards: active donors (with a total registered-donor detail), total requests, and verified BDT funding. Staff also see all four request-status counts in bar/pie charts and an accessible text summary, plus a 30-day activity line chart bucketed in `Asia/Dhaka`. Admins can optionally query `GET /api/dashboard/request-trends?period=day|week|month&from=YYYY-MM-DD&to=YYYY-MM-DD`; the server validates the range and groups filled buckets in `Asia/Dhaka`. Funding totals use the configured Sandbox or Production ledger; if funding is not configured, the API returns an explicit unavailable state rather than a zero. Dashboard, request list, and request detail loading use reusable responsive skeletons.
 
 Run `node --test server/tests/dashboard.test.mjs` for offline scope and authorization checks. It uses a simulated database and does not require Atlas.
 
 ### Donation requests (P09)
 
 Public visitors can search active donors at `/search` by blood group, district and dependent upazila. Results are fetched only after explicit submission and expose display name, avatar, group and area; contact and account details remain private.
+After a search, `Print / Save PDF` fetches every filtered public result in bounded pages and opens the browser print dialog. The print view includes only name, blood group, district and upazila, and should be saved as PDF only where printable public information is needed.
 
 Active donors and admins can create and manage requests at `/dashboard/create-donation-request` and `/dashboard/my-donation-requests`. Admin-created requester identity is always derived from the active admin session. Creation requires a valid Bangladesh contact number for the recipient, normalized on the server; it is private and omitted from public list/featured results and public detail for unrelated viewers. Request location supports an upazila or a city corporation as distinct data. Public pending records are listed at `/donation-requests`, with details at `/donation-requests/:id`; shared public navigation and visible Back to Home controls appear across these routes. Featured cards link to the matching detail page using its public request ID. Request history and staff queues provide status filters, responsive tables and pagination. Schedule inputs are interpreted in `Asia/Dhaka`, converted to UTC before submission, verified by the server, and stored as UTC BSON dates. Displays use Bangladesh-local 12-hour time regardless of the viewer's time zone. Existing stored instants are not migrated or shifted. Details pages show a directions link built from the saved hospital and location fields. Owners, assigned donors, requesters and admins may access request contact numbers as authorized; volunteer management responses omit them. Owners and admins can edit pending requests. Owners or admins can cancel pending requests; admins can also cancel in-progress requests. Assigned donors, requesters, admins and volunteers retain the existing in-progress resolution permissions. Cancellation preserves the request and its status history. Permanent deletion is not used: owners and admins can soft-delete any request, and deleted requests are excluded from all reads and dashboards. Canceled and deleted requests remain auditable in database history where internal records are retained, but deleted requests do not remain in normal request history. Admins can create requests; volunteers can view/filter and resolve in-progress requests but cannot create, edit, cancel pending requests, claim or delete requests.
 

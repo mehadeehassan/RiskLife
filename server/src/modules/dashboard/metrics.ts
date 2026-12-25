@@ -30,6 +30,37 @@ function dhakaDateKey(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
+function utcDhakaDateKey(date: Date) {
+  return dhakaDateKey(date);
+}
+
+function addDhakaDate(date: string, days: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const [year, month, day] = date.split("-").map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day + days));
+  if (
+    !Number.isFinite(calendar.getTime()) ||
+    calendar.getUTCFullYear() < 1000
+  )
+    return null;
+  return `${calendar.getUTCFullYear()}-${String(calendar.getUTCMonth() + 1).padStart(2, "0")}-${String(calendar.getUTCDate()).padStart(2, "0")}`;
+}
+
+function dhakaDayDifference(from: string, to: string) {
+  const [fromYear, fromMonth, fromDay] = from.split("-").map(Number);
+  const [toYear, toMonth, toDay] = to.split("-").map(Number);
+  const fromUtc = Date.UTC(fromYear, fromMonth - 1, fromDay);
+  const toUtc = Date.UTC(toYear, toMonth - 1, toDay);
+  return Math.round((toUtc - fromUtc) / dayMilliseconds);
+}
+
+function weekStart(date: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  const mondayOffset = (calendar.getUTCDay() + 6) % 7;
+  return addDhakaDate(date, -mondayOffset) ?? date;
+}
+
 function startOfDhakaDay(date: Date) {
   const start = bangladeshLocalDateTimeToUtc(dhakaDateKey(date), "00:00");
   if (!start) throw new Error("Could not resolve the start of the Bangladesh day.");
@@ -118,6 +149,75 @@ export function dashboardMetricsRouter(
 ) {
   const router = Router({ caseSensitive: true, strict: true });
 
+  router.get("/request-trends", guard, authorize("admin"), async (req, res) => {
+    const query = req.query;
+    if (
+      Object.keys(query).length !== 3 ||
+      typeof query.period !== "string" ||
+      !["day", "week", "month"].includes(query.period) ||
+      typeof query.from !== "string" ||
+      typeof query.to !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(query.from) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(query.to)
+    )
+      return res.status(400).json({ error: "Provide period, from and to dates." });
+
+    const period = query.period as "day" | "week" | "month";
+    const start = bangladeshLocalDateTimeToUtc(query.from, "00:00");
+    const nextDay = addDhakaDate(query.to, 1);
+    const end = nextDay ? bangladeshLocalDateTimeToUtc(nextDay, "00:00") : null;
+    if (!start || !end || end <= start)
+      return res.status(422).json({ error: "The date range is invalid." });
+    const startText = utcDhakaDateKey(start);
+    const endText = utcDhakaDateKey(new Date(end.getTime() - 1));
+    if (!startText || !endText)
+      return res.status(422).json({ error: "The date range is invalid." });
+    const dayCount = dhakaDayDifference(startText, endText);
+    if (dayCount < 0 || dayCount > 366)
+      return res.status(422).json({ error: "Choose a date range of at most 366 days." });
+
+    const rows = await db.collection("donationRequests").aggregate([
+      {
+        $match: {
+          deletedAt: null,
+          createdAt: { $gte: start, $lt: end },
+        },
+      },
+      {
+        $group: {
+          _id: {
+            $dateToString: {
+              format: "%Y-%m-%d",
+              date: "$createdAt",
+              timezone: "Asia/Dhaka",
+            },
+          },
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]).toArray();
+
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (typeof row._id === "string" && Number.isSafeInteger(row.count) && row.count >= 0)
+        counts.set(row._id, row.count);
+    }
+    const buckets = new Map<string, number>();
+    for (let index = 0; index <= dayCount; index++) {
+      const date = addDhakaDate(startText, index);
+      if (!date) continue;
+      const key = period === "day"
+        ? date
+        : period === "week"
+          ? weekStart(date)
+          : date.slice(0, 7) + "-01";
+      buckets.set(key, (buckets.get(key) ?? 0) + (counts.get(date) ?? 0));
+    }
+    const items = Array.from(buckets.entries()).map(([date, count]) => ({ date, count }));
+    res.set("Cache-Control", "no-store").json({ period, from: query.from, to: query.to, items });
+  });
+
   router.get("/metrics", guard, authorize("donor", "admin", "volunteer"), async (req, res) => {
     if (Object.keys(req.query).length)
       return res.status(400).json({ error: "Unexpected dashboard filters." });
@@ -167,15 +267,20 @@ export function dashboardMetricsRouter(
       req.actor.role === "donor"
         ? Promise.resolve<number | undefined>(undefined)
         : db.collection("user").countDocuments({ role: "donor", status: "active" });
+    const totalDonors =
+      req.actor.role === "donor"
+        ? Promise.resolve<number | undefined>(undefined)
+        : db.collection("user").countDocuments({ role: "donor" });
 
     const fundingSummaryResult =
       req.actor.role === "donor" || !environment
         ? Promise.resolve(undefined)
         : fundingSummary(db, environment);
-    const [facets, assignedRows, donorTotal, activity, funding] = await Promise.all([
+    const [facets, assignedRows, donorTotal, donorCount, activity, funding] = await Promise.all([
       requestFacet,
       assignedStatuses,
       activeDonors,
+      totalDonors,
       req.actor.role === "donor" ? recentActivity(db, userId) : [],
       fundingSummaryResult,
     ]);
@@ -196,6 +301,7 @@ export function dashboardMetricsRouter(
           }
         : {
             activeDonors: donorTotal ?? 0,
+            totalDonors: donorCount ?? 0,
             fundingAvailable: funding !== undefined,
             totalPaidMinor: funding?.totalPaidMinor ?? null,
             uniqueContributors: funding?.uniqueContributors ?? null,

@@ -1,11 +1,20 @@
+"use client";
+
 import Image from "next/image";
 import { HeartPulse } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import styles from "./hero-visual.module.css";
 
 export function HeroVisual() {
+  const reduceMotion = useReducedMotion();
   return (
     <figure className={styles.frame} data-testid="homepage-donor-visual">
-      <div className={styles.photo}>
+      <motion.div
+        className={styles.photo}
+        initial={reduceMotion ? false : { opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: reduceMotion ? 0 : 0.6, ease: "easeOut" }}
+      >
         <Image
           alt="A donor receiving care in a community clinic."
           className={styles.image}
@@ -26,7 +35,7 @@ export function HeroVisual() {
           <path d="M56 420c74-105 138 88 228-24s158-97 260-25" />
           <circle className={styles.dot} cx="542" cy="371" r="7" />
         </svg>
-      </div>
+      </motion.div>
       <figcaption className={styles.caption}>
         <span className={styles.icon} aria-hidden="true">
           <HeartPulse size={22} />

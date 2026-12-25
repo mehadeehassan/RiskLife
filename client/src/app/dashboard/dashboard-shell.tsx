@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Avatar } from "@/components/avatar";
-import { HeartHandshake, LayoutDashboard, Menu, Plus, ClipboardList, UsersRound, UserRound, X } from "lucide-react";
+import { HeartHandshake, LayoutDashboard, Menu, Plus, ClipboardList, UsersRound, UserRound, X, FilePenLine } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Logout } from "@/components/logout";
 import { Button } from "@/components/ui/button";
@@ -53,6 +53,12 @@ const navigation = [
     title: "All users",
     href: "/dashboard/all-users",
     icon: UsersRound,
+    roles: ["admin"],
+  },
+  {
+    title: "Homepage content",
+    href: "/dashboard/content",
+    icon: FilePenLine,
     roles: ["admin"],
   },
 ];
